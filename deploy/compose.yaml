@@ -38,7 +38,10 @@ services:
       - --static-auth-secret=${TURN_SECRET}
       - --realm=${DOMAIN}
       - --external-ip=${PUBLIC_IP:?set in .env}
+      - --listening-ip=${PUBLIC_IP}
+      - --relay-ip=${PUBLIC_IP}
       - --no-tls
+      - --no-tcp-relay # only media, never a way to reach a TCP service here
       - --no-multicast-peers
       - --user-quota=12
       - --total-quota=200
