@@ -9,5 +9,14 @@ window.Function = new Proxy(window.Function, {
     return Reflect.construct(target, args);
   },
 });
+addEventListener('flutter-first-frame', () => document.getElementById('loading')?.remove(), { once: true });
 // Everything comes from this server, including emoji and other scripts' fonts.
-_flutter.loader.load({ config: { fontFallbackBaseUrl: 'fonts/', canvasKitBaseUrl: 'canvaskit/' } });
+// tool/build_web.sh replaces @BASE@ with this build's own address, which lets
+// browsers keep the files for good.
+const base = '@BASE@'.startsWith('/') ? '@BASE@' : '';
+_flutter.loader.load({
+  config: {
+    fontFallbackBaseUrl: base + 'fonts/', canvasKitBaseUrl: base + 'canvaskit/',
+    ...(base && { entrypointBaseUrl: base, assetBase: base }),
+  },
+});

@@ -3,9 +3,11 @@ package main
 import (
 	"errors"
 	"io"
+	"mime"
 	"net"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -191,13 +193,67 @@ func webApp(dir string) http.Handler {
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob: data:; font-src 'self' data:; connect-src 'self' blob: data:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'none'")
 		h.Set("Cache-Control", "no-cache")
+		// Each build asks for its files under its own /v-…/ address, so browsers
+		// can keep them for good and a new build never mixes with an old one.
+		if rest, ok := strings.CutPrefix(r.URL.Path, "/v-"); ok {
+			_, name, _ := strings.Cut(rest, "/")
+			r.URL.Path = path.Clean("/" + name)
+			if st, err := os.Stat(filepath.Join(dir, filepath.FromSlash(r.URL.Path))); err != nil || st.IsDir() {
+				http.NotFound(w, r)
+				return
+			}
+			h.Set("Cache-Control", "public, max-age=31536000, immutable")
+		}
 		if p := filepath.Join(dir, filepath.Clean("/"+r.URL.Path)); r.URL.Path != "/" {
 			if _, err := os.Stat(p); err != nil && filepath.Ext(p) == "" {
 				r.URL.Path = "/" // client-side route such as /i
 			}
 		}
+		if serveBrotli(w, r, dir) {
+			return
+		}
 		fs.ServeHTTP(w, r)
 	})
+}
+
+// serveBrotli sends the copy that tool/build_web.sh compressed ahead of time,
+// which is smaller than anything a proxy can make while someone waits.
+func serveBrotli(w http.ResponseWriter, r *http.Request, dir string) bool {
+	name := path.Clean("/" + r.URL.Path)
+	kind := mime.TypeByExtension(path.Ext(name))
+	if path.Ext(name) == ".ttf" {
+		kind = "font/ttf"
+	}
+	if kind == "" {
+		return false
+	}
+	f, err := os.Open(filepath.Join(dir, filepath.FromSlash(name)+".br"))
+	if err != nil {
+		return false
+	}
+	defer func() { _ = f.Close() }()
+	st, err := f.Stat()
+	if err != nil || st.IsDir() {
+		return false
+	}
+	w.Header().Set("Vary", "Accept-Encoding")
+	if !acceptsBrotli(r.Header.Get("Accept-Encoding")) {
+		return false
+	}
+	w.Header().Set("Content-Type", kind)
+	w.Header().Set("Content-Encoding", "br")
+	http.ServeContent(w, r, name, st.ModTime(), f)
+	return true
+}
+
+func acceptsBrotli(accept string) bool {
+	for _, e := range strings.Split(accept, ",") {
+		name, q, _ := strings.Cut(e, ";")
+		if strings.TrimSpace(name) == "br" {
+			return strings.TrimSpace(q) != "q=0"
+		}
+	}
+	return false
 }
 
 // limiter is a fixed-window counter kept only in memory.

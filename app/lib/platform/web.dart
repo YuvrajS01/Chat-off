@@ -10,14 +10,17 @@ import '../core/db.dart';
 import '../core/engine.dart';
 import '../core/mesh.dart';
 
-Future<void> initCrypto() => vod.init(wasmPath: './pkg/');
+/// Where this build's files live, such as `/v-abc/`. Empty while developing.
+const webBase = String.fromEnvironment('WEB_BASE');
+
+Future<void> initCrypto() => vod.init(wasmPath: '${webBase.isEmpty ? './' : webBase}pkg/');
 
 /// Browser storage is not encrypted by us: any key would sit right next to it.
 Future<Db> openDb() async {
   final r = await WasmDatabase.open(
     databaseName: 'tacitly',
-    sqlite3Uri: Uri.parse('sqlite3.wasm'),
-    driftWorkerUri: Uri.parse('drift_worker.js'),
+    sqlite3Uri: Uri.parse('${webBase}sqlite3.wasm'),
+    driftWorkerUri: Uri.parse('${webBase}drift_worker.js'),
   );
   return Db(r.resolvedExecutor);
 }

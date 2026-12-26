@@ -27,7 +27,7 @@ Future<void> main(List<String> args) async {
   // Right-click opens our own message menu instead of the browser's.
   if (kIsWeb) {
     await BrowserContextMenu.disableContextMenu();
-    MobileScannerPlatform.instance.setBarcodeLibraryScriptUrl('zxing/reader.js');
+    MobileScannerPlatform.instance.setBarcodeLibraryScriptUrl('${const String.fromEnvironment('WEB_BASE')}zxing/reader.js');
   }
   try {
     await App.start();
