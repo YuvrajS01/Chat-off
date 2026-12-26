@@ -67,6 +67,15 @@ void main() {
     expect(await e.checkJoin(closed.uri, ''), 'code');
     expect(await e.checkJoin(closed.uri, 'nope'), 'code');
     expect(await e.checkJoin(closed.uri, 'friends'), isNull);
+
+    // Someone who got no further than the join code can still leave.
+    await e.open();
+    await e.createAccount(displayName: 'Stuck', srv: closed.uri);
+    await until(() => e.problem == 'join_code', 'asked for a code');
+    await e.deleteAccount();
+    expect(e.phase, Phase.fresh);
+    expect(await e.db.get('entropy'), isNull);
+
     await closed.stop();
     expect(await e.checkJoin(closed.uri, 'friends'), 'offline');
   });

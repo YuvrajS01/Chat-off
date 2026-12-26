@@ -335,11 +335,13 @@ class Engine {
 
   /// Deletes everything here and, for the main device, everything on the relay.
   Future<void> deleteAccount() => _lock.run(() async {
-    if (isPrimary) {
+    // Without a join code the server never made an account to delete.
+    if (isPrimary && problem != 'join_code') {
       final k = await UserKey.fromEntropy(_entropy!);
       await relay!.request({'t': 'delete_account', 'sig': k.sign('tacitly-delete-v1|$uid')});
     }
     await _signOut();
+    _setPhase(Phase.fresh); // Their own choice, so nothing to explain.
   });
 
   // ------------------------------------------------------------- device lists

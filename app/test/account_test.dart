@@ -85,7 +85,7 @@ void main() {
     final a = await join(s, 'A');
     final u = a.uid;
     await a.deleteAccount();
-    expect(a.phase, Phase.signedOut);
+    expect(a.phase, Phase.fresh);
     final b = await join(s, 'B');
     expect(() => b.relay!.request({'t': 'get_user', 'uid': u}), throwsA(anything));
   });
