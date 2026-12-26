@@ -6,6 +6,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app.dart';
+import '../core/marks.dart';
 import '../core/models.dart';
 import 'add.dart';
 import 'chat.dart';
@@ -176,10 +177,11 @@ class _CommandsState extends State<_Commands> {
     _wait = Timer(const Duration(milliseconds: 160), () async {
       final hits = await App.i.engine.search(v.trim(), chat: widget.within?.id, limit: widget.within == null ? 20 : 60);
       final chats = {for (final k in widget.all) if (k.chat != null) k.chat!.id: k.chat!};
+      final who = widget.within == null ? const <String, String>{} : await App.i.engine.namesIn(widget.within!, hits);
       if (!mounted || v != _text) return;
       setState(() => _found = [
         for (final m in hits)
-          if (chats[m.chat] case final k?) _Command(k.title, () => openChat(context, k.id, at: m.id), chat: k, msg: m),
+          if (chats[m.chat] case final k?) _Command(widget.within == null ? k.title : (m.sender == App.i.engine.uid ? 'You' : who[m.sender] ?? k.title), () => openChat(context, k.id, at: m.id), chat: k, msg: m),
       ]);
     });
   }
@@ -198,6 +200,11 @@ class _CommandsState extends State<_Commands> {
     final hits = [for (final k in widget.all) if (k.label.toLowerCase().contains(w)) k];
     return [...hits.where((k) => k.label.toLowerCase().startsWith(w)), ...hits.where((k) => !k.label.toLowerCase().startsWith(w))].take(6).followedBy(_found).toList();
   }
+
+  /// Inside one chat, who wrote it says more than where it is.
+  Widget _face(_Command k) => widget.within != null && k.msg != null && !k.chat!.isNotes
+      ? Avatar(k.msg!.sender == App.i.engine.uid ? App.i.engine.name : k.label, id: k.msg!.sender, size: 28)
+      : Avatar(k.chat!.title, id: k.chat!.id, size: 28, group: k.chat!.isGroup);
 
   KeyEventResult _key(FocusNode _, KeyEvent e) {
     if (e is KeyUpEvent) return KeyEventResult.ignored;
@@ -253,12 +260,12 @@ class _CommandsState extends State<_Commands> {
                             height: k.msg == null ? 46 : 56, padding: const EdgeInsets.symmetric(horizontal: 12), //
                             decoration: BoxDecoration(color: i == _at ? t.fill : null, borderRadius: BorderRadius.circular(10)),
                             child: Row(children: [
-                              SizedBox(width: 28, child: Center(child: k.chat != null ? Avatar(k.label, id: k.chat!.id, size: 28, group: k.chat!.isGroup) : Icon(k.icon, size: 18, color: t.quiet))),
+                              SizedBox(width: 28, child: Center(child: k.chat != null ? _face(k) : Icon(k.icon, size: 18, color: t.quiet))),
                               const SizedBox(width: 12),
                               Expanded(
                                 child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
                                   Text(k.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: x.bodyMedium!.copyWith(fontWeight: FontWeight.w500, height: 1.35)),
-                                  if (k.msg != null) _Match(k.msg!.text, _text.trim()),
+                                  if (k.msg != null) _Match(plainOf(k.msg!.text), _text.trim()),
                                 ]),
                               ),
                               if (k.msg != null) Padding(padding: const EdgeInsets.only(left: 8), child: Text(shortTime(k.msg!.ts), style: x.labelSmall)),

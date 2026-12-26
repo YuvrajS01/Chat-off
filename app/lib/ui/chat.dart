@@ -317,6 +317,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           first: newDay || !joins(older, m),
           last: !joins(newer, m) || (newer != null && dayLabel(newer.ts) != dayLabel(m.ts)),
           group: chat.isGroup,
+          notes: chat.isNotes,
           who: chat.isGroup ? names[m.sender] ?? '' : '',
           quote: m.reply == null ? null : (_quoted(names, quotes[m.reply])),
           showStatus: mine && m.id == latest,
@@ -437,11 +438,11 @@ class _Line extends StatelessWidget {
 class Bubble extends StatelessWidget {
   const Bubble(
     this.m, {
-    super.key, required this.mine, required this.first, required this.last, required this.group, required this.who, required this.quote, //
+    super.key, required this.mine, required this.first, required this.last, required this.group, required this.notes, required this.who, required this.quote, //
     required this.showStatus, required this.onMenu, required this.onReply, required this.onQuote, required this.onReacts,
   });
   final Msg m;
-  final bool mine, first, last, group, showStatus;
+  final bool mine, first, last, group, notes, showStatus;
 
   /// The sender's name, and who and what this answers.
   final String who;
@@ -542,7 +543,7 @@ class Bubble extends StatelessWidget {
               padding: EdgeInsets.fromLTRB(faces ? _gutter + 12 : 12, 5, 12, 0),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 Text('${m.edited ? 'Edited ' : ''}${clock(m.ts)}', style: x.labelSmall),
-                if (mine && !deleted) Padding(padding: const EdgeInsets.only(left: 4), child: Tick(m.status)),
+                if (mine && !deleted && !notes) Padding(padding: const EdgeInsets.only(left: 4), child: Tick(m.status)),
               ]),
             ),
         ]),

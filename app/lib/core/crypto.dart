@@ -106,10 +106,16 @@ class Seal {
     return Uint8List.fromList([...ephPub, ...box.cipherText, ...box.mac.bytes]);
   }
 
+  /// Our own key made ready once, not for every message. Goes when [secret] does.
+  static final _ours = Expando<Future<(c.SimpleKeyPair, List<int>)>>();
+  static Future<(c.SimpleKeyPair, List<int>)> _load(Uint8List secret) async {
+    final me = await _x.newKeyPairFromSeed(secret);
+    return (me, (await me.extractPublicKey()).bytes);
+  }
+
   static Future<Uint8List> open(Uint8List secret, Uint8List msg) async {
     if (msg.length < 48) throw const FormatException('short envelope');
-    final me = await _x.newKeyPairFromSeed(secret);
-    final pub = (await me.extractPublicKey()).bytes;
+    final (me, pub) = await (_ours[secret] ??= _load(secret));
     final eph = msg.sublist(0, 32);
     final plain = await _aead.decrypt(
       c.SecretBox(
