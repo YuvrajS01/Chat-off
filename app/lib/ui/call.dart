@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -81,7 +82,7 @@ class _CallScreenState extends State<CallScreen> {
         final x = Theme.of(ctx).textTheme;
         final people = c.others;
         final showVideo = c.video && people.any((p) => p.connected);
-        return Scaffold(
+        return AnnotatedRegion<SystemUiOverlayStyle>(value: SystemUiOverlayStyle.light, child: Scaffold(
           backgroundColor: showVideo ? Colors.black : Tone.night.side,
           body: Stack(fit: StackFit.expand, children: [
             if (showVideo) _grid(people),
@@ -117,7 +118,7 @@ class _CallScreenState extends State<CallScreen> {
               // Browsers play sound only through an element on the page.
               for (final p in people) Positioned(left: 0, top: 0, width: 1, height: 1, child: RTCVideoView(p.video)),
           ]),
-        );
+        ));
       }),
     ),
   );
