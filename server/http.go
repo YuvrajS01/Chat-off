@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/hmac"
 	"errors"
 	"io"
 	"mime"
@@ -44,6 +45,7 @@ func (s *Server) Handler() http.Handler {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok") })
 	m.HandleFunc("GET /ws", s.serveWS)
+	m.HandleFunc("POST /join", s.checkJoin)
 	m.HandleFunc("PUT /blob", s.putBlob)
 	m.HandleFunc("GET /blob/{id}", s.getBlob)
 	m.HandleFunc("OPTIONS /blob", func(w http.ResponseWriter, r *http.Request) { s.cors(w, r) })
@@ -52,6 +54,41 @@ func (s *Server) Handler() http.Handler {
 		m.Handle("GET /", webApp(s.cfg.WebDir))
 	}
 	return m
+}
+
+// Lets the sign-up form say whether a join code is needed, and whether it is
+// right, before any account exists. Wrong guesses share put_list's limit.
+func (s *Server) checkJoin(w http.ResponseWriter, r *http.Request) {
+	s.cors(w, r)
+	code, _ := io.ReadAll(io.LimitReader(r.Body, 256))
+	switch s.tryCode(s.clientIP(r), string(code)) {
+	case "":
+		w.WriteHeader(http.StatusNoContent)
+	case "rate":
+		http.Error(w, "rate", http.StatusTooManyRequests)
+	default:
+		http.Error(w, "join_code", http.StatusForbidden)
+	}
+}
+
+// Ten wrong guesses an hour. After that even the right code is refused, or the
+// limit would not stop anyone from finding it.
+func (s *Server) tryCode(ip, code string) string {
+	if s.cfg.JoinCode == "" {
+		return ""
+	}
+	if code == "" { // Only asking whether one is needed.
+		return "join_code"
+	}
+	k := "code:" + ip
+	if s.limits.spent(k, 10) {
+		return "rate"
+	}
+	if hmac.Equal([]byte(code), []byte(s.cfg.JoinCode)) {
+		return ""
+	}
+	s.limits.allow(k, 10, time.Hour)
+	return "join_code"
 }
 
 func (s *Server) cors(w http.ResponseWriter, r *http.Request) {
@@ -267,6 +304,14 @@ type window struct {
 }
 
 func (l *limiter) allow(k string, max int, per time.Duration) bool { return l.allowN(k, 1, max, per) }
+
+// spent reports whether a limit is used up, without counting this as a try.
+func (l *limiter) spent(k string, max int) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	w := l.m[k]
+	return w != nil && time.Now().Before(w.end) && w.n >= max
+}
 
 func (l *limiter) allowN(k string, n, max int, per time.Duration) bool {
 	l.mu.Lock()

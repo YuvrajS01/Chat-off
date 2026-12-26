@@ -392,3 +392,38 @@ func TestTurnCredentials(t *testing.T) {
 		t.Fatalf("%+v", i)
 	}
 }
+
+func TestJoinCodeCheck(t *testing.T) {
+	ask := func(h *httptest.Server, code string) int {
+		r, err := http.Post(h.URL+"/join", "text/plain", strings.NewReader(code))
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Body.Close()
+		return r.StatusCode
+	}
+	_, open := start(t, nil)
+	if got := ask(open, ""); got != 204 {
+		t.Fatalf("no code set: %d", got)
+	}
+	_, h := start(t, func(c *Config) { c.JoinCode = "friends" })
+	for i := 0; i < 20; i++ { // Asking whether one is needed is not a guess.
+		if got := ask(h, ""); got != 403 {
+			t.Fatalf("empty: %d", got)
+		}
+	}
+	if got := ask(h, "friends"); got != 204 {
+		t.Fatalf("right: %d", got)
+	}
+	for i := 0; i < 10; i++ {
+		if got := ask(h, "wrong"); got != 403 {
+			t.Fatalf("wrong %d: %d", i, got)
+		}
+	}
+	// Out of guesses, so the right code must look no different, on either path.
+	if a, b := ask(h, "wrong"), ask(h, "friends"); a != 429 || b != 429 {
+		t.Fatalf("after ten: %d %d", a, b)
+	}
+	u, d := newKey(), newKey()
+	wantErr(t, dial(t, h, d).publish(u, 1, "friends", d), "rate")
+}

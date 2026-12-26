@@ -40,8 +40,8 @@ class TestServer {
   final Directory dir;
   final int _port;
 
-  static Future<Process> _spawn(int port, String dir) async {
-    final p = await Process.start('${Directory.current.path}/.cache/relay', [], environment: {'TACITLY_ADDR': '127.0.0.1:$port', 'TACITLY_DATA': dir});
+  static Future<Process> _spawn(int port, String dir, [Map<String, String> env = const {}]) async {
+    final p = await Process.start('${Directory.current.path}/.cache/relay', [], environment: {'TACITLY_ADDR': '127.0.0.1:$port', 'TACITLY_DATA': dir, ...env});
     unawaited(p.stdout.drain<void>());
     unawaited(p.stderr.drain<void>());
     for (var i = 0; i < 100; i++) {
@@ -55,12 +55,12 @@ class TestServer {
     throw StateError('relay did not start');
   }
 
-  static Future<TestServer> start() async {
+  static Future<TestServer> start([Map<String, String> env = const {}]) async {
     final s = await ServerSocket.bind('127.0.0.1', 0);
     final port = s.port;
     await s.close();
     final dir = await Directory.systemTemp.createTemp('tacitly-test');
-    return TestServer._(await _spawn(port, dir.path), Uri.parse('http://127.0.0.1:$port'), dir, port);
+    return TestServer._(await _spawn(port, dir.path, env), Uri.parse('http://127.0.0.1:$port'), dir, port);
   }
 
   Future<void> down() async {

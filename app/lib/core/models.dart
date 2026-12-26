@@ -6,12 +6,22 @@ class Peer {
   Peer(Map<String, dynamic> r)
     : uid = r['uid'] as String,
       name = r['name'] as String,
+      nick = r['nick'] as String? ?? '',
       state = r['state'] as String,
       verified = r['verified'] == 1;
-  final String uid, name, state;
+  final String uid, state;
+
+  /// What they call themselves, and what we call them. Only we ever see [nick].
+  final String name, nick;
   final bool verified;
   bool get isContact => state == 'contact' || state == 'out';
-  String get label => name.isEmpty ? 'Unknown ${uid.substring(0, 4)}' : name;
+  String get label => nick.isNotEmpty ? nick : (name.isEmpty ? 'Unknown ${uid.substring(0, 4)}' : name);
+
+  /// Whether two names would look the same to a person reading them.
+  static bool sameName(String a, String b) {
+    String k(String s) => s.toLowerCase().replaceAll(RegExp(r'[\s\u200b-\u200d\u2060\ufeff.,_\-]+'), '');
+    return k(a).isNotEmpty && k(a) == k(b);
+  }
 }
 
 class Member {
@@ -41,13 +51,16 @@ class GroupState {
 }
 
 class Chat {
-  Chat(this.id, this.title, {this.group, this.peer, this.timer = 0, this.last = 0, this.unread = 0, this.muted = false, this.preview});
+  Chat(this.id, this.title, {this.group, this.peer, this.timer = 0, this.last = 0, this.unread = 0, this.muted = false, this.preview, this.by = ''});
   final String id, title;
   final GroupState? group;
   final Peer? peer;
   final int timer, last, unread;
   final bool muted;
   final Msg? preview;
+
+  /// Who sent [preview], in groups.
+  final String by;
   bool get isGroup => group != null;
 }
 

@@ -443,11 +443,8 @@ func (s *Server) putList(c *client, ip string, f frame) frame {
 		return fail("bad_list")
 	}
 	if _, _, err := s.store.User(l.UID); err != nil {
-		if s.cfg.JoinCode != "" && !hmac.Equal([]byte(f.Code), []byte(s.cfg.JoinCode)) {
-			if !s.limits.allow("code:"+ip, 10, time.Hour) {
-				return fail("rate")
-			}
-			return fail("join_code")
+		if e := s.tryCode(ip, f.Code); e != "" {
+			return fail(e)
 		}
 		if !s.limits.allow("register:"+ip, 20, time.Hour) {
 			return fail("rate")

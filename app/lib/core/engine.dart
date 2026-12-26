@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:http/http.dart' as http;
 import 'package:vodozemac/vodozemac.dart' as vod;
 
 import 'crypto.dart';
@@ -147,6 +148,17 @@ class Engine {
   Future<void> _saveAccount() => db.set('account', _account.toPickleEncrypted(_pickleKey));
 
   Json get _deviceEntry => {'id': device, 'c': _curve, 's': _sealPub};
+
+  /// Asks a server whether it would let a new account in with this [code].
+  /// Null means yes; otherwise 'code', 'rate' or 'offline'.
+  Future<String?> checkJoin(Uri srv, String code) async {
+    try {
+      final r = await http.post(srv.replace(path: '/join'), body: code).timeout(const Duration(seconds: 12));
+      return switch (r.statusCode) { 403 => 'code', 429 => 'rate', >= 500 => 'offline', _ => null };
+    } catch (_) {
+      return 'offline';
+    }
+  }
 
   /// Creates an account, or restores one when [entropy] is given.
   Future<void> createAccount({required String displayName, required Uri srv, Uint8List? entropy, String joinCode = '', Uint8List? backup}) async {
@@ -665,7 +677,8 @@ class Engine {
     switch (m['t']) {
       case 'hello':
         final trusted = state == 'contact' || state == 'out' || (m['k'] != null && m['k'] == await db.get('invite'));
-        await _setPeer(from, name: _clean(m['n']), state: trusted ? 'contact' : 'in');
+        await _setPeer(from, state: trusted ? 'contact' : 'in');
+        await _callsThemselves(from, m['n']);
         if (trusted) {
           await _ensureChat(from);
           await _job(from, {'t': 'hello_ok', 'n': name});
@@ -673,10 +686,11 @@ class Engine {
         }
       case 'hello_ok':
         if (state != 'out' && state != 'contact') return after;
-        await _setPeer(from, name: _clean(m['n']), state: 'contact');
+        await _setPeer(from, state: 'contact');
+        await _callsThemselves(from, m['n']);
         await _syncPeer(from);
       case 'profile':
-        await _setPeer(from, name: _clean(m['n']));
+        await _callsThemselves(from, m['n']);
       case 'msg':
         final chat = await _chatFor(from, m);
         if (chat == null) return after;
@@ -835,13 +849,22 @@ class Engine {
     if (state != null) await db.run('UPDATE peers SET state=? WHERE uid=?', [state, u]);
   }
 
+  /// Someone told us their name. A change is noted in the chat, so nobody can
+  /// quietly turn into someone else.
+  Future<void> _callsThemselves(String u, Object? n) async {
+    final next = _clean(n), old = (await peer(u))?.name ?? '';
+    if (next.isEmpty || next == old) return;
+    await _setPeer(u, name: next);
+    if (old.isEmpty || await db.one("SELECT 1 AS x FROM msgs WHERE chat=? AND kind<>'info' LIMIT 1", [u]) == null) return;
+    await _info(u, '$old is now called $next');
+  }
+
   Future<void> _ensureChat(String u) =>
       db.run("INSERT OR IGNORE INTO chats(id,kind,last) VALUES(?,'dm',?)", [u, now]);
 
   Future<String> _nameOf(String u) async {
     if (u == uid) return 'You';
-    final n = (await db.one('SELECT name FROM peers WHERE uid=?', [u]))?['name'] as String? ?? '';
-    return n.isEmpty ? 'Unknown ${u.substring(0, 4)}' : n;
+    return (await peer(u))?.label ?? 'Unknown ${u.substring(0, 4)}';
   }
 
   Future<Peer?> peer(String u) async {
@@ -850,8 +873,24 @@ class Engine {
   }
 
   Future<List<Peer>> peers(String state) async => [
-    for (final r in await db.all('SELECT * FROM peers WHERE state=? ORDER BY name COLLATE NOCASE', [state])) Peer(r),
+    for (final r in await db.all("SELECT * FROM peers WHERE state=? ORDER BY CASE nick WHEN '' THEN name ELSE nick END COLLATE NOCASE", [state])) Peer(r),
   ];
+
+  /// A different contact who already goes by [name], if there is one.
+  Future<Peer?> namesake(String u, String name) async {
+    for (final s in const ['contact', 'out']) {
+      for (final p in await peers(s)) {
+        if (p.uid != u && (Peer.sameName(p.label, name) || Peer.sameName(p.name, name))) return p;
+      }
+    }
+    return null;
+  }
+
+  /// A private name for someone. Empty goes back to the one they chose.
+  Future<void> setNick(String u, String nick) => _act(() async {
+    await db.run('UPDATE peers SET nick=? WHERE uid=?', [_clean(nick), u]);
+    await _syncPeer(u);
+  });
 
   Future<Invite> invite() async => Invite(uid, name, '$server', await db.get('invite') ?? '');
 
@@ -917,7 +956,7 @@ class Engine {
 
   Future<void> _syncPeer(String u) async {
     final p = (await peer(u))!;
-    await _sync({'k': 'peer', 'u': u, 'n': p.name, 's': p.state, 'v': p.verified ? 1 : 0});
+    await _sync({'k': 'peer', 'u': u, 'n': p.name, 's': p.state, 'v': p.verified ? 1 : 0, 'a': p.nick});
   }
 
   Future<void> _applySync(Json m) async {
@@ -929,6 +968,8 @@ class Engine {
         final u = m['u'] as String;
         await _setPeer(u, name: _clean(m['n']), state: m['s'] as String);
         await db.run('UPDATE peers SET verified=? WHERE uid=?', [m['v'], u]);
+        // Older versions do not know about nicknames.
+        if (m['a'] != null) await db.run('UPDATE peers SET nick=? WHERE uid=?', [_clean(m['a']), u]);
         if (m['s'] == 'contact' || m['s'] == 'out') await _ensureChat(u);
       case 'msg':
         final c = m['chat'] as String, x = m['m'] as Json;
@@ -1204,14 +1245,20 @@ class Engine {
     await _announce(n, [...n.members, for (final m in g.members) if (!n.has(m.uid)) m]);
   });
 
+  Future<String> _called(Member m) async {
+    if (m.uid == uid) return 'you';
+    final p = await peer(m.uid);
+    return p == null || (p.nick.isEmpty && p.name.isEmpty) ? m.name : p.label;
+  }
+
   Future<void> _describe(String by, GroupState a, GroupState b) async {
     final who = await _nameOf(by);
     if (a.name != b.name) await _info(a.id, '$who renamed the group to ${b.name}');
     for (final m in b.members) {
-      if (!a.has(m.uid)) await _info(a.id, '$who added ${m.uid == uid ? 'you' : m.name}');
+      if (!a.has(m.uid)) await _info(a.id, '$who added ${await _called(m)}');
     }
     for (final m in a.members) {
-      if (!b.has(m.uid)) await _info(a.id, '$who removed ${m.uid == uid ? 'you' : m.name}');
+      if (!b.has(m.uid)) await _info(a.id, '$who removed ${await _called(m)}');
     }
   }
 
@@ -1283,6 +1330,26 @@ class Engine {
     return r == null ? null : Msg(r, reacts: (await _reactsFor('m.id=?', [id]))[id] ?? const {});
   }
 
+  /// Where the unread part of a chat begins.
+  Future<String?> firstUnread(String chat) async =>
+      (await db.one("SELECT id FROM msgs WHERE chat=? AND status=0 AND sender<>? AND sender<>'' ORDER BY ts, rowid LIMIT 1", [chat, uid]))?['id'] as String?;
+
+  /// How many messages in the same chat came after this one.
+  Future<int> newerThan(Msg m) async => (await db.one('SELECT count(*) AS n FROM msgs WHERE chat=? AND ts>?', [m.chat, m.ts]))!['n'] as int;
+
+  /// Messages containing [words], newest first. Searches this device only.
+  Future<List<Msg>> search(String words, {int limit = 20}) async {
+    final like = words.replaceAllMapped(RegExp(r'[\\%_]'), (m) => '\\${m[0]}');
+    return [
+      for (final r in await db.all(
+        "SELECT m.* FROM msgs m LEFT JOIN peers p ON p.uid=m.chat WHERE m.kind IN ('text','file') AND coalesce(p.state,'')<>'blocked' "
+        "AND json_extract(m.body,'\$.text') LIKE ? ESCAPE '\\' ORDER BY m.ts DESC LIMIT ?",
+        ['%$like%', limit],
+      ))
+        Msg(r),
+    ];
+  }
+
   /// Newest first.
   Future<List<Msg>> messages(String chat, {int limit = 60}) async {
     final rows = await db.all('SELECT * FROM msgs WHERE chat=? ORDER BY ts DESC, rowid DESC LIMIT ?', [chat, limit]);
@@ -1291,7 +1358,7 @@ class Engine {
   }
 
   static const _chatSql = '''
-    SELECT c.*, p.name AS pname, p.state AS pstate, p.verified AS pver,
+    SELECT c.*, p.name AS pname, p.nick AS pnick, p.state AS pstate, p.verified AS pver,
       (SELECT count(*) FROM msgs WHERE chat=c.id AND status=0 AND sender<>?1 AND sender<>'') AS unread,
       (SELECT id FROM msgs WHERE chat=c.id ORDER BY ts DESC, rowid DESC LIMIT 1) AS lastid
     FROM chats c LEFT JOIN peers p ON p.uid=c.id''';
@@ -1299,10 +1366,11 @@ class Engine {
   Future<Chat> _chat(Json r) async {
     final last = r['lastid'] == null ? null : await message(r['lastid'] as String);
     final g = r['kind'] == 'group' ? GroupState.of(jsonDecode(r['state'] as String) as Map) : null;
-    final p = g == null ? Peer({'uid': r['id'], 'name': r['pname'] ?? '', 'state': r['pstate'] ?? 'known', 'verified': r['pver'] ?? 0}) : null;
+    final p = g == null ? Peer({'uid': r['id'], 'name': r['pname'] ?? '', 'nick': r['pnick'], 'state': r['pstate'] ?? 'known', 'verified': r['pver'] ?? 0}) : null;
     return Chat(
       r['id'] as String, g?.name ?? p!.label, group: g, peer: p, timer: r['timer'] as int, //
       last: r['last'] as int, unread: r['unread'] as int, muted: r['muted'] == 1, preview: last,
+      by: g == null || last == null || last.sender.isEmpty || last.sender == uid ? '' : await _nameOf(last.sender),
     );
   }
 
@@ -1466,14 +1534,14 @@ class Engine {
   Future<Json> _export({int since = 0, int limit = 1 << 30}) async => {
     'v': 1,
     'name': name,
-    'peers': await db.all("SELECT uid,name,state,verified,list,ver FROM peers WHERE state<>'self'"),
+    'peers': await db.all("SELECT uid,name,state,verified,list,ver,nick FROM peers WHERE state<>'self'"),
     'chats': await db.all('SELECT * FROM chats'),
     'msgs': await db.all("SELECT * FROM msgs WHERE ts>? AND json_extract(body,'\$.up') IS NULL ORDER BY ts DESC LIMIT ?", [since, limit]),
     'reacts': await db.all('SELECT r.* FROM reacts r JOIN msgs m ON m.id=r.msg WHERE m.ts>?', [since]),
   };
 
   static const _columns = {
-    'peers': ['uid', 'name', 'state', 'verified', 'list', 'ver'],
+    'peers': ['uid', 'name', 'state', 'verified', 'list', 'ver', 'nick'],
     'chats': ['id', 'kind', 'state', 'timer', 'last', 'muted'],
     'msgs': ['id', 'chat', 'sender', 'ts', 'kind', 'body', 'reply', 'status', 'ttl', 'expires', 'edited'],
     'reacts': ['msg', 'uid', 'emoji'],
@@ -1483,7 +1551,7 @@ class Engine {
     for (final e in _columns.entries) {
       final marks = List.filled(e.value.length, '?').join(',');
       for (final Map r in s[e.key] as List? ?? const []) {
-        await db.run('INSERT OR REPLACE INTO ${e.key}(${e.value.join(',')}) VALUES($marks)', [for (final c in e.value) r[c]]);
+        await db.run('INSERT OR REPLACE INTO ${e.key}(${e.value.join(',')}) VALUES($marks)', [for (final c in e.value) r[c] ?? (c == 'nick' ? '' : null)]);
       }
     }
   }

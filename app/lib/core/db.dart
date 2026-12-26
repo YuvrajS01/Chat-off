@@ -11,13 +11,14 @@ class Db extends GeneratedDatabase {
   Iterable<TableInfo<Table, dynamic>> get allTables => const [];
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   static const _schema = [
     'CREATE TABLE kv(k TEXT PRIMARY KEY, v TEXT NOT NULL) WITHOUT ROWID',
     // state: contact, out (we asked), in (they asked), known (group only), blocked
     '''CREATE TABLE peers(uid TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', state TEXT NOT NULL,
-       list TEXT NOT NULL DEFAULT '', ver INTEGER NOT NULL DEFAULT 0, verified INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID''',
+       list TEXT NOT NULL DEFAULT '', ver INTEGER NOT NULL DEFAULT 0, verified INTEGER NOT NULL DEFAULT 0,
+       nick TEXT NOT NULL DEFAULT '') WITHOUT ROWID''',
     'CREATE TABLE sessions(device TEXT NOT NULL, sid TEXT NOT NULL, pickle TEXT NOT NULL, used INTEGER NOT NULL, PRIMARY KEY(device,sid)) WITHOUT ROWID',
     '''CREATE TABLE chats(id TEXT PRIMARY KEY, kind TEXT NOT NULL, state TEXT NOT NULL DEFAULT '{}',
        timer INTEGER NOT NULL DEFAULT 0, last INTEGER NOT NULL DEFAULT 0, muted INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID''',
@@ -44,6 +45,9 @@ class Db extends GeneratedDatabase {
       for (final s in _schema) {
         await customStatement(s);
       }
+    },
+    onUpgrade: (_, from, _) async {
+      if (from < 2) await customStatement("ALTER TABLE peers ADD COLUMN nick TEXT NOT NULL DEFAULT ''");
     },
   );
 
