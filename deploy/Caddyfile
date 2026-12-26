@@ -1,0 +1,4 @@
+# Add to your Caddyfile. HTTPS is automatic, and Caddy logs no requests by default.
+chat.example.com {
+    reverse_proxy 127.0.0.1:8480
+}

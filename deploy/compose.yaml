@@ -1,0 +1,58 @@
+# Runs beside whatever else is on the server: the relay listens only on
+# localhost, and your existing web server forwards one hostname to it.
+name: tacitly
+services:
+  relay:
+    build: ../server
+    restart: unless-stopped
+    ports: ["127.0.0.1:8480:8480"]
+    environment:
+      TACITLY_TRUST_PROXY: "1"
+      TACITLY_JOIN_CODE: ${JOIN_CODE:?set in .env}
+      TACITLY_PUSH_SUBJECT: https://${DOMAIN:?set in .env}
+      TACITLY_TURN_SECRET: ${TURN_SECRET:?set in .env}
+      TACITLY_TURN_URLS: turn:${DOMAIN}:3478?transport=udp,turn:${DOMAIN}:3478?transport=tcp
+      TACITLY_STUN_URLS: stun:${DOMAIN}:3478
+      TACITLY_WEB_DIR: /web
+    volumes:
+      - data:/data
+      - ../app/build/web:/web:ro
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    logging: { driver: json-file, options: { max-size: 1m, max-file: "2" } }
+
+  # Relays call audio and video when two people cannot connect directly.
+  # It carries encrypted media only.
+  turn:
+    image: coturn/coturn:4.19.2-alpine3.24
+    restart: unless-stopped
+    network_mode: host
+    command:
+      - --listening-port=3478
+      - --min-port=49160
+      - --max-port=49260
+      - --use-auth-secret
+      - --static-auth-secret=${TURN_SECRET}
+      - --realm=${DOMAIN}
+      - --external-ip=${PUBLIC_IP:?set in .env}
+      - --no-tls
+      - --no-multicast-peers
+      - --user-quota=12
+      - --total-quota=200
+      - --log-file=/dev/null
+      # Never let the relay reach this server's own or private networks.
+      - --denied-peer-ip=0.0.0.0-0.255.255.255
+      - --denied-peer-ip=10.0.0.0-10.255.255.255
+      - --denied-peer-ip=100.64.0.0-100.127.255.255
+      - --denied-peer-ip=127.0.0.0-127.255.255.255
+      - --denied-peer-ip=169.254.0.0-169.254.255.255
+      - --denied-peer-ip=172.16.0.0-172.31.255.255
+      - --denied-peer-ip=192.168.0.0-192.168.255.255
+      - --denied-peer-ip=::1
+      - --denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+      - --denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+volumes:
+  data:

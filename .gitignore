@@ -1,0 +1,4 @@
+deploy/.env
+server/data/
+server/tacitly-server
+server/server

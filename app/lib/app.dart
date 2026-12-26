@@ -1,0 +1,343 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:permission_handler/permission_handler.dart';
+import 'package:unifiedpush_android/unifiedpush_android.dart';
+import 'package:unifiedpush_platform_interface/data/push_endpoint.dart';
+
+import 'core/calls.dart';
+import 'core/crypto.dart';
+import 'core/engine.dart';
+import 'core/mesh.dart';
+import 'core/models.dart';
+import 'platform/platform.dart';
+
+bool get isAndroid => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+/// Ties the engine to the device: notifications, push, nearby mode, lifecycle.
+class App with WidgetsBindingObserver {
+  App._(this.engine) : calls = Calls(engine);
+
+  static late App i;
+
+  final Engine engine;
+  final Calls calls;
+  final meshState = ValueNotifier<({bool on, int near, String? problem})>((on: false, near: 0, problem: null));
+  MeshRouter? _mesh;
+  bool _visible = true;
+
+  /// The chat on screen, which should not also raise notifications.
+  String? openChat;
+  void Function(String chat)? onOpenChat;
+
+  static Future<Engine> _makeEngine() async {
+    await initCrypto();
+    final words = (await rootBundle.loadString('assets/words.txt')).trim().split('\n');
+    final db = await openDb();
+    return Engine(db: db, files: await openFiles(db), phrase: Phrase(words));
+  }
+
+  static Future<App> start() async {
+    await Handover.takeForUi(() => i.engine.poke());
+    final a = i = App._(await _makeEngine());
+    WidgetsBinding.instance.addObserver(a);
+    await Notices.init((chat) => a.onOpenChat?.call(chat), answer: a._answer);
+    a._answerNext = await Notices.launchedToAnswer();
+    a.engine.incoming.listen((m) => a._notify(m));
+    a.calls
+      ..relayOnly = await a.engine.db.get('relay_only') != null
+      ..onRing = a._ring
+      ..onStopRing = () {
+        Notices.cancelCall();
+        overLockScreen(false);
+      }
+      ..addListener(a._keepAlive);
+    var pushed = false;
+    a.engine.changes.listen((_) {
+      if (!pushed && a.engine.online && a.engine.phase == Phase.ready && a.engine.vapid.isNotEmpty) {
+        pushed = true;
+        a._registerPush().catchError((Object e) => debugPrint('push: $e'));
+      }
+    });
+    await a.engine.open();
+    if (await a.engine.db.get('mesh') != null) unawaited(a.setMesh(true));
+    return a;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _visible = state == AppLifecycleState.resumed;
+    if (_visible) engine.poke();
+  }
+
+  Future<void> _notify(Msg m) async {
+    if (_visible && openChat == m.chat) return;
+    final c = await engine.chat(m.chat);
+    if (c == null || c.muted) return;
+    await Notices.message(engine, m, c);
+  }
+
+  /// Set when Answer was tapped on the notification before the call was loaded.
+  bool _answerNext = false;
+  void _answer() {
+    if (calls.phase == CallPhase.ringing) {
+      calls.accept();
+    } else {
+      _answerNext = true;
+      resumeRinging();
+    }
+  }
+
+  Future<void> _ring() async {
+    if (_answerNext) {
+      _answerNext = false;
+      await Notices.cancelCall();
+      return calls.accept();
+    }
+    await overLockScreen(true);
+    final who = (await engine.peer(calls.caller!))?.label ?? 'Someone';
+    await Notices.call(who, video: calls.video);
+  }
+
+  bool _aliveMesh = false, _aliveCall = false;
+  void _keepAlive() {
+    final call = calls.phase == CallPhase.active || calls.phase == CallPhase.calling;
+    final mesh = _mesh != null;
+    if (call == _aliveCall && mesh == _aliveMesh) return;
+    _aliveCall = call;
+    _aliveMesh = mesh;
+    keepAlive(mesh: mesh, call: call);
+  }
+
+  // --------------------------------------------------------------- nearby mode
+
+  bool get meshSupported => isAndroid;
+
+  Future<void> setMesh(bool on) async {
+    await engine.db.set('mesh', on ? '1' : null);
+    if (!on) {
+      engine.meshSend = null;
+      await _mesh?.stop();
+      _mesh = null;
+      meshState.value = (on: false, near: 0, problem: null);
+      return _keepAlive();
+    }
+    if (_mesh != null) return;
+    final t = bleTransport();
+    if (t == null) return;
+    final ok = await [Permission.bluetoothScan, Permission.bluetoothAdvertise, Permission.bluetoothConnect].request();
+    if (ok.values.any((s) => !s.isGranted)) {
+      await engine.db.set('mesh', null);
+      meshState.value = (on: false, near: 0, problem: 'Allow nearby devices in system settings to use this.');
+      return;
+    }
+    final m = MeshRouter(transport: t, device: engine.device, deliver: (b) async {
+      await engine.receive(b, mesh: true);
+      unawaited(engine.pump());
+    });
+    m.onChange = () {
+      if (_mesh != m) return;
+      meshState.value = (on: true, near: m.neighbours, problem: null);
+      unawaited(engine.pump());
+    };
+    try {
+      await m.start();
+    } catch (e) {
+      await engine.db.set('mesh', null);
+      final off = '$e'.contains('off');
+      meshState.value = (on: false, near: 0, problem: off ? 'Turn on Bluetooth first.' : 'This phone cannot do nearby messaging.');
+      return;
+    }
+    _mesh = m;
+    engine.meshSend = m.send;
+    meshState.value = (on: true, near: 0, problem: null);
+    _keepAlive();
+  }
+
+  // --------------------------------------------------------------------- push
+
+  Future<void> _registerPush() async {
+    if (!isAndroid) return;
+    await Notices.askPermission();
+    final up = _up;
+    await up.initializeCallback(
+      onNewEndpoint: (PushEndpoint e, _) async {
+        final k = e.pubKeySet;
+        if (k == null) return;
+        await engine.setPush(jsonEncode({'endpoint': e.url, 'keys': {'p256dh': k.pubKey, 'auth': k.auth}})).catchError((_) {});
+      },
+      onRegistrationFailed: (r, _) async => debugPrint('push registration: $r'),
+      onUnregistered: (_) => engine.setPush(null).catchError((_) {}),
+      onMessage: (_, _) async => engine.poke(),
+    );
+    if (!await up.tryUseCurrentOrDefaultDistributor()) {
+      final all = await up.getDistributors(const []);
+      if (all.isEmpty) return;
+      // Prefer a push app the person installed over the built-in Google fallback.
+      await up.saveDistributor(all.firstWhere((d) => !d.startsWith('io.github.yuvrajs01'), orElse: () => all.first));
+    }
+    await up.register('default', const [], null, engine.vapid);
+  }
+
+  static UnifiedPushAndroid get _up => UnifiedPushAndroid();
+
+  /// Runs without any screen when a push arrives and the app is closed: fetch
+  /// what is waiting, show notifications, and stop.
+  static Future<void> background() async {
+    final wake = Completer<void>();
+    Engine? e;
+    var closed = false;
+    Future<void> finish() async {
+      if (closed) return;
+      closed = true;
+      await e?.close();
+      Handover.release();
+      if (!wake.isCompleted) wake.complete();
+    }
+
+    Timer? idle;
+    Future<void> run() async {
+      if (e != null || !await Handover.takeForBackground(finish)) return;
+      closed = false;
+      await Notices.init((_) {});
+      final en = e = await _makeEngine();
+      void quiet() {
+        idle?.cancel();
+        idle = Timer(const Duration(seconds: 12), () async {
+          await finish();
+          e = null;
+        });
+      }
+
+      quiet();
+      en.incoming.listen((m) async {
+        quiet();
+        final c = await en.chat(m.chat);
+        if (c != null && !c.muted) await Notices.message(en, m, c);
+      });
+      en.calls.listen((s) async {
+        if (s.data['a'] == 'ring' && DateTime.now().difference(s.sentAt).inSeconds < 45) {
+          // Opening the app from here answers with the screen, not this copy.
+          await Notices.call((await en.peer(s.uid))?.label ?? 'Someone', video: s.data['v'] == 1);
+          await en.db.set('ringing', jsonEncode({'u': s.uid, 'd': s.device, 'm': s.data, 'at': s.sentAt.millisecondsSinceEpoch}));
+        } else if (s.data['a'] == 'end' || s.data['a'] == 'taken') {
+          await Notices.cancelCall();
+          await en.db.set('ringing', null);
+        }
+      });
+      await en.open();
+    }
+
+    await _up.initializeCallback(
+      onNewEndpoint: (_, _) async {},
+      onRegistrationFailed: (_, _) async {},
+      onUnregistered: (_) async {},
+      onMessage: (_, _) => run(),
+    );
+  }
+
+  /// Picks up a call that started ringing while the app was closed.
+  Future<void> resumeRinging() async {
+    // An old tap on Answer must never pick up some later call.
+    if (_answerNext) Timer(const Duration(seconds: 5), () => _answerNext = false);
+    final j = await engine.db.getJson('ringing');
+    if (j.isEmpty) return;
+    await engine.db.set('ringing', null);
+    calls.receive(CallSignal(j['u'] as String, j['d'] as String, j['m'] as Map<String, dynamic>, DateTime.fromMillisecondsSinceEpoch(j['at'] as int)));
+  }
+}
+
+class Notices {
+  static final _n = FlutterLocalNotificationsPlugin();
+  static const _callId = 1;
+
+  static AndroidFlutterLocalNotificationsPlugin? get _android =>
+      _n.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
+
+  static Future<void> init(void Function(String chat) open, {void Function()? answer}) async {
+    if (!isAndroid) return;
+    await _n.initialize(
+      settings: const InitializationSettings(android: AndroidInitializationSettings('ic_stat_tacitly')),
+      onDidReceiveNotificationResponse: (r) {
+        if (r.actionId == 'answer') return answer?.call();
+        if ((r.payload ?? '').isNotEmpty) open(r.payload!);
+      },
+    );
+  }
+
+  static Future<String?> launchChat() async {
+    if (!isAndroid) return null;
+    final d = await _n.getNotificationAppLaunchDetails();
+    return d?.didNotificationLaunchApp ?? false ? d!.notificationResponse?.payload : null;
+  }
+
+  static Future<bool> launchedToAnswer() async {
+    if (!isAndroid) return false;
+    final d = await _n.getNotificationAppLaunchDetails();
+    return (d?.didNotificationLaunchApp ?? false) && d!.notificationResponse?.actionId == 'answer';
+  }
+
+  static Future<void> askPermission() async => _android?.requestNotificationsPermission();
+
+  static int _id(String chat) => 100 + (chat.hashCode & 0xffffff);
+
+  static Future<void> message(Engine e, Msg m, Chat c) async {
+    if (!isAndroid) return;
+    final hide = await e.db.get('hide_preview') != null;
+    final who = c.isGroup ? '${(await e.peer(m.sender))?.label ?? 'Someone'}: ' : '';
+    final request = c.peer?.state == 'in';
+    await _n.show(
+      id: _id(m.chat),
+      title: hide ? 'Tacitly' : c.title,
+      body: hide ? 'New message' : (request ? 'Wants to chat with you' : '$who${m.summary}'),
+      payload: m.chat,
+      notificationDetails: const NotificationDetails(
+        android: AndroidNotificationDetails(
+          'messages', 'Messages',
+          importance: Importance.high,
+          priority: Priority.high,
+          category: AndroidNotificationCategory.message,
+          visibility: NotificationVisibility.private,
+        ),
+      ),
+    );
+  }
+
+  static Future<void> clear(String chat) async {
+    if (isAndroid) await _n.cancel(id: _id(chat));
+  }
+
+  static Future<void> call(String who, {required bool video}) async {
+    if (!isAndroid) return;
+    await _n.show(
+      id: _callId,
+      title: who,
+      body: video ? 'Incoming video call' : 'Incoming call',
+      notificationDetails: NotificationDetails(
+        android: AndroidNotificationDetails(
+          'calls', 'Calls',
+          sound: const UriAndroidNotificationSound('content://settings/system/ringtone'),
+          audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
+          additionalFlags: Int32List.fromList([4]), // Keep ringing until answered or cancelled.
+          vibrationPattern: Int64List.fromList([0, 900, 700, 900, 700]),
+          actions: const [AndroidNotificationAction('answer', 'Answer', showsUserInterface: true)],
+          importance: Importance.max,
+          priority: Priority.max,
+          category: AndroidNotificationCategory.call,
+          fullScreenIntent: true,
+          ongoing: true,
+          timeoutAfter: 45000,
+          visibility: NotificationVisibility.public,
+        ),
+      ),
+    );
+  }
+
+  static Future<void> cancelCall() async {
+    if (isAndroid) await _n.cancel(id: _callId);
+  }
+}

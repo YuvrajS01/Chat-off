@@ -1,0 +1,1493 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:vodozemac/vodozemac.dart' as vod;
+
+import 'crypto.dart';
+import 'db.dart';
+import 'models.dart';
+import 'relay.dart';
+
+abstract class FileStore {
+  Future<void> write(String id, Uint8List data);
+  Future<Uint8List?> read(String id);
+  Future<void> delete(String id);
+  Future<void> wipe();
+}
+
+/// Runs async sections one at a time. Ratchet state must never fork.
+class Lock {
+  Future<void> _tail = Future.value();
+  Future<T> run<T>(Future<T> Function() f) {
+    final done = Completer<void>();
+    final prev = _tail;
+    _tail = done.future;
+    return prev.then((_) => f()).whenComplete(done.complete);
+  }
+}
+
+typedef Json = Map<String, dynamic>;
+
+/// A message that cannot be processed yet, but may be once we are online.
+class _Later implements Exception {}
+
+const maxGroup = 50;
+const maxText = 16000;
+const _day = 86400000;
+
+class Engine {
+  Engine({required this.db, required this.files, required this.phrase, DateTime Function()? clock})
+    : _clock = clock ?? DateTime.now;
+
+  final Db db;
+  final FileStore files;
+  final Phrase phrase;
+  final DateTime Function() _clock;
+  int get now => _clock().millisecondsSinceEpoch;
+
+  final _lock = Lock();
+  final _changes = StreamController<String>.broadcast();
+  final _calls = StreamController<CallSignal>.broadcast();
+  final _incoming = StreamController<Msg>.broadcast();
+
+  /// Emits a chat id, or '' for anything else, whenever local data changes.
+  Stream<String> get changes => _changes.stream;
+  Stream<CallSignal> get calls => _calls.stream;
+
+  /// New messages from other people, for notifications.
+  Stream<Msg> get incoming => _incoming.stream;
+
+  Phase phase = Phase.loading;
+  bool online = false;
+
+  /// Set when the relay refuses to register us, for example 'join_code'.
+  String? problem;
+  String uid = '', name = '', vapid = '';
+  String device = '', _curve = '', _sealPub = '';
+  Uri server = Uri.parse('http://localhost:8480');
+  bool get isPrimary => _entropy != null;
+
+  late vod.Account _account;
+  late Uint8List _pickleKey, _sealKey;
+  Uint8List? _entropy;
+  Relay? relay;
+  Timer? _tick;
+  bool _pumping = false, _pumpAgain = false;
+
+  /// Hands a sealed envelope to the nearby mesh. Null while the mesh is off.
+  Future<bool> Function(String device, String body)? meshSend;
+
+  void _changed([String chat = '']) {
+    if (!_changes.isClosed) _changes.add(chat);
+  }
+
+  /// Tells the interface that a setting changed.
+  void refresh() => _changed();
+
+  void _setPhase(Phase p) {
+    phase = p;
+    _changed();
+  }
+
+  // ---------------------------------------------------------------- lifecycle
+
+  Future<void> open({bool connect = true}) async {
+    final id = await db.getJson('device');
+    if (id.isEmpty) return _setPhase(Phase.fresh);
+    await _loadDevice(id);
+    uid = await db.get('uid') ?? '';
+    name = await db.get('name') ?? '';
+    server = Uri.parse(await db.get('server') ?? '$server');
+    final e = await db.get('entropy');
+    _entropy = e == null ? null : unb64(e);
+    if (uid.isEmpty) {
+      // Linking was interrupted: start clean.
+      await db.wipe();
+      return _setPhase(Phase.fresh);
+    }
+    _setPhase(Phase.ready);
+    if (connect) _connect();
+  }
+
+  Future<void> close() async {
+    _tick?.cancel();
+    await relay?.stop();
+    await _lock.run(() async {});
+    await _changes.close();
+    await _calls.close();
+    await _incoming.close();
+    await db.close();
+  }
+
+  Future<void> _loadDevice(Json id) async {
+    _pickleKey = unb64(id['pk'] as String);
+    _sealKey = unb64(id['sk'] as String);
+    _sealPub = id['s'] as String;
+    _account = vod.Account.fromPickleEncrypted(pickle: await db.get('account') ?? '', pickleKey: _pickleKey);
+    device = b64(_account.ed25519Key.toBytes());
+    _curve = b64(_account.curve25519Key.toBytes());
+  }
+
+  Future<void> _newDevice(Uri srv) async {
+    _account = vod.Account();
+    _pickleKey = randomBytes(32);
+    final s = await Seal.newKey();
+    _sealKey = s.secret;
+    _sealPub = s.public;
+    device = b64(_account.ed25519Key.toBytes());
+    _curve = b64(_account.curve25519Key.toBytes());
+    server = srv;
+    await _saveAccount();
+    await db.set('device', jsonEncode({'pk': b64(_pickleKey), 'sk': b64(_sealKey), 's': _sealPub}));
+    await db.set('server', '$srv');
+    await db.set('invite', newId());
+  }
+
+  Future<void> _saveAccount() => db.set('account', _account.toPickleEncrypted(_pickleKey));
+
+  Json get _deviceEntry => {'id': device, 'c': _curve, 's': _sealPub};
+
+  /// Creates an account, or restores one when [entropy] is given.
+  Future<void> createAccount({required String displayName, required Uri srv, Uint8List? entropy, String joinCode = '', Uint8List? backup}) async {
+    // Decrypted first, so a wrong phrase or file changes nothing.
+    final snapshot = backup == null ? null : jsonDecode(utf8.decode(await BackupCipher.decrypt(entropy!, backup))) as Json;
+    await _lock.run(() async {
+      await db.wipe();
+      final e = entropy ?? randomBytes(16);
+      await _newDevice(srv);
+      final key = await UserKey.fromEntropy(e);
+      _entropy = e;
+      uid = key.uid;
+      name = displayName;
+      await db.set('entropy', b64(e));
+      await db.set('uid', uid);
+      await db.set('code', joinCode);
+      if (entropy != null) await db.set('recovering', '1');
+      if (snapshot != null) {
+        await _import(snapshot);
+        if (name.isEmpty) name = snapshot['name'] as String? ?? '';
+      }
+      await db.set('name', name);
+      await _signList(entropy == null ? 1 : 0, [_deviceEntry]);
+    });
+    _setPhase(Phase.ready);
+    _connect();
+  }
+
+  String get recoveryPhrase => phrase.encode(_entropy!);
+
+  Future<void> _signList(int ver, List devices) async {
+    final list = jsonEncode({'v': 1, 'uid': uid, 'ver': ver, 'devices': devices});
+    final sig = (await UserKey.fromEntropy(_entropy!)).sign('tacitly-list-v1|$list');
+    await _storeList(uid, list, sig, ver, state: 'self');
+  }
+
+  Future<void> _storeList(String u, String list, String sig, int ver, {String state = 'known'}) => db.run(
+    'INSERT INTO peers(uid,state,list,ver) VALUES(?,?,?,?) ON CONFLICT(uid) DO UPDATE SET list=excluded.list,ver=excluded.ver',
+    [u, state, jsonEncode({'l': list, 's': sig}), ver],
+  );
+
+  Relay _makeRelay() {
+    final r = Relay(server: server, device: device, sign: (m) => b64(_account.sign(m).toBytes()));
+    r
+      ..onState = (v) {
+        online = v;
+        _changed();
+      }
+      ..onReady = ((u, v) async {
+        vapid = v;
+        try {
+          await _lock.run(() => _onReady(r, u));
+        } on RelayError catch (e) {
+          // Online but not registered, so nothing can be sent or received yet.
+          // A lost connection comes back through here by itself; others need a retry.
+          if (e.code != 'offline') problem = e.code;
+          if (e.transient && e.code != 'offline') {
+            Timer(const Duration(seconds: 30), () {
+              if (identical(r, relay) && r.online) _connect();
+            });
+          }
+          _changed();
+          return;
+        }
+        if (phase == Phase.ready) {
+          await _retryStash();
+          unawaited(_resumeUploads());
+          pump();
+        }
+      })
+      ..onMessages = _onMessages
+      ..onEvent = (f) {
+        if (f['t'] == 'low_keys') _lock.run(() => _publishKeys(r)).catchError((_) {});
+      };
+    return r;
+  }
+
+  void _connect() {
+    relay?.stop();
+    relay = _makeRelay()..start();
+    _tick ??= Timer.periodic(const Duration(seconds: 5), (_) {
+      sweep();
+      if (!online && meshSend != null) pump();
+    });
+  }
+
+  void poke() => relay?.poke();
+
+  /// Starts over with a new connection, for example after a new join code.
+  void reconnect() {
+    problem = null;
+    _connect();
+  }
+
+  Future<void> _onReady(Relay r, String relayUid) async {
+    if (phase == Phase.linking) {
+      await r.request({'t': 'wait'});
+      await _publishKeys(r);
+      return;
+    }
+    if (relayUid != uid) {
+      if (!isPrimary) {
+        final l = await _fetchList(uid);
+        if (l != null && !_devices(l).any((d) => d['id'] == device)) return _signOut();
+        return;
+      }
+      if (await db.get('recovering') != null) {
+        final old = await _fetchRaw(uid);
+        await _signList(old == null ? 1 : (jsonDecode(old.list)['ver'] as int) + 1, [_deviceEntry]);
+      }
+      final mine = await _ownList();
+      try {
+        await r.request({'t': 'put_list', 'list': mine.list, 'sig': mine.sig, 'code': await db.get('code') ?? ''});
+      } on RelayError catch (e) {
+        // Someone restored this account elsewhere, which retires this device.
+        if (e.code == 'stale') return _signOut();
+        rethrow;
+      }
+      if (await db.get('recovering') != null) {
+        await db.set('recovering', null);
+        // Contacts must learn our new device; those we still know get a hello.
+        for (final p in await db.all("SELECT uid FROM peers WHERE state='contact'")) {
+          await _job(p['uid'] as String, {'t': 'hello', 'n': name});
+        }
+      }
+    }
+    problem = null;
+    await _publishKeys(r);
+    final push = await db.get('push');
+    if (push != null) await r.request({'t': 'set_push', 'push': push});
+  }
+
+  Future<({String list, String sig})> _ownList() async {
+    final j = jsonDecode((await db.one('SELECT list FROM peers WHERE uid=?', [uid]))!['list'] as String) as Json;
+    return (list: j['l'] as String, sig: j['s'] as String);
+  }
+
+  Future<void> _publishKeys(Relay r) async {
+    final have = (await r.request({'t': 'put_keys'}))['count'] as int? ?? 0;
+    final rotated = int.parse(await db.get('fallback_at') ?? '0');
+    final rotate = now - rotated > 7 * _day;
+    if (have >= 50 && !rotate) return;
+    if (have < 50 && _account.oneTimeKeys.isEmpty) _account.generateOneTimeKeys(50);
+    if (rotate) _account.generateFallbackKey();
+    // Saved before publishing: we must hold the private half of anything handed out.
+    await _saveAccount();
+    Json signed(vod.Curve25519PublicKey k) {
+      final s = k.toBase64();
+      return {'k': s, 's': b64(_account.sign('tacitly-otk-v1|$s').toBytes())};
+    }
+
+    final fb = _account.fallbackKey.values;
+    await r.request({
+      't': 'put_keys',
+      'otks': [for (final k in _account.oneTimeKeys.values) signed(k)],
+      if (rotate && fb.isNotEmpty) 'fallback': signed(fb.first),
+    });
+    _account.markKeysAsPublished();
+    await _saveAccount();
+    if (rotate) await db.set('fallback_at', '$now');
+  }
+
+  Future<void> _signOut() async {
+    unawaited(relay?.stop());
+    await db.wipe();
+    await files.wipe();
+    _entropy = null;
+    uid = name = '';
+    _setPhase(Phase.signedOut);
+  }
+
+  /// Deletes everything here and, for the main device, everything on the relay.
+  Future<void> deleteAccount() => _lock.run(() async {
+    if (isPrimary) {
+      final k = await UserKey.fromEntropy(_entropy!);
+      await relay!.request({'t': 'delete_account', 'sig': k.sign('tacitly-delete-v1|$uid')});
+    }
+    await _signOut();
+  });
+
+  // ------------------------------------------------------------- device lists
+
+  List<Json> _devices(String list) => [for (final d in jsonDecode(list)['devices'] as List) d as Json];
+
+  Future<({String list, String sig})?> _fetchRaw(String u) async {
+    try {
+      final f = await relay!.request({'t': 'get_user', 'uid': u});
+      final l = f['list'] as String, s = f['sig'] as String;
+      if (!verifySig(u, 'tacitly-list-v1|$l', s) || jsonDecode(l)['uid'] != u) return null;
+      return (list: l, sig: s);
+    } on RelayError catch (e) {
+      if (e.code == 'not_found') return null;
+      throw _Later();
+    }
+  }
+
+  /// Fetches and verifies a person's device list. Never accepts an older one.
+  Future<String?> _fetchList(String u) async {
+    final f = await _fetchRaw(u);
+    final row = await db.one('SELECT list,ver FROM peers WHERE uid=?', [u]);
+    final known = row == null || row['list'] == '' ? null : jsonDecode(row['list'] as String)['l'] as String;
+    if (f == null) return known;
+    final ver = jsonDecode(f.list)['ver'] as int;
+    if (row != null && ver < (row['ver'] as int)) return known;
+    await _storeList(u, f.list, f.sig, ver);
+    return f.list;
+  }
+
+  Future<List<Json>> _devicesOf(String u, {bool refresh = false}) async {
+    if (!refresh) {
+      final r = await db.one('SELECT list FROM peers WHERE uid=?', [u]);
+      if (r != null && r['list'] != '') return _devices(jsonDecode(r['list'] as String)['l'] as String);
+    }
+    if (!online) throw _Later();
+    final l = await _fetchList(u);
+    return l == null ? [] : _devices(l);
+  }
+
+  // ----------------------------------------------------------------- sessions
+
+  Future<void> _saveSession(String dev, vod.Session s) async {
+    await db.run(
+      'INSERT INTO sessions VALUES(?,?,?,?) ON CONFLICT(device,sid) DO UPDATE SET pickle=excluded.pickle,used=excluded.used',
+      [dev, s.sessionId, s.toPickleEncrypted(_pickleKey), now],
+    );
+    await db.run(
+      'DELETE FROM sessions WHERE device=?1 AND sid NOT IN (SELECT sid FROM sessions WHERE device=?1 ORDER BY used DESC LIMIT 5)',
+      [dev],
+    );
+  }
+
+  Future<List<vod.Session>> _sessions(String dev) async => [
+    for (final r in await db.all('SELECT pickle FROM sessions WHERE device=? ORDER BY used DESC', [dev]))
+      vod.Session.fromPickleEncrypted(pickle: r['pickle'] as String, pickleKey: _pickleKey),
+  ];
+
+  Future<vod.Session> _newSession(Json dev) async {
+    if (!online) throw _Later();
+    final f = await relay!.request({'t': 'claim', 'device': dev['id']});
+    final k = f['key'] as Json;
+    if (!verifySig(dev['id'] as String, 'tacitly-otk-v1|${k['k']}', k['s'] as String)) {
+      throw const FormatException('forged one-time key');
+    }
+    final s = _account.createOutboundSession(
+      identityKey: vod.Curve25519PublicKey.fromBytes(unb64(dev['c'] as String)),
+      oneTimeKey: vod.Curve25519PublicKey.fromBase64(k['k'] as String),
+    );
+    await _saveSession(dev['id'] as String, s);
+    return s;
+  }
+
+  Future<String> _encrypt(Json dev, Json m, {int? ver}) async {
+    final id = dev['id'] as String;
+    final have = await _sessions(id);
+    final s = have.isNotEmpty ? have.first : await _newSession(dev);
+    // Trailing spaces hide the exact length.
+    var plain = jsonEncode({'u': uid, 'to': id, 'lv': ver ?? await _ownVer(), 'm': m});
+    final n = utf8.encode(plain).length;
+    plain += ' ' * ((256 - n % 256) % 256);
+    final e = s.encrypt(plain);
+    await _saveSession(id, s);
+    final outer = jsonEncode({'u': uid, 'd': device, 'c': _curve, 'y': e.messageType, 'b': e.ciphertext});
+    return b64(await Seal.seal(dev['s'] as String, utf8.encode(outer)));
+  }
+
+  Future<int> _ownVer() async => (await db.one('SELECT ver FROM peers WHERE uid=?', [uid]))?['ver'] as int? ?? 0;
+
+  // ------------------------------------------------------------------- outbox
+
+  Future<void> _job(String to, Json m, {String? msg, String dev = '', String wake = '', int? expires}) => db.run(
+    'INSERT INTO jobs(uid,device,m,msg,wake,expires) VALUES(?,?,?,?,?,?)',
+    [to, dev, jsonEncode({'i': newId(), ...m}), msg, wake, expires],
+  );
+
+  /// Sends queued work. Safe to call at any time and as often as needed.
+  Future<void> pump() async {
+    if (_pumping) {
+      _pumpAgain = true;
+      return;
+    }
+    _pumping = true;
+    try {
+      do {
+        _pumpAgain = false;
+        while (phase == Phase.ready && await _lock.run(online ? _pumpRelay : _pumpMesh)) {}
+      } while (_pumpAgain);
+    } on RelayError catch (_) {
+      // Jobs stay queued. A dropped connection pumps again when it returns.
+      if (online) Timer(const Duration(seconds: 5), pump);
+    } finally {
+      _pumping = false;
+    }
+  }
+
+  Future<bool> _pumpRelay() async {
+    await db.run('DELETE FROM jobs WHERE expires<?', [now]);
+    final jobs = await db.all('SELECT * FROM jobs ORDER BY id LIMIT 100');
+    if (jobs.isEmpty) return false;
+    final wake = jobs.first['wake'];
+    final to = <Json>[];
+    final done = <Json>[];
+    final owner = <String, String>{};
+    var size = 0;
+    for (final j in jobs) {
+      if (j['wake'] != wake || size > 500000 || to.length > 300) break;
+      final u = j['uid'] as String;
+      List<Json> devs;
+      try {
+        devs = await _devicesOf(u);
+      } on _Later {
+        throw RelayError('offline');
+      }
+      final only = j['device'] as String;
+      final m = jsonDecode(j['m'] as String) as Json;
+      for (final d in devs) {
+        if (d['id'] == device || (only.isNotEmpty && d['id'] != only)) continue;
+        try {
+          final body = await _encrypt(d, m);
+          size += body.length;
+          to.add({'d': d['id'], 'b': body});
+          owner[d['id'] as String] = u;
+        } on RelayError catch (e) {
+          if (e.transient) rethrow;
+          // This device has no keys to offer. Others still get the message.
+        } on _Later {
+          throw RelayError('offline');
+        } catch (_) {
+          continue; // One malformed device record must not block the outbox.
+        }
+      }
+      done.add(j);
+    }
+    var unknown = const <dynamic>[];
+    if (to.isNotEmpty) {
+      final r = await relay!.request({'t': 'send', 'to': to, if (wake != '') 'wake': wake});
+      unknown = r['unknown'] as List? ?? const [];
+    }
+    final stale = {for (final d in unknown) owner[d]!};
+    for (final u in stale) {
+      // Their devices changed. Refresh, then send again to the current ones.
+      final before = await _devicesOf(u);
+      final after = await _devicesOf(u, refresh: true);
+      final fresh = after.any((d) => !before.any((b) => b['id'] == d['id']));
+      if (fresh) {
+        done.removeWhere((j) => j['uid'] == u);
+      }
+    }
+    await db.transaction(() async {
+      for (final j in done) {
+        await db.run('DELETE FROM jobs WHERE id=?', [j['id']]);
+        if (j['msg'] != null) {
+          await db.run(
+            'UPDATE msgs SET status=1 WHERE id=?1 AND status=0 AND sender=?2 AND NOT EXISTS(SELECT 1 FROM jobs WHERE msg=?1)',
+            [j['msg'], uid],
+          );
+        }
+      }
+    });
+    _changed();
+    return true;
+  }
+
+  /// Offline: offer queued work to nearby phones. The jobs stay queued, so the
+  /// relay still delivers anything the mesh could not.
+  Future<bool> _pumpMesh() async {
+    final send = meshSend;
+    if (send == null) return false;
+    await db.run('DELETE FROM jobs WHERE expires<?', [now]);
+    final jobs = await db.all("SELECT * FROM jobs WHERE meshed<? AND wake<>'call' ORDER BY id LIMIT 20", [now - 90000]);
+    for (final j in jobs) {
+      await db.run('UPDATE jobs SET meshed=? WHERE id=?', [now, j['id']]);
+      final m = jsonDecode(j['m'] as String) as Json;
+      try {
+        for (final d in await _devicesOf(j['uid'] as String)) {
+          if (d['id'] == device || (j['device'] != '' && d['id'] != j['device'])) continue;
+          await send(d['id'] as String, await _encrypt(d, m));
+        }
+      } on _Later {
+        continue; // Never talked to this device online, so there is no session.
+      }
+    }
+    return jobs.length == 20;
+  }
+
+  // ------------------------------------------------------------------ receive
+
+  Future<void> _onMessages(List<({int seq, String body})> msgs) async {
+    final done = <int>[];
+    for (final m in msgs) {
+      await receive(m.body);
+      done.add(m.seq);
+    }
+    relay?.ack(done);
+    pump();
+  }
+
+  /// Processes one sealed envelope, from the relay or from the mesh.
+  Future<void> receive(String body, {bool mesh = false}) => _lock.run(() async {
+    try {
+      await _open(body, mesh);
+    } on _Later {
+      await db.run('INSERT INTO stash(body,ts) VALUES(?,?)', [body, now]);
+    } catch (_) {
+      // Not for us, corrupted, or forged. Nothing useful can be done with it.
+    }
+  });
+
+  Future<void> _retryStash() async {
+    final rows = await db.all('SELECT * FROM stash ORDER BY id');
+    for (final r in rows) {
+      await db.run('DELETE FROM stash WHERE id=?', [r['id']]);
+      if (now - (r['ts'] as int) < 14 * _day) await receive(r['body'] as String);
+    }
+  }
+
+  Future<void> _open(String body, bool mesh) async {
+    final o = jsonDecode(utf8.decode(await Seal.open(_sealKey, unb64(body)))) as Json;
+    final from = o['u'] as String, dev = o['d'] as String, curve = o['c'] as String;
+    if (phase == Phase.linking) return _openLink(o);
+    if (phase != Phase.ready) return;
+
+    final p = await db.one('SELECT state FROM peers WHERE uid=?', [from]);
+    if (p?['state'] == 'blocked') return;
+    // The account key vouches for the device, and the device list for its curve key.
+    bool listed(List<Json> l) => l.any((d) => d['id'] == dev && d['c'] == curve);
+    if (!listed(await _devicesOf(from)) && !listed(await _devicesOf(from, refresh: true))) return;
+
+    final type = o['y'] as int, ct = o['b'] as String;
+    var after = <void Function()>[];
+    Json? inner;
+    await db.transaction(() async {
+      final plain = await _decrypt(dev, curve, type, ct);
+      if (plain == null) return;
+      inner = jsonDecode(plain) as Json;
+      if (inner!['u'] != from || inner!['to'] != device) return;
+      after = await _apply(from, dev, inner!['m'] as Json, mesh);
+    });
+    if (inner == null) return _resync(from, dev);
+    final lv = inner!['lv'] as int? ?? 0;
+    final known = (await db.one('SELECT ver FROM peers WHERE uid=?', [from]))?['ver'] as int? ?? 0;
+    if (lv > known && online) {
+      try {
+        await _fetchList(from);
+      } on _Later {
+        // The next message will prompt another attempt.
+      }
+    }
+    for (final f in after) {
+      f();
+    }
+  }
+
+  Future<String?> _decrypt(String dev, String curve, int type, String ct) async {
+    for (final s in await _sessions(dev)) {
+      try {
+        final p = s.decrypt(messageType: type, ciphertext: ct);
+        await _saveSession(dev, s);
+        return p;
+      } catch (_) {
+        continue;
+      }
+    }
+    if (type != 0) return null;
+    try {
+      final r = _account.createInboundSession(
+        theirIdentityKey: vod.Curve25519PublicKey.fromBytes(unb64(curve)),
+        preKeyMessageBase64: ct,
+      );
+      await _saveSession(dev, r.session);
+      await _saveAccount();
+      return r.plaintext;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Something arrived that no session can read. Start a new session and ask
+  /// for whatever we missed, at most once an hour per device.
+  Future<void> _resync(String from, String dev) async {
+    final last = int.parse(await db.get('rs:$dev') ?? '0');
+    if (now - last < 3600000 || !online) return;
+    await db.set('rs:$dev', '$now');
+    for (final d in await _devicesOf(from)) {
+      if (d['id'] == dev) await _newSession(d);
+    }
+    await _job(from, {'t': 'resync'}, dev: dev);
+  }
+
+  Future<bool> _firstTime(String id) async {
+    if (await db.one('SELECT 1 AS x FROM seen WHERE id=?', [id]) != null) return false;
+    await db.run('INSERT INTO seen VALUES(?,?)', [id, now]);
+    return true;
+  }
+
+  /// Applies one authenticated message. Returns work to do after the commit.
+  Future<List<void Function()>> _apply(String from, String dev, Json m, bool mesh) async {
+    final after = <void Function()>[];
+    final self = from == uid;
+    final fresh = await _firstTime('$dev:${m['i']}');
+    if (!fresh) {
+      // A repeat over the mesh means our receipt was lost.
+      if (mesh && m['t'] == 'msg' && !self) {
+        await _job(from, {'t': 'rcpt', 's': 2, 'ids': [m['id']]});
+      }
+      return after;
+    }
+    final row = await db.one('SELECT * FROM peers WHERE uid=?', [from]);
+    final state = row?['state'] as String? ?? 'known';
+
+    if (self && m['t'] == 'sync') {
+      await _applySync(m);
+      return [_changed];
+    }
+    if (self && !const {'group', 'resync', 'call'}.contains(m['t'])) return after;
+
+    switch (m['t']) {
+      case 'hello':
+        final trusted = state == 'contact' || state == 'out' || (m['k'] != null && m['k'] == await db.get('invite'));
+        await _setPeer(from, name: _clean(m['n']), state: trusted ? 'contact' : 'in');
+        if (trusted) {
+          await _ensureChat(from);
+          await _job(from, {'t': 'hello_ok', 'n': name});
+          await _syncPeer(from);
+        }
+      case 'hello_ok':
+        if (state != 'out' && state != 'contact') return after;
+        await _setPeer(from, name: _clean(m['n']), state: 'contact');
+        await _syncPeer(from);
+      case 'profile':
+        await _setPeer(from, name: _clean(m['n']));
+      case 'msg':
+        final chat = await _chatFor(from, m);
+        if (chat == null) return after;
+        if (chat == from && state == 'known') await _setPeer(from, state: 'in');
+        final id = m['id'] as String;
+        await _insert(id, chat, from, m, status: 0);
+        final msg = await message(id);
+        // Receipts would tell a stranger that this account is active.
+        if (state == 'contact' || state == 'out' || chat != from) {
+          await _job(from, {'t': 'rcpt', 's': 2, 'ids': [id]});
+        }
+        if (msg != null && msg.sender == from) {
+          after.add(() => _incoming.add(msg));
+          if (msg.kind == 'file' && (msg.body['size'] as int? ?? 0) <= 10 << 20) {
+            after.add(() => unawaited(fetchFile(msg).then((_) {}, onError: (_) {})));
+          }
+        }
+      case 'rcpt':
+        for (final id in (m['ids'] as List).take(1000)) {
+          await _receipt(from, id as String, m['s'] == 3 ? 3 : 2);
+        }
+      case 'edit':
+        await db.run(
+          "UPDATE msgs SET body=json_set(body,'\$.text',?), edited=1 WHERE id=? AND sender=? AND kind IN ('text','file')",
+          [_cap(m['text']), m['id'], from],
+        );
+      case 'del':
+        await _tombstone(m['id'] as String, from);
+      case 'react':
+        if (!await _canSee(from, m['id'] as String)) return after;
+        await _react(m['id'] as String, from, m['e'] as String? ?? '');
+      case 'timer':
+        final chat = await _chatFor(from, m);
+        if (chat == null) return after;
+        final s = (m['s'] as int).clamp(0, 31536000);
+        await db.run('UPDATE chats SET timer=? WHERE id=?', [s, chat]);
+        await _info(chat, '${await _nameOf(from)} ${_timerText(s)}');
+      case 'group':
+        await _applyGroup(from, GroupState.of(m['g'] as Map), self);
+      case 'leave':
+        await _applyLeave(from, m['g'] as String);
+      case 'call':
+        // Group members may ring each other without being contacts.
+        final g = m['g'] == null ? null : await group(m['g'] as String);
+        final known = (await db.one("SELECT 1 AS x FROM chats, json_each(chats.state,'\$.members') j WHERE chats.kind='group' AND json_extract(j.value,'\$.u')=?", [from])) != null;
+        if (!self && state != 'contact' && !(m['a'] == 'ring' ? (g?.has(from) ?? false) : known)) return after;
+        final sent = DateTime.fromMillisecondsSinceEpoch(m['ts'] as int? ?? now);
+        after.add(() => _calls.add(CallSignal(from, dev, m, sent)));
+      case 'resync':
+        await _resend(from, dev);
+    }
+    return after..add(_changed);
+  }
+
+  String _cap(Object? s) {
+    final t = s is String ? s : '';
+    return t.length > maxText ? t.substring(0, maxText) : t;
+  }
+  String _clean(Object? s) {
+    final t = (s as String? ?? '').replaceAll(RegExp(r'[\x00-\x1f\u200e\u200f\u202a-\u202e\u2066-\u2069]'), ' ').trim();
+    return t.length > 40 ? t.substring(0, 40) : t;
+  }
+
+  Future<String?> _chatFor(String from, Json m) async {
+    final g = m['g'] as String?;
+    if (g != null) {
+      final s = await group(g);
+      return s != null && s.has(from) ? g : null;
+    }
+    await _ensureChat(from);
+    return from;
+  }
+
+  Future<bool> _canSee(String who, String msg) async {
+    final r = await db.one('SELECT chat FROM msgs WHERE id=?', [msg]);
+    if (r == null) return false;
+    final c = r['chat'] as String;
+    return c == who || who == uid || ((await group(c))?.has(who) ?? false);
+  }
+
+  Future<void> _insert(String id, String chat, String sender, Json m, {required int status}) async {
+    final kind = m['kind'] as String;
+    if (kind != 'text' && kind != 'file') return;
+    final body = {...m['body'] as Json}..remove('up');
+    if (body['text'] != null) body['text'] = _cap(body['text']);
+    // The sender's clock may be wrong; never let it place a message in the future.
+    final ts = (m['ts'] as int? ?? now).clamp(0, now + 1000);
+    await db.run(
+      'INSERT OR IGNORE INTO msgs(id,chat,sender,ts,kind,body,reply,status,ttl) VALUES(?,?,?,?,?,?,?,?,?)',
+      [id, chat, sender, ts, kind, jsonEncode(body), m['reply'], status, m['ttl'] as int? ?? 0],
+    );
+    await db.run('UPDATE chats SET last=max(last,?) WHERE id=?', [ts, chat]);
+  }
+
+  Future<void> _info(String chat, String text) async {
+    await db.run('INSERT INTO msgs(id,chat,sender,ts,kind,body,status) VALUES(?,?,?,?,?,?,3)', [
+      newId(), chat, '', now, 'info', jsonEncode({'text': text}), //
+    ]);
+    await db.run('UPDATE chats SET last=? WHERE id=?', [now, chat]);
+  }
+
+  Future<void> _tombstone(String id, String sender) async {
+    await db.run("UPDATE msgs SET kind='deleted', body='{}', reply=NULL WHERE id=? AND sender=?", [id, sender]);
+    if (await db.one("SELECT 1 AS x FROM msgs WHERE id=? AND kind='deleted'", [id]) != null) {
+      await db.run('DELETE FROM reacts WHERE msg=?', [id]);
+      await files.delete(id);
+    }
+  }
+
+  Future<void> _react(String id, String who, String e) => e.isEmpty
+      ? db.run('DELETE FROM reacts WHERE msg=? AND uid=?', [id, who])
+      : db.run('INSERT INTO reacts VALUES(?,?,?) ON CONFLICT(msg,uid) DO UPDATE SET emoji=excluded.emoji', [
+          id, who, e.length > 16 ? e.substring(0, 16) : e, //
+        ]);
+
+  Future<void> _receipt(String from, String id, int s) async {
+    final m = await db.one('SELECT chat FROM msgs WHERE id=? AND sender=?', [id, uid]);
+    if (m == null) return;
+    final chat = m['chat'] as String;
+    final g = await group(chat);
+    if (chat != from && !(g?.has(from) ?? false)) return;
+    await db.run('INSERT INTO receipts VALUES(?,?,?) ON CONFLICT(msg,uid) DO UPDATE SET state=max(state,excluded.state)', [id, from, s]);
+    await db.run('DELETE FROM jobs WHERE msg=? AND uid=? AND meshed>0', [id, from]);
+    final need = g == null ? 1 : g.members.length - 1;
+    final c = (await db.one('SELECT sum(state>=2) AS d, sum(state>=3) AS r FROM receipts WHERE msg=?', [id]))!;
+    final status = (c['r'] as int) >= need ? 3 : ((c['d'] as int) >= need ? 2 : 1);
+    await db.run('UPDATE msgs SET status=max(status,?) WHERE id=?', [status, id]);
+  }
+
+  /// A device lost its session with us: repeat what it never confirmed.
+  Future<void> _resend(String to, String dev) async {
+    final rows = await db.all(
+      '''SELECT * FROM msgs WHERE sender=? AND ts>? AND kind IN ('text','file') AND json_extract(body,'\$.up') IS NULL
+         AND id NOT IN (SELECT msg FROM receipts WHERE uid=?) ORDER BY ts LIMIT 500''',
+      [uid, now - 14 * _day, to],
+    );
+    for (final r in rows) {
+      final chat = r['chat'] as String;
+      if (chat != to && !((await group(chat))?.has(to) ?? false)) continue;
+      await _job(to, _content(r), dev: dev);
+    }
+  }
+
+  Json _content(Json r) => {
+    't': 'msg', 'id': r['id'], 'ts': r['ts'], 'kind': r['kind'], 'body': jsonDecode(r['body'] as String), //
+    if (r['reply'] != null) 'reply': r['reply'],
+    if (r['ttl'] != 0) 'ttl': r['ttl'],
+    if ((r['chat'] as String).startsWith('g:')) 'g': r['chat'],
+  };
+
+  // -------------------------------------------------------------------- peers
+
+  Future<void> _setPeer(String u, {String? name, String? state}) async {
+    await db.run("INSERT OR IGNORE INTO peers(uid,state) VALUES(?,'known')", [u]);
+    if (name != null && name.isNotEmpty) await db.run('UPDATE peers SET name=? WHERE uid=?', [name, u]);
+    if (state != null) await db.run('UPDATE peers SET state=? WHERE uid=?', [state, u]);
+  }
+
+  Future<void> _ensureChat(String u) =>
+      db.run("INSERT OR IGNORE INTO chats(id,kind,last) VALUES(?,'dm',?)", [u, now]);
+
+  Future<String> _nameOf(String u) async {
+    if (u == uid) return 'You';
+    final n = (await db.one('SELECT name FROM peers WHERE uid=?', [u]))?['name'] as String? ?? '';
+    return n.isEmpty ? 'Unknown ${u.substring(0, 4)}' : n;
+  }
+
+  Future<Peer?> peer(String u) async {
+    final r = await db.one('SELECT * FROM peers WHERE uid=?', [u]);
+    return r == null ? null : Peer(r);
+  }
+
+  Future<List<Peer>> peers(String state) async => [
+    for (final r in await db.all('SELECT * FROM peers WHERE state=? ORDER BY name COLLATE NOCASE', [state])) Peer(r),
+  ];
+
+  Future<Invite> invite() async => Invite(uid, name, '$server', await db.get('invite') ?? '');
+
+  /// Old links stop adding people automatically; they arrive as requests instead.
+  Future<void> resetInvite() => db.set('invite', newId());
+
+  /// Returns the chat id. Works offline; the hello is sent once connected.
+  Future<String> addContact(Invite i) async {
+    if (i.uid == uid) throw const FormatException('That is your own link.');
+    if (Uri.parse(i.server).authority != server.authority) {
+      throw FormatException('This person uses another relay (${Uri.parse(i.server).host}).');
+    }
+    await _lock.run(() async {
+      final p = await peer(i.uid);
+      await _setPeer(i.uid, name: p == null || p.name.isEmpty ? _clean(i.name) : null, state: p?.state == 'contact' ? null : 'out');
+      await _ensureChat(i.uid);
+      await _job(i.uid, {'t': 'hello', 'n': name, 'k': i.token}, wake: 'msg');
+      await _syncPeer(i.uid);
+    });
+    _changed();
+    unawaited(pump());
+    return i.uid;
+  }
+
+  Future<void> accept(String u) => _act(() async {
+    await _setPeer(u, state: 'contact');
+    await _ensureChat(u);
+    await _job(u, {'t': 'hello', 'n': name}, wake: 'msg');
+    await _syncPeer(u);
+  });
+
+  Future<void> block(String u, {bool on = true}) => _act(() async {
+    await _setPeer(u, state: on ? 'blocked' : 'contact');
+    if (on) await db.run('DELETE FROM jobs WHERE uid=?', [u]);
+    await _syncPeer(u);
+  });
+
+  Future<void> setVerified(String u, bool v) => _act(() async {
+    await db.run('UPDATE peers SET verified=? WHERE uid=?', [v ? 1 : 0, u]);
+    await _syncPeer(u);
+  });
+
+  Future<void> rename(String n) => _act(() async {
+    name = _clean(n);
+    await db.set('name', name);
+    for (final p in await peers('contact')) {
+      await _job(p.uid, {'t': 'profile', 'n': name});
+    }
+    await _sync({'k': 'name', 'n': name});
+  });
+
+  Future<void> _act(Future<void> Function() f) async {
+    await _lock.run(() => db.transaction(f));
+    _changed();
+    unawaited(pump());
+  }
+
+  // ---------------------------------------------------------- own other devices
+
+  Future<void> _sync(Json m) async {
+    if ((await _devicesOf(uid)).length > 1) await _job(uid, {'t': 'sync', ...m});
+  }
+
+  Future<void> _syncPeer(String u) async {
+    final p = (await peer(u))!;
+    await _sync({'k': 'peer', 'u': u, 'n': p.name, 's': p.state, 'v': p.verified ? 1 : 0});
+  }
+
+  Future<void> _applySync(Json m) async {
+    switch (m['k']) {
+      case 'name':
+        name = _clean(m['n']);
+        await db.set('name', name);
+      case 'peer':
+        final u = m['u'] as String;
+        await _setPeer(u, name: _clean(m['n']), state: m['s'] as String);
+        await db.run('UPDATE peers SET verified=? WHERE uid=?', [m['v'], u]);
+        if (m['s'] == 'contact' || m['s'] == 'out') await _ensureChat(u);
+      case 'msg':
+        final c = m['chat'] as String, x = m['m'] as Json;
+        if (!c.startsWith('g:')) await _ensureChat(c);
+        await _insert(x['id'] as String, c, uid, x, status: 1);
+        await _startTimers([x['id'] as String]);
+      case 'edit':
+        await db.run("UPDATE msgs SET body=json_set(body,'\$.text',?), edited=1 WHERE id=? AND sender=?", [_cap(m['text']), m['id'], uid]);
+      case 'del':
+        await _tombstone(m['id'] as String, uid);
+      case 'hide':
+        await _erase([m['id'] as String]);
+      case 'react':
+        await _react(m['id'] as String, uid, m['e'] as String? ?? '');
+      case 'read':
+        await _markRead(m['chat'] as String, m['ts'] as int);
+      case 'timer':
+        await db.run('UPDATE chats SET timer=? WHERE id=?', [m['s'], m['chat']]);
+    }
+  }
+
+  // ----------------------------------------------------------------- messages
+
+  Future<List<String>> _audience(String chat) async {
+    final g = await group(chat);
+    return g == null ? [chat] : [for (final m in g.members) if (m.uid != uid) m.uid];
+  }
+
+  /// Queues [m] for everyone in the chat, plus a copy for our other devices.
+  Future<void> _broadcast(String chat, Json m, {String? msg, Json? sync, String wake = ''}) async {
+    for (final u in await _audience(chat)) {
+      await _job(u, {...m, if (chat.startsWith('g:')) 'g': chat}, msg: msg, wake: wake);
+    }
+    if (sync != null) await _sync(sync);
+  }
+
+  Future<String> sendText(String chat, String text, {String? reply}) =>
+      _post(chat, 'text', {'text': _cap(text.trim())}, reply: reply);
+
+  Future<String> _post(String chat, String kind, Json body, {String? reply, String? id}) async {
+    final mid = id ?? newId();
+    await _act(() async {
+      final ttl = (await db.one('SELECT timer FROM chats WHERE id=?', [chat]))?['timer'] as int? ?? 0;
+      await db.run('INSERT INTO msgs(id,chat,sender,ts,kind,body,reply,ttl) VALUES(?,?,?,?,?,?,?,?)', [
+        mid, chat, uid, now, kind, jsonEncode(body), reply, ttl, //
+      ]);
+      await db.run('UPDATE chats SET last=? WHERE id=?', [now, chat]);
+      if (body['up'] == null) await _dispatch(mid);
+      await _startTimers([mid]);
+    });
+    _changed(chat);
+    return mid;
+  }
+
+  Future<void> _dispatch(String id) async {
+    final r = (await db.one('SELECT * FROM msgs WHERE id=?', [id]))!;
+    final m = _content(r);
+    final chat = r['chat'] as String;
+    await _broadcast(chat, m, msg: id, sync: {'k': 'msg', 'chat': chat, 'm': m}, wake: 'msg');
+  }
+
+  Future<String> sendFile(String chat, Uint8List data, {required String fileName, required String mime, String caption = '', Json extra = const {}, String? reply}) async {
+    if (data.length > 100 << 20) throw const FormatException('Files can be up to 100 MB.');
+    final id = newId();
+    final e = FileCipher.encrypt(data);
+    await files.write(id, e.data);
+    await _post(chat, 'file', {
+      ...extra, 'name': fileName, 'mime': mime, 'size': data.length, 'key': e.key, 'up': 1, //
+      if (caption.isNotEmpty) 'text': caption,
+    }, reply: reply, id: id);
+    unawaited(_resumeUploads());
+    return id;
+  }
+
+  bool _uploading = false;
+  Future<void> _resumeUploads() async {
+    if (_uploading) return;
+    _uploading = true;
+    try {
+      while (online && phase == Phase.ready) {
+        final r = await db.one("SELECT id FROM msgs WHERE kind='file' AND sender=? AND json_extract(body,'\$.up')=1 ORDER BY ts LIMIT 1", [uid]);
+        if (r == null) break;
+        final id = r['id'] as String;
+        final data = await files.read(id);
+        String? blob;
+        if (data != null) blob = await relay!.upload(data);
+        await _act(() async {
+          if (blob == null) return db.run('DELETE FROM msgs WHERE id=?', [id]);
+          await db.run("UPDATE msgs SET body=json_remove(json_set(body,'\$.blob',?),'\$.up') WHERE id=? AND kind='file'", [blob, id]);
+          final still = await db.one("SELECT 1 AS x FROM msgs WHERE id=? AND kind='file'", [id]);
+          if (still != null) await _dispatch(id);
+        });
+      }
+    } catch (_) {
+      Timer(const Duration(seconds: 15), _resumeUploads);
+    } finally {
+      _uploading = false;
+    }
+  }
+
+  /// Decrypted bytes of an attachment, downloading it first if needed.
+  Future<Uint8List> fetchFile(Msg m) async {
+    var data = await files.read(m.id);
+    if (data == null) {
+      final blob = m.body['blob'] as String?;
+      if (blob == null || relay == null) throw RelayError('gone');
+      data = await relay!.download(blob);
+      final plain = FileCipher.decrypt(data, m.body['key'] as Map);
+      if (await message(m.id) != null) await files.write(m.id, data);
+      _changed(m.chat);
+      return plain;
+    }
+    return FileCipher.decrypt(data, m.body['key'] as Map);
+  }
+
+  Future<void> edit(String id, String text) => _act(() async {
+    final r = await db.one('SELECT chat FROM msgs WHERE id=? AND sender=?', [id, uid]);
+    if (r == null) return;
+    await db.run("UPDATE msgs SET body=json_set(body,'\$.text',?), edited=1 WHERE id=?", [_cap(text.trim()), id]);
+    final m = {'id': id, 'text': _cap(text.trim())};
+    await _broadcast(r['chat'] as String, {'t': 'edit', ...m}, sync: {'k': 'edit', ...m});
+  });
+
+  Future<void> deleteForEveryone(String id) => _act(() async {
+    final r = await db.one('SELECT chat FROM msgs WHERE id=? AND sender=?', [id, uid]);
+    if (r == null) return;
+    // Anything not sent yet simply never leaves.
+    await db.run('DELETE FROM jobs WHERE msg=?', [id]);
+    await _tombstone(id, uid);
+    await _broadcast(r['chat'] as String, {'t': 'del', 'id': id}, sync: {'k': 'del', 'id': id});
+  });
+
+  Future<void> deleteForMe(String id) => _act(() async {
+    await _erase([id]);
+    await _sync({'k': 'hide', 'id': id});
+  });
+
+  Future<void> react(String id, String emoji) => _act(() async {
+    final r = await db.one('SELECT chat FROM msgs WHERE id=?', [id]);
+    if (r == null) return;
+    final cur = (await db.one('SELECT emoji FROM reacts WHERE msg=? AND uid=?', [id, uid]))?['emoji'];
+    final e = cur == emoji ? '' : emoji;
+    await _react(id, uid, e);
+    final m = {'id': id, 'e': e};
+    await _broadcast(r['chat'] as String, {'t': 'react', ...m}, sync: {'k': 'react', ...m});
+  });
+
+  static String _timerText(int s) => s == 0
+      ? 'turned off disappearing messages'
+      : 'set messages to disappear after ${s >= 86400 ? '${s ~/ 86400} d' : (s >= 3600 ? '${s ~/ 3600} h' : (s >= 60 ? '${s ~/ 60} min' : '$s s'))}';
+
+  Future<void> setTimer(String chat, int seconds) => _act(() async {
+    await db.run('UPDATE chats SET timer=? WHERE id=?', [seconds, chat]);
+    await _info(chat, 'You ${_timerText(seconds)}');
+    await _broadcast(chat, {'t': 'timer', 's': seconds}, sync: {'k': 'timer', 'chat': chat, 's': seconds});
+  });
+
+  Future<bool> get readReceipts async => await db.get('no_read') == null;
+  Future<void> setReadReceipts(bool on) => db.set('no_read', on ? null : '1');
+
+  Future<void> markRead(String chat) async {
+    final n = await db.one('SELECT count(*) AS n FROM msgs WHERE chat=? AND status=0 AND sender<>? AND sender<>?', [chat, uid, '']);
+    if (n!['n'] == 0) return;
+    await _act(() async {
+      final read = await _markRead(chat, now + 1000);
+      final p = await peer(chat);
+      if (await readReceipts && (p == null || p.isContact)) {
+        for (final e in read.entries) {
+          await _job(e.key, {'t': 'rcpt', 's': 3, 'ids': e.value});
+        }
+      }
+      await _sync({'k': 'read', 'chat': chat, 'ts': now + 1000});
+    });
+  }
+
+  Future<Map<String, List<String>>> _markRead(String chat, int until) async {
+    final rows = await db.all('SELECT id,sender FROM msgs WHERE chat=? AND status=0 AND sender<>? AND sender<>? AND ts<=?', [chat, uid, '', until]);
+    final by = <String, List<String>>{};
+    for (final r in rows) {
+      (by[r['sender'] as String] ??= []).add(r['id'] as String);
+    }
+    final ids = [for (final r in rows) r['id'] as String];
+    for (final id in ids) {
+      await db.run('UPDATE msgs SET status=3 WHERE id=?', [id]);
+    }
+    await _startTimers(ids);
+    return by;
+  }
+
+  /// Disappearing messages count down from sending, or from reading.
+  Future<void> _startTimers(List<String> ids) async {
+    for (final id in ids) {
+      await db.run('UPDATE msgs SET expires=?+ttl*1000 WHERE id=? AND ttl>0 AND expires IS NULL', [now, id]);
+    }
+  }
+
+  Future<void> _erase(List<String> ids) async {
+    for (final id in ids) {
+      for (final q in const ['DELETE FROM msgs WHERE id=?', 'DELETE FROM reacts WHERE msg=?', 'DELETE FROM receipts WHERE msg=?']) {
+        await db.run(q, [id]);
+      }
+      await files.delete(id);
+    }
+  }
+
+  Future<void> sweep() => _lock.run(() async {
+    if (phase != Phase.ready) return;
+    // A queued message is kept until it has gone out.
+    final rows = await db.all('SELECT id FROM msgs WHERE expires<=? AND id NOT IN (SELECT msg FROM jobs WHERE msg IS NOT NULL)', [now]);
+    if (rows.isNotEmpty) {
+      await _erase([for (final r in rows) r['id'] as String]);
+      _changed();
+    }
+    await db.run('DELETE FROM seen WHERE ts<?', [now - 30 * _day]);
+  });
+
+  // ------------------------------------------------------------------- groups
+
+  Future<GroupState?> group(String id) async {
+    if (!id.startsWith('g:')) return null;
+    final r = await db.one('SELECT state FROM chats WHERE id=?', [id]);
+    return r == null ? null : GroupState.of(jsonDecode(r['state'] as String) as Map);
+  }
+
+  Future<void> _storeGroup(GroupState g) async {
+    await db.run("INSERT INTO chats(id,kind,state,last) VALUES(?,'group',?,?) ON CONFLICT(id) DO UPDATE SET state=excluded.state", [
+      g.id, jsonEncode(g.toJson()), now, //
+    ]);
+    for (final m in g.members) {
+      if (m.uid == uid) continue;
+      final p = await peer(m.uid);
+      await _setPeer(m.uid, name: p == null || p.name.isEmpty ? _clean(m.name) : null);
+    }
+  }
+
+  Future<String> createGroup(String title, List<String> uids) async {
+    if (uids.length + 1 > maxGroup) throw const FormatException('Groups can have up to $maxGroup people.');
+    final id = 'g:${newId()}';
+    await _act(() async {
+      final g = GroupState(id, _clean(title), [
+        Member(uid, name, admin: true),
+        for (final u in uids) Member(u, (await peer(u))?.name ?? ''),
+      ], 1);
+      await _storeGroup(g);
+      await _info(id, 'You created the group');
+      await _announce(g, g.members);
+    });
+    return id;
+  }
+
+  Future<void> _announce(GroupState g, List<Member> to) async {
+    for (final m in to) {
+      if (m.uid != uid) await _job(m.uid, {'t': 'group', 'g': g.toJson()}, wake: 'msg');
+    }
+    if ((await _devicesOf(uid)).length > 1) await _job(uid, {'t': 'group', 'g': g.toJson()});
+  }
+
+  /// Admin change to name or members. People removed are told, and from then on
+  /// messages are simply not encrypted to them: there is no shared group key.
+  Future<void> updateGroup(String id, {String? title, List<String> add = const [], List<String> remove = const [], String? promote}) => _act(() async {
+    final g = (await group(id))!;
+    if (!g.isAdmin(uid)) throw const FormatException('Only admins can change the group.');
+    final members = [
+      for (final m in g.members)
+        if (!remove.contains(m.uid)) Member(m.uid, m.name, admin: m.admin || m.uid == promote),
+      for (final u in add)
+        if (!g.has(u)) Member(u, (await peer(u))?.name ?? ''),
+    ];
+    if (members.length > maxGroup) throw const FormatException('Groups can have up to $maxGroup people.');
+    final n = GroupState(id, title == null ? g.name : _clean(title), members, g.ver + 1);
+    await _describe(uid, g, n);
+    await _storeGroup(n);
+    await _announce(n, [...n.members, for (final m in g.members) if (!n.has(m.uid)) m]);
+  });
+
+  Future<void> _describe(String by, GroupState a, GroupState b) async {
+    final who = await _nameOf(by);
+    if (a.name != b.name) await _info(a.id, '$who renamed the group to ${b.name}');
+    for (final m in b.members) {
+      if (!a.has(m.uid)) await _info(a.id, '$who added ${m.uid == uid ? 'you' : m.name}');
+    }
+    for (final m in a.members) {
+      if (!b.has(m.uid)) await _info(a.id, '$who removed ${m.uid == uid ? 'you' : m.name}');
+    }
+  }
+
+  Future<void> _applyGroup(String from, GroupState g, bool self) async {
+    if (!g.id.startsWith('g:') || g.members.length > maxGroup) return;
+    final cur = await group(g.id);
+    if (cur == null) {
+      // Only people we know may put us in a group.
+      if (!g.has(uid) || !(self || g.isAdmin(from) && (await peer(from))?.state == 'contact')) return;
+      await _storeGroup(g);
+      if (!self) await _info(g.id, '${await _nameOf(from)} added you');
+      return;
+    }
+    if (!self && !cur.isAdmin(from)) return;
+    if (g.ver < cur.ver) return;
+    // Two admins acting at once: every device settles on the same one.
+    if (g.ver == cur.ver && jsonEncode(g.toJson()).compareTo(jsonEncode(cur.toJson())) <= 0) return;
+    await _describe(from, cur, g);
+    await _storeGroup(g);
+  }
+
+  GroupState _without(GroupState g, String who) {
+    final rest = [for (final m in g.members) if (m.uid != who) m];
+    if (rest.isNotEmpty && !rest.any((m) => m.admin)) {
+      // The last admin left. Everyone picks the same successor.
+      final next = rest.map((m) => m.uid).reduce((a, b) => a.compareTo(b) < 0 ? a : b);
+      return GroupState(g.id, g.name, [for (final m in rest) Member(m.uid, m.name, admin: m.uid == next)], g.ver);
+    }
+    return GroupState(g.id, g.name, rest, g.ver);
+  }
+
+  Future<void> _applyLeave(String from, String id) async {
+    final g = await group(id);
+    if (g == null || !g.has(from)) return;
+    await _info(id, '${await _nameOf(from)} left');
+    await _storeGroup(_without(g, from));
+  }
+
+  Future<void> leaveGroup(String id) => _act(() async {
+    await _broadcast(id, {'t': 'leave'});
+    final g = _without((await group(id))!, uid);
+    await _storeGroup(g);
+    if ((await _devicesOf(uid)).length > 1) {
+      await _job(uid, {'t': 'group', 'g': {...g.toJson(), 'ver': g.ver + 1}});
+    }
+  });
+
+  Future<void> deleteChat(String id) => _act(() async {
+    final rows = await db.all('SELECT id FROM msgs WHERE chat=?', [id]);
+    await _erase([for (final r in rows) r['id'] as String]);
+    if ((await group(id))?.has(uid) ?? false) return;
+    await db.run('DELETE FROM chats WHERE id=?', [id]);
+  });
+
+  Future<void> setMuted(String chat, bool on) => _act(() => db.run('UPDATE chats SET muted=? WHERE id=?', [on ? 1 : 0, chat]));
+
+  // ------------------------------------------------------------------ queries
+
+  Future<Map<String, Map<String, String>>> _reactsFor(String where, List<Object?> args) async {
+    final out = <String, Map<String, String>>{};
+    for (final r in await db.all('SELECT r.* FROM reacts r JOIN msgs m ON m.id=r.msg WHERE $where', args)) {
+      (out[r['msg'] as String] ??= {})[r['uid'] as String] = r['emoji'] as String;
+    }
+    return out;
+  }
+
+  Future<Msg?> message(String id) async {
+    final r = await db.one('SELECT * FROM msgs WHERE id=?', [id]);
+    return r == null ? null : Msg(r, reacts: (await _reactsFor('m.id=?', [id]))[id] ?? const {});
+  }
+
+  /// Newest first.
+  Future<List<Msg>> messages(String chat, {int limit = 60}) async {
+    final rows = await db.all('SELECT * FROM msgs WHERE chat=? ORDER BY ts DESC, rowid DESC LIMIT ?', [chat, limit]);
+    final rs = await _reactsFor('m.chat=?', [chat]);
+    return [for (final r in rows) Msg(r, reacts: rs[r['id']] ?? const {})];
+  }
+
+  static const _chatSql = '''
+    SELECT c.*, p.name AS pname, p.state AS pstate, p.verified AS pver,
+      (SELECT count(*) FROM msgs WHERE chat=c.id AND status=0 AND sender<>?1 AND sender<>'') AS unread,
+      (SELECT id FROM msgs WHERE chat=c.id ORDER BY ts DESC, rowid DESC LIMIT 1) AS lastid
+    FROM chats c LEFT JOIN peers p ON p.uid=c.id''';
+
+  Future<Chat> _chat(Json r) async {
+    final last = r['lastid'] == null ? null : await message(r['lastid'] as String);
+    final g = r['kind'] == 'group' ? GroupState.of(jsonDecode(r['state'] as String) as Map) : null;
+    final p = g == null ? Peer({'uid': r['id'], 'name': r['pname'] ?? '', 'state': r['pstate'] ?? 'known', 'verified': r['pver'] ?? 0}) : null;
+    return Chat(
+      r['id'] as String, g?.name ?? p!.label, group: g, peer: p, timer: r['timer'] as int, //
+      last: r['last'] as int, unread: r['unread'] as int, muted: r['muted'] == 1, preview: last,
+    );
+  }
+
+  Future<List<Chat>> chats() async => [
+    for (final r in await db.all("$_chatSql WHERE c.kind='group' OR p.state<>'blocked' ORDER BY c.last DESC", [uid])) await _chat(r),
+  ];
+
+  Future<Chat?> chat(String id) async {
+    final r = await db.one('$_chatSql WHERE c.id=?2', [uid, id]);
+    return r == null ? null : _chat(r);
+  }
+
+  String safetyCodeWith(String u) => safetyCode(uid, u);
+
+  // -------------------------------------------------------------------- calls
+
+  /// Call setup messages are worthless late, so they expire instead of queueing.
+  Future<void> signal(String to, Json data, {String dev = '', bool ring = false}) => _act(
+    () => _job(to, {'t': 'call', 'ts': now, ...data}, dev: dev, wake: ring ? 'call' : '', expires: now + 45000),
+  );
+
+  Future<void> logCall(String chat, {required bool outgoing, required bool missed, int seconds = 0, bool video = false}) => _act(() async {
+    await db.run('INSERT INTO msgs(id,chat,sender,ts,kind,body,status) VALUES(?,?,?,?,?,?,?)', [
+      newId(), chat, outgoing ? uid : (chat.startsWith('g:') ? '' : chat), now, 'call', //
+      jsonEncode({'missed': missed ? 1 : 0, 'secs': seconds, 'video': video ? 1 : 0}), missed && !outgoing ? 0 : 3,
+    ]);
+    await db.run('UPDATE chats SET last=? WHERE id=?', [now, chat]);
+  });
+
+  Future<List<Json>> iceServers() async =>
+      [for (final i in (await relay!.request({'t': 'ice'}))['ice'] as List? ?? const []) i as Json];
+
+  Future<void> setPush(String? subscription) async {
+    await db.set('push', subscription);
+    if (online) await relay!.request({'t': 'set_push', 'push': subscription ?? ''});
+  }
+
+  // --------------------------------------------------------- linking & backups
+
+  String _linkSecret = '';
+
+  /// On a new device: returns the text to show as a QR code.
+  Future<String> startLinking(Uri srv) async {
+    await _lock.run(() async {
+      await db.wipe();
+      await _newDevice(srv);
+      _linkSecret = newId();
+    });
+    _setPhase(Phase.linking);
+    _connect();
+    final j = {..._deviceEntry, 'k': _linkSecret, 'v': '$srv'};
+    return 'tacitly-link#${b64(utf8.encode(jsonEncode(j)))}';
+  }
+
+  Future<void> cancelLinking() async {
+    if (phase != Phase.linking) return;
+    await relay?.stop();
+    await _lock.run(db.wipe);
+    _setPhase(Phase.fresh);
+  }
+
+  /// On the main device: approve the device whose code was scanned.
+  Future<void> linkDevice(String code, {String label = 'Browser'}) async {
+    if (!isPrimary) throw const FormatException('Link new devices from your main phone.');
+    final Json j;
+    try {
+      if (!code.startsWith('tacitly-link#')) throw const FormatException();
+      j = jsonDecode(utf8.decode(unb64(code.split('#').last))) as Json;
+    } catch (_) {
+      throw const FormatException('That is not a Tacitly linking code.');
+    }
+    if (Uri.parse(j['v'] as String).authority != server.authority) {
+      throw const FormatException('That device is set up for a different relay.');
+    }
+    final entry = {'id': j['id'], 'c': j['c'], 's': j['s']};
+    final snap = utf8.encode(jsonEncode(await _export(since: now - 30 * _day, limit: 1000)));
+    final e = FileCipher.encrypt(Uint8List.fromList(snap));
+    final blob = await relay!.upload(e.data, ttl: const Duration(hours: 1));
+    await _lock.run(() async {
+      final mine = await _ownList();
+      final devs = _devices(mine.list)..removeWhere((d) => d['id'] == j['id']);
+      if (devs.length >= 6) throw const FormatException('Remove a linked device first.');
+      final ver = jsonDecode(mine.list)['ver'] as int;
+      await _signList(ver + 1, [...devs, entry]);
+      final next = await _ownList();
+      // Encrypted while the new device is still waiting, since publishing the
+      // list is what turns it into a full member.
+      final body = await _encrypt(entry, {
+        't': 'link', 'i': newId(), 'k': j['k'], 'list': next.list, 'sig': next.sig, 'blob': blob, 'key': e.key, //
+      });
+      await relay!.request({'t': 'put_list', 'list': next.list, 'sig': next.sig});
+      await relay!.request({'t': 'send', 'to': [{'d': j['id'], 'b': body}]});
+      final names = await db.getJson('devnames');
+      await db.set('devnames', jsonEncode({...names, j['id'] as String: {'n': label, 'at': now}}));
+    });
+    _changed();
+  }
+
+  Future<List<({String id, String name, bool current})>> devices() async {
+    final names = await db.getJson('devnames');
+    return [
+      for (final d in _devices((await _ownList()).list))
+        (
+          id: d['id'] as String,
+          name: (names[d['id']] as Map?)?['n'] as String? ?? (d['id'] == device ? 'This device' : 'Main phone'),
+          current: d['id'] == device,
+        ),
+    ];
+  }
+
+  Future<void> revokeDevice(String id) async {
+    await _lock.run(() async {
+      final mine = await _ownList();
+      final devs = _devices(mine.list)..removeWhere((d) => d['id'] == id);
+      await _signList((jsonDecode(mine.list)['ver'] as int) + 1, devs);
+      final next = await _ownList();
+      await relay!.request({'t': 'put_list', 'list': next.list, 'sig': next.sig});
+      await db.run('DELETE FROM sessions WHERE device=?', [id]);
+    });
+    // Contacts notice the newer list version and stop encrypting to the device.
+    await _act(() async {
+      for (final p in await peers('contact')) {
+        await _job(p.uid, {'t': 'profile', 'n': name});
+      }
+    });
+  }
+
+  Future<void> _openLink(Json o) async {
+    final u = o['u'] as String;
+    final r = _account.createInboundSession(
+      theirIdentityKey: vod.Curve25519PublicKey.fromBytes(unb64(o['c'] as String)),
+      preKeyMessageBase64: o['b'] as String,
+    );
+    final inner = jsonDecode(r.plaintext) as Json;
+    final m = inner['m'] as Json;
+    if (inner['u'] != u || inner['to'] != device || m['t'] != 'link' || m['k'] != _linkSecret) return;
+    final list = m['list'] as String;
+    if (!verifySig(u, 'tacitly-list-v1|$list', m['sig'] as String)) return;
+    final devs = _devices(list);
+    if (!devs.any((d) => d['id'] == device) || !devs.any((d) => d['id'] == o['d'] && d['c'] == o['c'])) return;
+
+    final snap = FileCipher.decrypt(await relay!.download(m['blob'] as String), m['key'] as Map);
+    await db.transaction(() async {
+      uid = u;
+      await db.set('uid', uid);
+      await _saveAccount();
+      await _saveSession(o['d'] as String, r.session);
+      await _storeList(uid, list, m['sig'] as String, jsonDecode(list)['ver'] as int, state: 'self');
+      final s = jsonDecode(utf8.decode(snap)) as Json;
+      await _import(s);
+      name = s['name'] as String? ?? '';
+      await db.set('name', name);
+    });
+    _linkSecret = '';
+    _setPhase(Phase.ready);
+    // Reconnect so the relay treats this device as part of the account. Deferred
+    // because we are inside the lock and the current batch still needs its ack.
+    Timer(const Duration(milliseconds: 300), _connect);
+  }
+
+  Future<Json> _export({int since = 0, int limit = 1 << 30}) async => {
+    'v': 1,
+    'name': name,
+    'peers': await db.all("SELECT uid,name,state,verified,list,ver FROM peers WHERE state<>'self'"),
+    'chats': await db.all('SELECT * FROM chats'),
+    'msgs': await db.all("SELECT * FROM msgs WHERE ts>? AND json_extract(body,'\$.up') IS NULL ORDER BY ts DESC LIMIT ?", [since, limit]),
+    'reacts': await db.all('SELECT r.* FROM reacts r JOIN msgs m ON m.id=r.msg WHERE m.ts>?', [since]),
+  };
+
+  static const _columns = {
+    'peers': ['uid', 'name', 'state', 'verified', 'list', 'ver'],
+    'chats': ['id', 'kind', 'state', 'timer', 'last', 'muted'],
+    'msgs': ['id', 'chat', 'sender', 'ts', 'kind', 'body', 'reply', 'status', 'ttl', 'expires', 'edited'],
+    'reacts': ['msg', 'uid', 'emoji'],
+  };
+
+  Future<void> _import(Json s) async {
+    for (final e in _columns.entries) {
+      final marks = List.filled(e.value.length, '?').join(',');
+      for (final Map r in s[e.key] as List? ?? const []) {
+        await db.run('INSERT OR REPLACE INTO ${e.key}(${e.value.join(',')}) VALUES($marks)', [for (final c in e.value) r[c]]);
+      }
+    }
+  }
+
+  /// Messages and contacts, encrypted with a key from the recovery phrase.
+  Future<Uint8List> exportBackup() async => BackupCipher.encrypt(_entropy!, utf8.encode(jsonEncode(await _export())));
+}
