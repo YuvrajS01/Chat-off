@@ -22,12 +22,12 @@ class Help extends StatelessWidget {
     ]),
     ('Privacy', [
       (LucideIcons.lock, 'Who can read my messages?', 'Only you and the people in the chat. Messages are locked on your device and unlocked on theirs. Whoever runs the server cannot read them or listen to calls.'),
-      (LucideIcons.server, 'What does the server do?', 'It passes locked messages along, like a post office handling sealed envelopes. If someone is offline it holds theirs for up to 14 days, then deletes them. Once delivered, they are deleted straight away.\n\nThe person running it could see when you are connected and which connections exchange messages, but not what is said.'),
+      (LucideIcons.server, 'What does the server do?', 'It passes locked messages along, like a post office handling sealed envelopes. If someone is offline it holds theirs for up to 14 days, then deletes them. Once delivered, they are deleted straight away. Locked photos and files stay for the 14 days.\n\nThe person running it could see when you are connected and which connections exchange messages, but not what is said.'),
       (LucideIcons.shieldCheck, 'What is a safety code?', 'A way to check that a contact really is who you think. Names can be copied, but this code cannot.\n\nBoth of you open the chat, tap the name, then “Safety code”. If the numbers match, all is well. It is worth doing once for people you share private things with.'),
       (LucideIcons.timer, 'What are disappearing messages?', 'Messages that erase themselves after being read. Open a chat, tap its name, and pick how long. They cannot stop someone taking a screenshot.'),
     ]),
     ('When something is not working', [
-      (LucideIcons.clock, 'What do the ticks mean?', 'A clock means it is waiting to be sent. One tick means the server has it. Two ticks mean it reached their device. Two blue ticks mean they have read it, if they share that.'),
+      (LucideIcons.clock, 'What do the ticks mean?', 'A clock means it is waiting to be sent. One tick means the server has it. Two ticks mean it reached their device. Two coloured ticks mean they have read it, if they share that.'),
       (LucideIcons.bell, 'Why did I not get a notification?', 'On a phone, check that notifications are allowed for Tacitly, and that battery saving is not stopping it. On a computer, the browser tab has to stay open.'),
       (LucideIcons.bluetooth, 'Can I chat without internet?', 'On Android, turn on “Nearby mode” in Settings. Texts then travel by Bluetooth, and other phones with Tacitly pass them along. It works with people you have already chatted with online, and only for text. This part is still experimental.'),
     ]),

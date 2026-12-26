@@ -5,16 +5,25 @@ video calls, on Android and on your computer. No phone number, no email, no ads,
 
 ![Tacitly on a computer: a list of chats on the left and a group conversation on the right](docs/img/computer.png)
 
-| Your chats | Dark mode | Search |
+| Your chats | A group, in dark mode | A call |
 |---|---|---|
-| ![The chat list on a phone](docs/img/chats.png) | ![A group chat in dark mode](docs/img/chat-dark.png) | ![Searching messages](docs/img/search.png) |
+| ![The chat list on a phone](docs/img/chats.png) | ![A group chat in dark mode with violet as the accent colour](docs/img/chat-dark.png) | ![A voice call on a phone](docs/img/call.png) |
+
+| Pick your colour | Find anything | Add a friend |
+|---|---|---|
+| ![Settings, with a choice of light or dark and seven accent colours](docs/img/settings.png) | ![Searching messages](docs/img/search.png) | ![A code and a link for adding someone](docs/img/add.png) |
+
+![The same group conversation on a computer in dark mode, with orange as the accent colour](docs/img/computer-dark.png)
 
 - [Why it exists](#why-it-exists)
 - [Get started](#get-started)
 - [The words you will come across](#the-words-you-will-come-across)
 - [What it can do](#what-it-can-do)
+- [How a message travels](#how-a-message-travels)
 - [Questions people ask](#questions-people-ask)
 - [Privacy, honestly](#privacy-honestly)
+- [How it is protected](#how-it-is-protected)
+- [Speed](#speed)
 - [Run your own server](#run-your-own-server)
 - [For developers](#for-developers)
 
@@ -71,15 +80,38 @@ The app explains all of this too, under **Settings → How Tacitly works**.
 - **Disappearing messages**, from one minute to four weeks after being read.
 - **Search** through your chats and messages. It happens on your device.
 - **Nicknames**, and a heads-up when two contacts have the same name.
-- **Light and dark**, matching your device or set by hand.
+- **Light and dark**, matching your device or set by hand, with seven accent colours.
 - **Nearby mode** on Android (experimental): texts travel by Bluetooth and hop through other phones with Tacitly.
 - **On a computer:** paste or drag files into a chat, and press <kbd>Ctrl</kbd> <kbd>K</kbd> to jump anywhere.
+
+**Good to know:** files can be up to 100 MB, calls have room for four people, and the server you use may set lower limits.
+
+## How a message travels
+
+```mermaid
+sequenceDiagram
+    participant A as Your phone
+    participant S as Server
+    participant B as Your friend's phone
+    A->>A: Lock the message for each of their devices
+    A->>S: Hand over the locked message
+    S-->>A: One tick
+    Note over S: Held only until it is collected,<br/>for 14 days at most
+    S->>B: Pass it on
+    B->>B: Unlock it and save it on the phone
+    B->>S: Got it
+    Note over S: Deleted
+    B-->>A: Two ticks (also locked)
+```
+
+In a group, your phone does this once for every member's devices. Calls are set up the same way, then the sound
+and picture go straight between the devices, or through the server, still locked, when a direct path is not possible.
 
 ## Questions people ask
 
 **What do the ticks mean?**
 A clock means waiting to send. One tick means the server has it, two mean it reached their device, and two
-blue ticks mean they read it. You can turn read receipts off in Settings.
+coloured ticks mean they read it. You can turn read receipts off in Settings.
 
 **I lost my phone. What now?**
 Install Tacitly on the new one, choose **I have a recovery phrase** and enter your twelve words. The lost
@@ -119,7 +151,7 @@ big messages are, and which connection is sending to which device. Use a server 
 A few more things worth knowing:
 
 - **Calls** usually connect directly, which shows your internet address to the other person. You can turn that
-  off in Settings.
+  off in Settings. With group members you have not added yourself, calls go through the server when it offers that.
 - **Notifications** on Android go through Google, which learns that one happened but not what it says. If you
   install a [UnifiedPush](https://unifiedpush.org) app, Tacitly uses that instead.
 - **The web version** is sent by the server each time you open it, so you are trusting the server to send
@@ -128,6 +160,37 @@ A few more things worth knowing:
 - **Nobody independent has checked the security of this project.** It uses well-known building blocks (the
   [vodozemac](https://github.com/matrix-org/vodozemac) encryption library), but please do not rely on it where
   someone's safety is at stake.
+
+## How it is protected
+
+- **Every message has its own key.** Tacitly uses the Double Ratchet, the method Signal made well known, through the
+  vodozemac library. Someone who gets hold of one key cannot read the messages before it.
+- **Your account is a key, not a password.** It is made on your device from your recovery phrase. The server only
+  ever sees the public half.
+- **Only you can add a device to your account.** The list of devices is signed with your key, so the server cannot
+  slip in one of its own.
+- **On your phone, the message database is encrypted**, with its key in Android's keystore. In a browser it is not,
+  because the key would have to sit right next to it. Only link computers you trust, and lock them.
+- **Photos are cleaned before they are sent.** Location, camera details and hidden leftovers are removed. If Tacitly cannot
+  do that for a file, it asks you first.
+- **What other people send is treated with suspicion.** The app checks every field, and files from strangers are not
+  downloaded by themselves. The tests include a set of attacks that a modified app or a dishonest server could try.
+- **The server has limits for each account**, so one person cannot fill it up or slow it down for the rest.
+
+The [protocol notes](docs/PROTOCOL.md) have the details.
+
+## Speed
+
+Measured on the developer's own computer, with the server and 50 connected test users on the same machine:
+
+| What | Result |
+|---|---|
+| Passing on a message, typical | 8 ms |
+| Passing on a message, slowest 1 in 100 | 23 ms |
+| Opening the chat list with 42,000 messages stored | 2 ms |
+| Searching 42,000 messages | 21 ms |
+
+Your internet connection adds its own delay on top.
 
 ## Run your own server
 
