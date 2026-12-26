@@ -74,7 +74,8 @@ class _LiveState<T> extends State<Live<T>> {
   Widget build(BuildContext context) => _has ? widget.builder(context, _data as T) : widget.empty;
 }
 
-/// The mark: a T whose stem is cut like the tail of a speech bubble.
+/// The mark: two speech bubbles, open where they meet. Drawn like the icon in
+/// tool/make_icons.py.
 class Mark extends StatelessWidget {
   const Mark({super.key, this.size = 24, this.color});
   final double size;
@@ -91,9 +92,17 @@ class _MarkPainter extends CustomPainter {
   final Color color;
   @override
   void paint(Canvas c, Size s) {
-    final k = s.width / 52;
+    final k = s.width / 62;
+    RRect bubble(double x, double y, {bool left = false}) {
+      final r = Radius.circular(21 * k), tail = Radius.circular(3.8 * k);
+      return RRect.fromRectAndCorners(Rect.fromLTWH(x * k, y * k, 42 * k, 42 * k), topLeft: r, topRight: left ? r : tail, bottomRight: r, bottomLeft: left ? tail : r);
+    }
+
     c.drawPath(
-      Path()..addPolygon([for (final (x, y) in const [(0, 3), (52, 3), (52, 17), (34, 17), (34, 49), (18, 37), (18, 17), (0, 17)]) Offset(x * k, y * k)], true),
+      Path()
+        ..fillType = PathFillType.evenOdd
+        ..addRRect(bubble(0, 3, left: true))
+        ..addRRect(bubble(20, 17)),
       Paint()..color = color,
     );
   }
