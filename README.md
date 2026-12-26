@@ -74,13 +74,19 @@ The app explains all of this too, under **Settings → How Tacitly works**.
 
 ## What it can do
 
-- **Chat:** text, photos, files and voice messages, with replies, reactions, editing and deleting for everyone.
+- **Chat:** text, photos, files and voice messages, with replies, reactions, forwarding, editing and deleting for everyone.
+  Write `*bold*`, `_italic_`, `~struck out~` or `` `code` `` to style your text.
+- **Profile photos** for you and your groups. Only people you have added get yours.
+- **Typing indicator**, which you can turn off. Unsent text is kept as a draft.
+- **Notes to self:** a chat with only you in it, on all your devices.
+- **Tidy chats:** pin the ones that matter, archive the ones that do not, and see all photos and files of a chat in one place.
 - **Groups**, with admins who can add and remove people.
 - **Voice and video calls**, for up to four people. They go directly between devices when they can.
 - **Disappearing messages**, from one minute to four weeks after being read.
 - **Search** through your chats and messages. It happens on your device.
 - **Nicknames**, and a heads-up when two contacts have the same name.
 - **Light and dark**, matching your device or set by hand, with seven accent colours.
+- **App lock** on Android, with your fingerprint, face or screen lock, and a blank preview in the app switcher.
 - **Nearby mode** on Android (experimental): texts travel by Bluetooth and hop through other phones with Tacitly.
 - **On a computer:** paste or drag files into a chat, and press <kbd>Ctrl</kbd> <kbd>K</kbd> to jump anywhere.
 
@@ -137,7 +143,7 @@ Nothing. The only cost is the server, for the person who runs it.
 
 ## Privacy, honestly
 
-**The server cannot see** your messages, photos, calls, names or group names. It is never given a list of who is in a
+**The server cannot see** your messages, photos, calls, names, profile photos or group names. It is never given a list of who is in a
 group, though it could guess from messages that go to the same people at the same moment.
 
 **The server does store** each account's public keys and list of devices, where to send notifications, and
@@ -150,6 +156,8 @@ big messages are, and which connection is sending to which device. Use a server 
 
 A few more things worth knowing:
 
+- **Typing indicators** pass through the server as they happen and are never stored. It cannot read them, but someone
+  watching it could notice when you are writing. Turn them off in Settings and nothing is sent.
 - **Calls** usually connect directly, which shows your internet address to the other person. You can turn that
   off in Settings. With group members you have not added yourself, calls go through the server when it offers that.
 - **Notifications** on Android go through Google, which learns that one happened but not what it says. If you
@@ -171,6 +179,7 @@ A few more things worth knowing:
   slip in one of its own.
 - **On your phone, the message database is encrypted**, with its key in Android's keystore. In a browser it is not,
   because the key would have to sit right next to it. Only link computers you trust, and lock them.
+- **You are told when a contact starts using a new device**, so a surprise can be questioned.
 - **Photos are cleaned before they are sent.** Location, camera details and hidden leftovers are removed. If Tacitly cannot
   do that for a file, it asks you first.
 - **What other people send is treated with suspicion.** The app checks every field, and files from strangers are not

@@ -19,16 +19,24 @@ Everything is JSON; binary values are unpadded URL-safe base64.
 3. The Olm message and the sender's identity are then sealed to the recipient device: ephemeral X25519,
    HKDF-SHA256 (`tacitly-seal-v1`, salted with both public keys), AES-256-GCM. The relay queue holds no sender.
 
+Profile photos are messages too: `{t: photo, p, at, g?}` with a JPEG of at most 32 KB, or nothing to take it away. The newest `at` wins. Yours goes to people you have added, when you
+add each other and when it changes. A group's photo names the group in `g`, counts only from an admin, and is passed to new members.
+
+**Typing** does not use the ratchet, so losing a frame costs nothing. `{r, to, at, g?}` is signed by the sending device over
+`tacitly-live-v1|<json>`, padded, sealed as in step 3 and sent with `live`. Recipients check the signature, that `r` and `to` are
+themselves, that `at` is within five minutes, and that the sender is a contact or in the group. It shows for six seconds.
+
 Files use AES-256-CTR with a fresh key; the key and the SHA-256 of the ciphertext travel in the message.
 Backups use AES-256-GCM with a key derived from the phrase (`tacitly-backup-v1`).
 
 ## Relay
 WebSocket `/ws`. The relay sends `challenge{nonce}`; the device answers with a signature over `tacitly-auth-v1|<nonce>`.
 Requests carry an `id` that the reply repeats: `put_list`, `get_user`, `put_keys`, `claim`, `send`, `set_push`, `upload`, `ice`,
-`wait`, `delete_account`. The relay pushes `msgs`, and deletes them on `ack`.
+`wait`, `live`, `delete_account`. The relay pushes `msgs`, and deletes them on `ack`.
 Messages are numbered per connection from a random start, so the numbers say nothing about other people's traffic. Each carries `a`,
 the seconds it waited, which tells an old call from a new one even when clocks disagree.
 `send` answers with `unknown` devices (fetch the list again) and `full` ones (try those again later); everyone else got theirs.
+`live` hands frames of at most 2 KB to devices that are connected and forgets them. Its answer never says who was.
 Files: `PUT /blob` with a single-use token, `GET /blob/{id}` with an unguessable id.
 `POST /join` with a join code as the body answers 204 (welcome), 403 (wrong or missing) or 429 (too many wrong guesses), so the
 sign-up form can check before an account exists. Ten wrong guesses an hour are allowed per address.

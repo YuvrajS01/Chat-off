@@ -25,6 +25,13 @@ class Help extends StatelessWidget {
       (LucideIcons.server, 'What does the server do?', 'It passes locked messages along, like a post office handling sealed envelopes. If someone is offline it holds theirs for up to 14 days, then deletes them. Once delivered, they are deleted straight away. Locked photos and files stay for the 14 days.\n\nThe person running it could see when you are connected and which connections exchange messages, but not what is said.'),
       (LucideIcons.shieldCheck, 'What is a safety code?', 'A way to check that a contact really is who you think. Names can be copied, but this code cannot.\n\nBoth of you open the chat, tap the name, then “Safety code”. If the numbers match, all is well. It is worth doing once for people you share private things with.'),
       (LucideIcons.timer, 'What are disappearing messages?', 'Messages that erase themselves after being read. Open a chat, tap its name, and pick how long. They cannot stop someone taking a screenshot.'),
+      (LucideIcons.camera, 'Who sees my photo?', 'People you have added. In a group, members you have not added see your initials instead. A photo you set for a group is seen by everyone in it.'),
+      (LucideIcons.messageCircleMore, 'Can people see when I am typing?', 'Yes, unless you turn off “Typing indicator” in Settings. Then you will not see it for others either.'),
+    ]),
+    ('Handy to know', [
+      (LucideIcons.bold, 'Can I make text bold?', 'Yes. Write *bold*, _italic_, ~struck out~ or `code`, and it shows that way once sent.'),
+      (LucideIcons.bookmark, 'Where can I keep things for myself?', 'In “Notes to self”: tap the pencil at the top of your chats. It works like any chat, but only your own devices can read it.'),
+      (LucideIcons.archive, 'How do I tidy my chats?', 'Hold a chat, or right-click it, to pin, mute or archive it. An archived chat comes back when someone writes, unless it is muted.'),
     ]),
     ('When something is not working', [
       (LucideIcons.clock, 'What do the ticks mean?', 'A clock means it is waiting to be sent. One tick means the server has it. Two ticks mean it reached their device. Two coloured ticks mean they have read it, if they share that.'),
