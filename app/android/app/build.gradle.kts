@@ -10,6 +10,7 @@ plugins {
 val signing = Properties().apply {
     val f = rootProject.file("key.properties")
     if (f.exists()) f.inputStream().use { load(it) }
+    else logger.warn("No key.properties: release builds get the debug key. Do not hand them out.")
 }
 
 android {

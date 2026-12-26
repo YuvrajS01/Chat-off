@@ -193,11 +193,16 @@ class Calls extends ChangeNotifier {
     // Connecting first would leave the other side without our sound and picture.
     final call = _id;
     if (!(await _media ?? false)) return null;
+    final servers = await engine.iceServers().catchError((_) => <Map<String, dynamic>>[]);
+    // A direct connection shows our internet address. Fellow group members we
+    // never added get the relay's instead, when there is one.
+    final canRelay = servers.any((s) => '${s['urls']}'.contains('turn'));
+    final stranger = !((await engine.peer(uid))?.isContact ?? false);
     final pc = await createPeerConnection({
-      'iceServers': await engine.iceServers().catchError((_) => <Map<String, dynamic>>[]),
+      'iceServers': servers,
       'sdpSemantics': 'unified-plan',
       'bundlePolicy': 'max-bundle',
-      if (relayOnly) 'iceTransportPolicy': 'relay',
+      if (relayOnly || (stranger && canRelay)) 'iceTransportPolicy': 'relay',
     });
     if (_id != call) {
       await pc.close(); // The call ended meanwhile.
@@ -333,7 +338,11 @@ class Calls extends ChangeNotifier {
         if (l == null || l.device != s.device) return;
         for (final c in (d['ice'] as List).take(50)) {
           final k = RTCIceCandidate(c['candidate'] as String?, c['sdpMid'] as String?, c['sdpMLineIndex'] as int?);
-          l.described ? await _candidate(l, k) : l.early.add(k);
+          if (l.described) {
+            await _candidate(l, k);
+          } else if (l.early.length < 200) {
+            l.early.add(k);
+          }
         }
       case 'restart':
         final l = _legs[from];

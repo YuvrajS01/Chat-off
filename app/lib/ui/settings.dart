@@ -3,6 +3,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app.dart';
+import '../platform/platform.dart';
 import 'add.dart';
 import 'help.dart';
 import 'theme.dart';
@@ -186,8 +187,25 @@ class _Appearance extends StatelessWidget {
   );
 }
 
-class PhrasePage extends StatelessWidget {
+class PhrasePage extends StatefulWidget {
   const PhrasePage({super.key});
+  @override
+  State<PhrasePage> createState() => _PhrasePageState();
+}
+
+class _PhrasePageState extends State<PhrasePage> {
+  @override
+  void initState() {
+    super.initState();
+    secureScreen(true);
+  }
+
+  @override
+  void dispose() {
+    secureScreen(false);
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final w = App.i.engine.recoveryPhrase.split(' '), x = Theme.of(context).textTheme, t = Tone.of(context);
@@ -226,7 +244,13 @@ class PhrasePage extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           OutlinedButton(
-            onPressed: () => copyText(context, w.join(' '), 'Copied. Clear your clipboard after saving it'),
+            onPressed: () async {
+              if (!await copySecret(w.join(' '))) {
+                if (context.mounted) await copyText(context, w.join(' '), 'Copied. Clear your clipboard after saving it');
+              } else if (context.mounted) {
+                toast(context, 'Copied. It is cleared again in a minute');
+              }
+            },
             child: const Text('Copy instead'),
           ),
         ]),
@@ -261,7 +285,9 @@ class _DevicesState extends State<Devices> {
                 : TextButton(
                     onPressed: () async {
                       if (await confirm(c, title: 'Remove ${d.name}?', body: 'It is signed out and its messages are erased when it next connects.', action: 'Remove') && c.mounted) {
-                        await attempt(c, () => App.i.engine.revokeDevice(d.id));
+                        var told = true;
+                        final ok = await attempt(c, () async => told = await App.i.engine.revokeDevice(d.id));
+                        if (ok && !told && c.mounted) toast(c, 'You are offline. It is signed out as soon as you reconnect');
                       }
                     },
                     child: const Text('Remove'),
@@ -277,6 +303,13 @@ class _DevicesState extends State<Devices> {
             : () async {
                 final code = await go<String>(context, const Scanner(hint: 'Point at the code in your browser'));
                 if (code == null || !context.mounted) return;
+                // A code from somewhere else, such as a web page, would hand over the account.
+                final mine = await confirm(
+                  context,
+                  title: 'Is this your own device?', danger: false, action: 'Link it', //
+                  body: 'It will be able to read your messages and send new ones as you. Only continue if the code is on your own screen, at ${App.i.engine.server.host}.',
+                );
+                if (!mine || !context.mounted) return;
                 setState(() => _busy = true);
                 final ok = await attempt(context, () => App.i.engine.linkDevice(code));
                 if (!context.mounted) return;

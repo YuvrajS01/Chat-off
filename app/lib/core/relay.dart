@@ -31,7 +31,8 @@ class Relay {
 
   /// Called with the account the relay has for this device, or '' if none.
   Future<void> Function(String uid, String vapid)? onReady;
-  Future<void> Function(List<({int seq, String body})> msgs)? onMessages;
+  /// With the seconds each one waited at the relay, if it says.
+  Future<void> Function(List<({int seq, String body, int? age})> msgs)? onMessages;
   void Function(Frame f)? onEvent;
   void Function(bool online)? onState;
 
@@ -127,7 +128,7 @@ class Relay {
         onReady?.call(f['uid'] as String? ?? '', f['vapid'] as String? ?? '');
       case 'msgs':
         final m = [
-          for (final x in f['msgs'] as List) (seq: x['seq'] as int, body: x['b'] as String),
+          for (final x in f['msgs'] as List) (seq: x['seq'] as int, body: x['b'] as String, age: x['a'] as int?),
         ];
         onMessages?.call(m);
       default:
@@ -165,17 +166,25 @@ class Relay {
       server.replace(path: '/blob'),
       headers: {'X-Token': t['token'] as String, if (ttl != null) 'X-Ttl': '${ttl.inSeconds}'},
       body: data,
-    );
+      // Slower than this has stalled, and would hold up every later file.
+    ).timeout(Duration(seconds: 120 + data.length ~/ 8000), onTimeout: () => throw RelayError('timeout'));
     if (r.statusCode == 413) throw RelayError('too_large');
     if (r.statusCode == 507) throw RelayError('full');
     if (r.statusCode != 200) throw RelayError('upload');
     return r.body;
   }
 
-  Future<Uint8List> download(String id) async {
-    final r = await _http.get(server.replace(path: '/blob/$id'));
+  /// Stops as soon as more than [max] bytes arrive, or none for a while.
+  Future<Uint8List> download(String id, {required int max}) async {
+    const patience = Duration(seconds: 45);
+    final r = await _http.send(http.Request('GET', server.replace(path: '/blob/$id'))).timeout(patience, onTimeout: () => throw RelayError('timeout'));
     if (r.statusCode == 404) throw RelayError('gone');
     if (r.statusCode != 200) throw RelayError('download');
-    return r.bodyBytes;
+    final out = BytesBuilder(copy: false);
+    await for (final c in r.stream.timeout(patience, onTimeout: (s) => s..addError(RelayError('timeout'))..close())) {
+      out.add(c);
+      if (out.length > max) throw RelayError('download');
+    }
+    return out.takeBytes();
   }
 }

@@ -105,6 +105,13 @@ Stream<List<({String name, String mime, int size, Future<Uint8List> Function() r
   return out.stream;
 }
 
+Future<void> tidy() async {
+  // Without this a browser short of space may throw the account away.
+  await web.window.navigator.storage.persist().toDart.then((_) {}, onError: (_) {});
+}
+
+Future<void> secureScreen(bool on) async {}
+Future<bool> copySecret(String s) async => false;
 Future<void> keepAlive({required bool mesh, required bool call}) async {}
 Future<void> overLockScreen(bool on) async {}
 MeshTransport? bleTransport() => null;

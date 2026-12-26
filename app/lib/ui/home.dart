@@ -421,6 +421,10 @@ class _StatusLineState extends State<_StatusLine> {
             ? 'Almost done. Enter the join code you were given to start chatting.'
             : problem == 'rate' || problem == 'internal' || problem == 'full' || problem == 'timeout'
             ? 'The server is busy. Trying again shortly.'
+            : problem == 'storage'
+            ? 'This device is out of space. Free some up to receive messages.'
+            : problem == 'removed'
+            ? 'The person who runs this server removed this account.'
             : problem != null
             ? 'The server did not accept this account ($problem).'
             : online

@@ -87,6 +87,8 @@ void main() {
       ..execute('''CREATE TABLE msgs(id TEXT PRIMARY KEY, chat TEXT NOT NULL, sender TEXT NOT NULL, ts INTEGER NOT NULL,
         kind TEXT NOT NULL, body TEXT NOT NULL, reply TEXT, status INTEGER NOT NULL DEFAULT 0,
         ttl INTEGER NOT NULL DEFAULT 0, expires INTEGER, edited INTEGER NOT NULL DEFAULT 0)''')
+      ..execute('CREATE TABLE seen(id TEXT PRIMARY KEY, ts INTEGER NOT NULL) WITHOUT ROWID')
+      ..execute("INSERT INTO msgs(id,chat,sender,ts,kind,body,ttl,expires) VALUES('bad','abcdef','abcdef',1,'text','${'['*1500}${']'*1500}',9223372036854775807,9.2e21)")
       ..execute("INSERT INTO peers(uid,name,state) VALUES('abcdef','Ben','contact')")
       ..execute('PRAGMA user_version=1')));
     addTearDown(db.close);
@@ -94,5 +96,7 @@ void main() {
     await db.run("UPDATE peers SET nick='B'");
     expect(Peer((await db.one('SELECT * FROM peers'))!).label, 'B');
     expect(await db.one("SELECT 1 FROM sqlite_master WHERE name='msgs_unread'"), isNotNull);
+    final bad = Msg((await db.one('SELECT * FROM msgs'))!);
+    expect((bad.text, bad.ttl, bad.expires), ('', 0, null));
   });
 }

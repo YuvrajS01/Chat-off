@@ -1,28 +1,50 @@
 import 'dart:typed_data';
 
-/// Removes location, camera and editing details from a JPEG, keeping only the
-/// rotation needed to show it the right way up. Other formats pass through.
-Uint8List stripPhotoMetadata(Uint8List d) {
-  if (d.length < 4 || d[0] != 0xff || d[1] != 0xd8) return d;
+/// Removes location, camera and editing details from a picture, keeping only
+/// the rotation needed to show a JPEG the right way up.
+///
+/// Null when the format is not one we know how to clean. The caller must then
+/// redraw the picture, because sending it as it is could give away a location.
+Uint8List? stripPhotoMetadata(Uint8List d) {
+  bool at(int i, String s) => i + s.length <= d.length && String.fromCharCodes(d, i, i + s.length) == s;
+  if (d.length > 4 && d[0] == 0xff && d[1] == 0xd8) return _jpeg(d);
+  if (d.length > 8 && d[0] == 0x89 && at(1, 'PNG\r\n')) return _png(d);
+  if (at(0, 'RIFF') && at(8, 'WEBP')) return _webp(d);
+  if (at(0, 'GIF8')) return d; // Has no place for camera details.
+  return null;
+}
+
+Uint8List? _jpeg(Uint8List d) {
   final keep = BytesBuilder(copy: false);
   int? turn;
   var i = 2;
-  while (i + 4 <= d.length) {
-    if (d[i] != 0xff) return d; // not a structure we understand
+  while (true) {
+    if (i + 2 > d.length || d[i] != 0xff) return null;
     final m = d[i + 1];
     if (m == 0xff) {
       i++;
       continue;
     }
-    if (m == 0xda) break; // image data starts here
+    if (m == 0xd9) break; // The end. Phones hide whole videos after it.
+    if (i + 4 > d.length) return null;
     final n = (d[i + 2] << 8) | d[i + 3];
-    if (n < 2 || i + 2 + n > d.length) return d;
-    final seg = Uint8List.sublistView(d, i, i + 2 + n);
+    var end = i + 2 + n;
+    if (n < 2 || end > d.length) return null;
+    if (m == 0xda) {
+      // Pixels follow, up to the next marker that is not a restart or an escape.
+      while (end + 1 < d.length && !(d[end] == 0xff && d[end + 1] != 0 && (d[end + 1] < 0xd0 || d[end + 1] > 0xd7))) {
+        end++;
+      }
+      if (end + 1 >= d.length) end = d.length; // Cut short, but most of it shows.
+    }
+    final seg = Uint8List.sublistView(d, i, end);
     if (m == 0xe1) turn ??= _orientation(seg);
     // Keep JFIF, colour profiles and Adobe's colour flag; drop other app data.
     final app = m >= 0xe0 && m <= 0xef;
-    if (!(app && m != 0xe0 && m != 0xe2 && m != 0xee) && m != 0xfe) keep.add(seg);
-    i += 2 + n;
+    final profile = m == 0xe2 && seg.length > 16 && String.fromCharCodes(seg, 4, 15) == 'ICC_PROFILE';
+    if (!(app && m != 0xe0 && !profile && m != 0xee) && m != 0xfe) keep.add(seg);
+    i = end;
+    if (i == d.length) break;
   }
   return Uint8List.fromList([
     0xff, 0xd8,
@@ -31,8 +53,44 @@ Uint8List stripPhotoMetadata(Uint8List d) {
       0x4d, 0x4d, 0, 42, 0, 0, 0, 8, 0, 1, 1, 0x12, 0, 3, 0, 0, 0, 1, 0, turn, 0, 0, 0, 0, 0, 0,
     ],
     ...keep.takeBytes(),
-    ...Uint8List.sublistView(d, i),
+    0xff, 0xd9,
   ]);
+}
+
+/// Pixels, colours and animation. Text, dates and Exif are not on the list.
+const _pngKeep = {
+  'IHDR', 'PLTE', 'IDAT', 'IEND', 'tRNS', 'gAMA', 'cHRM', 'sRGB', 'iCCP', 'cICP', 'sBIT', 'bKGD', 'pHYs', 'acTL', 'fcTL', 'fdAT', //
+};
+
+Uint8List? _png(Uint8List d) {
+  final b = ByteData.sublistView(d), out = BytesBuilder(copy: false)..add(Uint8List.sublistView(d, 0, 8));
+  for (var i = 8; i + 12 <= d.length;) {
+    final end = i + 12 + b.getUint32(i), kind = String.fromCharCodes(d, i + 4, i + 8);
+    if (end > d.length) return null;
+    if (_pngKeep.contains(kind)) out.add(Uint8List.sublistView(d, i, end));
+    if (kind == 'IEND') return out.takeBytes();
+    i = end;
+  }
+  return null;
+}
+
+Uint8List? _webp(Uint8List d) {
+  final b = ByteData.sublistView(d), out = BytesBuilder()..add(Uint8List.sublistView(d, 0, 12));
+  final stop = 8 + b.getUint32(4, Endian.little);
+  if (stop > d.length) return null;
+  for (var i = 12; i + 8 <= stop;) {
+    final n = b.getUint32(i + 4, Endian.little), end = i + 8 + n + (n & 1), kind = String.fromCharCodes(d, i, i + 4);
+    if (end > stop) return null;
+    if (kind != 'EXIF' && kind != 'XMP ') {
+      final c = Uint8List.fromList(Uint8List.sublistView(d, i, end));
+      if (kind == 'VP8X' && c.length > 8) c[8] &= ~0x0c; // No longer promises either.
+      out.add(c);
+    }
+    i = end;
+  }
+  final r = out.takeBytes();
+  ByteData.sublistView(r).setUint32(4, r.length - 8, Endian.little);
+  return r;
 }
 
 int? _orientation(Uint8List s) {

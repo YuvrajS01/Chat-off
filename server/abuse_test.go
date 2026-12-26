@@ -22,7 +22,7 @@ func (s *Server) forget() { s.limits.mu.Lock(); clear(s.limits.m); s.limits.mu.U
 
 func TestMadeUpAcksNeverReachTheDatabase(t *testing.T) {
 	c := &client{flight: map[int64]int64{}, next: 1000}
-	q := []Queued{{7, "a"}, {9, "b"}}
+	q := []Queued{{Seq: 7}, {Seq: 9}}
 	c.number(q)
 	if q[0].Seq != 1001 || q[1].Seq != 1002 {
 		t.Fatalf("queue numbers are visible: %v", q)

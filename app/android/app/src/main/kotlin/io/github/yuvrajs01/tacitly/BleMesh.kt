@@ -15,6 +15,7 @@ import android.bluetooth.BluetoothStatusCodes
 import android.bluetooth.le.AdvertiseCallback
 import android.bluetooth.le.AdvertiseData
 import android.bluetooth.le.AdvertiseSettings
+import android.bluetooth.le.BluetoothLeAdvertiser
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
@@ -34,7 +35,7 @@ import java.util.UUID
  * Bluetooth LE links between nearby phones.
  *
  * Every phone advertises and scans. The advertisement holds a random number that
- * changes each session, so it cannot be used to follow someone around; the phone
+ * changes every 15 minutes, so it cannot be used to follow someone around; the phone
  * with the smaller number makes the connection, which avoids duplicate links.
  * Routing, relaying and fragmentation live in Dart (lib/core/mesh.dart).
  */
@@ -45,6 +46,7 @@ class BleMesh(private val context: Context, messenger: BinaryMessenger) {
     private var events: EventChannel.EventSink? = null
     private var running = false
     private var nonce = ByteArray(4)
+    private var advertising: AdvertiseCallback? = null
     private var server: BluetoothGattServer? = null
     private var tx: BluetoothGattCharacteristic? = null
 
@@ -100,15 +102,9 @@ class BleMesh(private val context: Context, messenger: BinaryMessenger) {
             s.addService(service)
             server = s
             tx = notify
-            advertiser.startAdvertising(
-                AdvertiseSettings.Builder()
-                    .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_BALANCED)
-                    .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_HIGH)
-                    .setConnectable(true).build(),
-                AdvertiseData.Builder().addServiceData(ParcelUuid(SERVICE), nonce).build(),
-                advertiseCallback,
-            )
+            advertise(advertiser)
             running = true
+            main.postDelayed(rename, RENAME)
             scan(ScanSettings.SCAN_MODE_LOW_LATENCY)
             // Look hard at first, then settle into a mode that is gentle on the battery.
             main.postDelayed(relax, 30_000)
@@ -117,6 +113,41 @@ class BleMesh(private val context: Context, messenger: BinaryMessenger) {
             return "permission"
         }
         return null
+    }
+
+    private fun advertise(advertiser: BluetoothLeAdvertiser) {
+        val callback = object : AdvertiseCallback() {
+            override fun onStartFailure(errorCode: Int) { main.post { emit("t" to "error", "e" to "advertise $errorCode") } }
+        }
+        advertising = callback
+        advertiser.startAdvertising(
+            AdvertiseSettings.Builder()
+                .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_BALANCED)
+                .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_HIGH)
+                .setConnectable(true).build(),
+            AdvertiseData.Builder().addServiceData(ParcelUuid(SERVICE), nonce).build(),
+            callback,
+        )
+    }
+
+    private fun stopAdvertising() {
+        val a = advertising ?: return
+        advertising = null
+        try { manager?.adapter?.bluetoothLeAdvertiser?.stopAdvertising(a) } catch (_: Exception) {}
+    }
+
+    /** A new number and new links: an old link would tie the two numbers together. */
+    private val rename = object : Runnable {
+        override fun run() {
+            if (!running) return
+            stopAdvertising()
+            for (l in clients.values.toList()) drop(l)
+            for (l in servers.values.toList()) drop(l)
+            firstSeen.clear()
+            SecureRandom().nextBytes(nonce)
+            try { manager?.adapter?.bluetoothLeAdvertiser?.let { advertise(it) } } catch (_: Exception) {}
+            main.postDelayed(this, RENAME)
+        }
     }
 
     private val relax = Runnable {
@@ -140,9 +171,10 @@ class BleMesh(private val context: Context, messenger: BinaryMessenger) {
 
     fun stop() {
         main.removeCallbacks(relax)
+        main.removeCallbacks(rename)
         running = false
         stopScan()
-        try { manager?.adapter?.bluetoothLeAdvertiser?.stopAdvertising(advertiseCallback) } catch (_: Exception) {}
+        stopAdvertising()
         for (l in clients.values.toList()) drop(l)
         for (l in servers.values.toList()) drop(l)
         clients.clear()
@@ -150,10 +182,6 @@ class BleMesh(private val context: Context, messenger: BinaryMessenger) {
         firstSeen.clear()
         try { server?.close() } catch (_: Exception) {}
         server = null
-    }
-
-    private val advertiseCallback = object : AdvertiseCallback() {
-        override fun onStartFailure(errorCode: Int) { main.post { emit("t" to "error", "e" to "advertise $errorCode") } }
     }
 
     private val scanCallback = object : ScanCallback() {
@@ -363,6 +391,7 @@ class BleMesh(private val context: Context, messenger: BinaryMessenger) {
         private const val HELLO: Byte = 0x7f
         private const val MTU = 517
         private const val MAX_LINKS = 5
+        private const val RENAME = 15 * 60_000L
 
         // Three bytes of overhead; characteristics hold at most 512 bytes.
         private fun payload(mtu: Int) = (mtu - 3).coerceIn(20, 512)

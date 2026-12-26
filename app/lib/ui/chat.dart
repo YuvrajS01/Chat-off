@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' show min;
 import 'dart:ui' as ui;
 
 import 'package:file_picker/file_picker.dart';
@@ -621,8 +622,20 @@ class _Quote extends StatelessWidget {
 
 /// Decrypted photos kept in memory while they are likely to be on screen.
 final _cache = <String, Future<Uint8List>>{};
+Future<Uint8List> _open(Msg m) async {
+  final d = await App.i.engine.fetchFile(m);
+  // A tiny file can unpack into a picture that fills the memory of a phone.
+  final b = await ui.ImmutableBuffer.fromUint8List(d);
+  final i = await ui.ImageDescriptor.encoded(b);
+  final n = i.width * i.height;
+  i.dispose();
+  b.dispose();
+  if (n > 64000000) throw const FormatException('This picture is too large to show.');
+  return d;
+}
+
 Future<Uint8List> _load(Msg m) {
-  final f = _cache.remove(m.id) ?? App.i.engine.fetchFile(m);
+  final f = _cache.remove(m.id) ?? _open(m);
   _cache[m.id] = f;
   if (_cache.length > 24) _cache.remove(_cache.keys.first);
   f.catchError((_) {
@@ -1163,18 +1176,42 @@ class _ComposerState extends State<Composer> {
     }
   }
 
+  static Future<ui.Image> _shrunk(Uint8List raw) async {
+    final c = await ui.instantiateImageCodecWithSize(
+      await ui.ImmutableBuffer.fromUint8List(raw),
+      getTargetSize: (w, h) => w >= h ? ui.TargetImageSize(width: min(w, 2048)) : ui.TargetImageSize(height: min(h, 2048)),
+    );
+    return (await c.getNextFrame()).image;
+  }
+
   Future<void> _sendBytes(Uint8List raw, String name, String mime, {String caption = ''}) async {
     var data = raw;
     final extra = <String, dynamic>{};
     if (mime.startsWith('image/')) {
-      data = stripPhotoMetadata(raw);
       try {
-        final img = await decodeImageFromList(data);
+        final clean = stripPhotoMetadata(raw);
+        final img = clean == null ? await _shrunk(raw) : await decodeImageFromList(clean);
         extra['w'] = img.width;
         extra['h'] = img.height;
+        if (clean == null) {
+          // A format we cannot clean, so only its pixels are sent.
+          data = (await img.toByteData(format: ui.ImageByteFormat.png))!.buffer.asUint8List();
+          mime = 'image/png';
+          name = '${name.replaceAll(RegExp(r'\.[^.]*$'), '')}.png';
+        } else {
+          data = clean;
+        }
         img.dispose();
       } catch (_) {
         mime = 'application/octet-stream'; // Not a picture we can show.
+        if (!mounted ||
+            !await confirm(
+              context,
+              title: 'Send the original file?', danger: false, action: 'Send', //
+              body: 'Tacitly cannot open “$name”, so it cannot remove hidden details such as where it was taken.',
+            )) {
+          return;
+        }
       }
     }
     await App.i.engine.sendFile(widget.chat.id, data, fileName: name, mime: mime, caption: caption, extra: extra, reply: widget.reply?.id);

@@ -18,13 +18,24 @@ import '../core/mesh.dart';
 
 Future<void> initCrypto() => fvod.init();
 
-const _keystore = FlutterSecureStorage(iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock_this_device));
+// Never resetOnError: a passing keystore fault would delete the key, and with it
+// everything on this phone.
+const _keystore = FlutterSecureStorage(aOptions: AndroidOptions(resetOnError: false), iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock_this_device));
 
 /// The database key lives in the Android Keystore or iOS Keychain.
 Future<Db> openDb() async {
   final dir = await getApplicationSupportDirectory();
   final file = File(p.join(dir.path, 'tacitly.db'));
-  var key = await _keystore.read(key: 'db');
+  String? key;
+  for (var tries = 0; ; tries++) {
+    try {
+      key = await _keystore.read(key: 'db');
+      break;
+    } catch (_) {
+      if (tries == 3) rethrow; // Shown as an error. Nothing is deleted.
+      await Future<void>.delayed(Duration(milliseconds: 300 << tries));
+    }
+  }
   if (key == null) {
     // No key means nothing here can be read again, for example after a restore.
     for (final s in ['', '-wal', '-shm', '-journal']) {
@@ -71,6 +82,7 @@ class _DiskFiles implements FileStore {
   @override
   Future<void> wipe() async {
     if (await dir.exists()) await dir.delete(recursive: true);
+    await tidy();
   }
 }
 
@@ -92,6 +104,30 @@ Future<Uint8List> takeRecording(String path) async {
   final d = await f.readAsBytes();
   await f.delete();
   return d;
+}
+
+/// Removes unencrypted sound files that a crash left behind.
+Future<void> tidy() async {
+  try {
+    await for (final f in (await getTemporaryDirectory()).list()) {
+      if (f is File && RegExp(r'^(play|rec)-').hasMatch(p.basename(f.path))) await f.delete();
+    }
+  } catch (_) {
+    // Tried again at the next start.
+  }
+}
+
+/// Keeps the recovery phrase out of screenshots and the list of recent apps.
+Future<void> secureScreen(bool on) async {
+  if (Platform.isAndroid) await _system.invokeMethod('secureScreen', on).catchError((_) {});
+}
+
+/// Copies without a preview, and forgets it after a minute. False where only an
+/// ordinary copy is possible.
+Future<bool> copySecret(String s) async {
+  if (!Platform.isAndroid) return false;
+  await _system.invokeMethod('copySecret', s);
+  return true;
 }
 
 String get defaultRelay => const String.fromEnvironment('RELAY');
@@ -160,13 +196,13 @@ class Handover {
   static const _name = 'tacitly-owner';
   static ReceivePort? _port;
 
-  static Future<Object?> _ask(String q) async {
+  static Future<Object?> _ask(String q, [int seconds = 6]) async {
     final to = IsolateNameServer.lookupPortByName(_name);
     if (to == null) return null;
     final r = ReceivePort();
     to.send([q, r.sendPort]);
     try {
-      return await r.first.timeout(const Duration(seconds: 6));
+      return await r.first.timeout(Duration(seconds: seconds));
     } on TimeoutException {
       return null;
     } finally {
@@ -192,7 +228,7 @@ class Handover {
 
   /// The visible app always wins.
   static Future<void> takeForUi(void Function() poke) async {
-    await _ask('release');
+    await _ask('release', 10); // It may still be starting, and stops at the next step.
     _own(true, () async {}, poke);
   }
 
@@ -204,6 +240,7 @@ class Handover {
   }
 
   static void release() {
+    if (_port == null) return; // Not ours to give away.
     IsolateNameServer.removePortNameMapping(_name);
     _port?.close();
     _port = null;

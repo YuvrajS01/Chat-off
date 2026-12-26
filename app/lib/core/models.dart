@@ -15,7 +15,7 @@ class Peer {
   final String name, nick;
   final bool verified;
   bool get isContact => state == 'contact' || state == 'out';
-  String get label => nick.isNotEmpty ? nick : (name.isEmpty ? 'Unknown ${uid.substring(0, 4)}' : name);
+  String get label => nick.isNotEmpty ? nick : (name.isEmpty ? 'Unknown ${uid.length < 4 ? uid : uid.substring(0, 4)}' : name);
 
   /// Whether two names would look the same to a person reading them.
   static bool sameName(String a, String b) {
@@ -71,12 +71,21 @@ class Msg {
       sender = r['sender'] as String,
       ts = r['ts'] as int,
       kind = r['kind'] as String,
-      body = jsonDecode(r['body'] as String) as Map<String, dynamic>,
+      body = _body(r['body'] as String),
       reply = r['reply'] as String?,
       status = r['status'] as int,
       ttl = r['ttl'] as int,
-      expires = r['expires'] as int?,
+      expires = (r['expires'] as num?)?.toInt(),
       edited = r['edited'] == 1;
+  /// One damaged row must not hide the whole chat.
+  static Map<String, dynamic> _body(String s) {
+    try {
+      return jsonDecode(s) as Map<String, dynamic>;
+    } catch (_) {
+      return const {};
+    }
+  }
+
   final String id, chat, sender, kind;
   final int ts, status, ttl;
   final int? expires;

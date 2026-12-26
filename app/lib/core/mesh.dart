@@ -45,7 +45,7 @@ class _Packet {
 ///
 /// Phones relay for each other without learning anything useful: the body is
 /// sealed, the sender is inside the seal, and the destination is a daily hint
-/// only the recipient's contacts can compute.
+/// says nothing to anyone who does not know the device.
 class MeshRouter {
   MeshRouter({required this.transport, required this.device, required this.deliver, DateTime Function()? clock})
     : _clock = clock ?? DateTime.now {
@@ -67,7 +67,7 @@ class MeshRouter {
   final DateTime Function() _clock;
 
   final _links = <String, _Link>{};
-  final _seen = <String, bool>{};
+  final _seen = <String, ({int ttl, int expiry})>{}; // the best copy so far
   final _held = <String, _Packet>{};
   int _heldBytes = 0;
 
@@ -103,20 +103,14 @@ class MeshRouter {
   Future<bool> send(String device, String body) async {
     final p = _Packet(maxHops, _minute + _hold.inMinutes, hint(device, _minute ~/ 1440), unb64(body));
     if (p.body.length + 14 > maxPacket) return false;
-    _remember(p.id);
+    _seen[p.id] = (ttl: maxHops, expiry: p.expiry);
     _keep(p);
     _forward(p, maxHops);
     return true;
   }
 
-  bool _remember(String id) {
-    if (_seen.containsKey(id)) return false;
-    _seen[id] = true;
-    if (_seen.length > 5000) _seen.remove(_seen.keys.first);
-    return true;
-  }
-
   void _keep(_Packet p) {
+    _heldBytes -= _held.remove(p.id)?.body.length ?? 0;
     _held[p.id] = p;
     _heldBytes += p.body.length;
     while (_held.length > _maxHeld || _heldBytes > _maxHeldBytes) {
@@ -169,12 +163,17 @@ class MeshRouter {
 
   void _packet(_Link from, Uint8List raw) {
     final p = _Packet.decode(raw);
-    if (p == null || p.expiry <= _minute || p.expiry > _minute + _hold.inMinutes + 60 || !_remember(p.id)) return;
-    if (_mine(p.dest)) {
-      unawaited(deliver(b64(p.body)));
-      return;
-    }
-    final ttl = min(p.ttl, maxHops) - 1;
+    if (p == null || p.expiry <= _minute || p.expiry > _minute + _hold.inMinutes + 60 ) return;
+    final hops = min(p.ttl, maxHops), before = _seen[p.id];
+    // Hops and expiry are not part of the id. A copy sent out nearly spent must
+    // not stop the real one, so a clearly better copy still goes on.
+    if (before != null && hops <= before.ttl && p.expiry < before.expiry + 60) return;
+    _seen[p.id] = (ttl: hops, expiry: p.expiry);
+    if (_seen.length > 5000) _seen.remove(_seen.keys.first);
+    if (before == null && _mine(p.dest)) unawaited(deliver(b64(p.body)));
+    // Our own packets travel on like any other. A phone that kept one back
+    // would be telling its neighbours whose it is.
+    final ttl = hops - 1;
     if (ttl <= 0) return;
     _keep(_Packet(ttl, p.expiry, p.dest, p.body));
     _forward(p, ttl, except: from.id);

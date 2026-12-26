@@ -60,6 +60,7 @@ class App with WidgetsBindingObserver {
     await Handover.takeForUi(() => i.engine.poke());
     final a = i = App._(await _makeEngine());
     WidgetsBinding.instance.addObserver(a);
+    unawaited(tidy());
     await Notices.init((chat) => a.onOpenChat?.call(chat), answer: a._answer);
     a._answerNext = await Notices.launchedToAnswer();
     a.engine.incoming.listen((m) => a._notify(m));
@@ -116,8 +117,7 @@ class App with WidgetsBindingObserver {
       return calls.accept();
     }
     await overLockScreen(true);
-    final who = (await engine.peer(calls.caller!))?.label ?? 'Someone';
-    await Notices.call(who, video: calls.video);
+    await Notices.call(engine, calls.caller!, video: calls.video);
   }
 
   bool _aliveMesh = false, _aliveCall = false;
@@ -205,31 +205,35 @@ class App with WidgetsBindingObserver {
   /// Runs without any screen when a push arrives and the app is closed: fetch
   /// what is waiting, show notifications, and stop.
   static Future<void> background() async {
-    final wake = Completer<void>();
     Engine? e;
-    var closed = false;
-    Future<void> finish() async {
-      if (closed) return;
-      closed = true;
-      await e?.close();
+    Timer? idle;
+    Future<void>? starting, ending;
+    var stop = false;
+
+    // The visible app asks for this too, perhaps while we are still starting.
+    // It gets its answer only when our copy of the database is closed.
+    Future<void> finish() => ending ??= () async {
+      stop = true;
+      idle?.cancel();
+      await starting?.catchError((_) {});
+      final en = e;
+      e = null;
+      await en?.close();
       Handover.release();
-      if (!wake.isCompleted) wake.complete();
+    }();
+
+    void quiet() {
+      idle?.cancel();
+      idle = Timer(const Duration(seconds: 12), finish);
     }
 
-    Timer? idle;
-    Future<void> run() async {
-      if (e != null || !await Handover.takeForBackground(finish)) return;
-      closed = false;
+    Future<void> begin() async {
+      if (!await Handover.takeForBackground(finish)) return;
       await Notices.init((_) {});
-      final en = e = await _makeEngine();
-      void quiet() {
-        idle?.cancel();
-        idle = Timer(const Duration(seconds: 12), () async {
-          await finish();
-          e = null;
-        });
-      }
-
+      if (stop) return;
+      final en = await _makeEngine();
+      e = en; // From here on, finish closes it.
+      if (stop) return;
       quiet();
       en.incoming.listen((m) async {
         quiet();
@@ -239,7 +243,7 @@ class App with WidgetsBindingObserver {
       en.calls.listen((s) async {
         if (s.data['a'] == 'ring' && DateTime.now().difference(s.sentAt).inSeconds < 45) {
           // Opening the app from here answers with the screen, not this copy.
-          await Notices.call((await en.peer(s.uid))?.label ?? 'Someone', video: s.data['v'] == 1);
+          await Notices.call(en, s.uid, video: s.data['v'] == 1);
           await en.db.set('ringing', jsonEncode({'u': s.uid, 'd': s.device, 'm': s.data, 'at': s.sentAt.millisecondsSinceEpoch}));
         } else if (s.data['a'] == 'end' || s.data['a'] == 'taken') {
           await Notices.cancelCall();
@@ -247,6 +251,24 @@ class App with WidgetsBindingObserver {
         }
       });
       await en.open();
+    }
+
+    Future<void> run() async {
+      if (e != null || starting != null) {
+        quiet();
+        return e?.poke();
+      }
+      await ending;
+      if (starting != null) return;
+      stop = false;
+      ending = null;
+      try {
+        await (starting = begin());
+      } catch (_) {
+        unawaited(finish());
+      } finally {
+        starting = null;
+      }
     }
 
     await _up.initializeCallback(
@@ -328,8 +350,10 @@ class Notices {
     if (isAndroid) await _n.cancel(id: _id(chat));
   }
 
-  static Future<void> call(String who, {required bool video}) async {
+  static Future<void> call(Engine e, String from, {required bool video}) async {
     if (!isAndroid) return;
+    final hide = await e.db.get('hide_preview') != null;
+    final who = hide ? 'Tacitly' : (await e.peer(from))?.label ?? 'Someone';
     await _n.show(
       id: _callId,
       title: who,

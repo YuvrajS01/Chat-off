@@ -16,6 +16,8 @@ class Db extends GeneratedDatabase {
   /// Keeps counting unread messages quick however long the history gets.
   static const _unread = 'CREATE INDEX msgs_unread ON msgs(chat, sender) WHERE status=0';
 
+  static const _seenAt = 'CREATE INDEX seen_ts ON seen(ts)';
+
   static const _schema = [
     'CREATE TABLE kv(k TEXT PRIMARY KEY, v TEXT NOT NULL) WITHOUT ROWID',
     // state: contact, out (we asked), in (they asked), known (group only), blocked
@@ -39,6 +41,7 @@ class Db extends GeneratedDatabase {
        m TEXT NOT NULL, msg TEXT, wake TEXT NOT NULL DEFAULT '', expires INTEGER, meshed INTEGER NOT NULL DEFAULT 0)''',
     'CREATE INDEX jobs_msg ON jobs(msg)',
     'CREATE TABLE seen(id TEXT PRIMARY KEY, ts INTEGER NOT NULL) WITHOUT ROWID',
+    _seenAt,
     'CREATE TABLE stash(id INTEGER PRIMARY KEY, body TEXT NOT NULL, ts INTEGER NOT NULL)',
     'CREATE TABLE files(id TEXT PRIMARY KEY, data BLOB NOT NULL) WITHOUT ROWID',
   ];
@@ -52,7 +55,13 @@ class Db extends GeneratedDatabase {
     },
     onUpgrade: (_, from, _) async {
       if (from < 2) await customStatement("ALTER TABLE peers ADD COLUMN nick TEXT NOT NULL DEFAULT ''");
-      if (from < 3) await customStatement(_unread);
+      if (from < 3) {
+        await customStatement(_unread);
+        await customStatement(_seenAt);
+        // Repair what a hostile message could have left behind before it was checked.
+        await customStatement("UPDATE msgs SET ttl=0, expires=NULL WHERE typeof(expires)='real' OR ttl<0 OR ttl>31536000");
+        await customStatement("UPDATE msgs SET body='{}' WHERE NOT json_valid(body)");
+      }
     },
   );
 

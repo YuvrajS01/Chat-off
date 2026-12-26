@@ -105,11 +105,13 @@ Nothing. The only cost is the server, for the person who runs it.
 
 ## Privacy, honestly
 
-**The server cannot see** your messages, photos, calls, names, group names, or who is in a group.
+**The server cannot see** your messages, photos, calls, names or group names. It is never given a list of who is in a
+group, though it could guess from messages that go to the same people at the same moment.
 
 **The server does store** each account's public keys and list of devices, where to send notifications, and
 locked messages that are waiting. A waiting message does not say who sent it. It is deleted once
-delivered, or after 14 days.
+delivered, or after 14 days. Locked photos and files stay for 14 days, because other people in the chat may not have
+fetched them yet, or about a day longer than a disappearing message.
 
 **Whoever runs the server could still watch** it working: internet addresses, when a device is connected, how
 big messages are, and which connection is sending to which device. Use a server run by someone you trust.

@@ -277,6 +277,7 @@ func (s *Store) Claim(device string) (k SignedKey, left int, err error) {
 type Queued struct {
 	Seq  int64  `json:"seq"`
 	Body string `json:"b"`
+	Age  int64  `json:"a"` // seconds it waited here
 }
 
 const (
@@ -328,7 +329,7 @@ func (s *Store) Enqueue(items map[string][]string, now time.Time, quota int64, a
 }
 
 func (s *Store) Pending(device string, after int64, limit int) ([]Queued, error) {
-	rows, err := s.db.Query(`SELECT seq,body FROM queue WHERE device=? AND seq>? ORDER BY seq LIMIT ?`, device, after, limit)
+	rows, err := s.db.Query(`SELECT seq,body,max(0,unixepoch()-created) FROM queue WHERE device=? AND seq>? ORDER BY seq LIMIT ?`, device, after, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -337,7 +338,7 @@ func (s *Store) Pending(device string, after int64, limit int) ([]Queued, error)
 	size := 0
 	for rows.Next() {
 		var q Queued
-		if err := rows.Scan(&q.Seq, &q.Body); err != nil {
+		if err := rows.Scan(&q.Seq, &q.Body, &q.Age); err != nil {
 			return nil, err
 		}
 		if size += len(q.Body); size > maxBatchBytes && len(out) > 0 {

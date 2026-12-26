@@ -1,11 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math' show min;
+import 'dart:math' show max, min;
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 import 'package:vodozemac/vodozemac.dart' as vod;
 
+import 'checks.dart';
 import 'crypto.dart';
 import 'db.dart';
 import 'models.dart';
@@ -33,6 +34,10 @@ typedef Json = Map<String, dynamic>;
 
 /// A message that cannot be processed yet, but may be once we are online.
 class _Later implements Exception {}
+
+/// What became of an envelope. Broken means our own storage failed, so the relay
+/// has to keep its copy.
+enum _Got { done, later, broken }
 
 const maxGroup = 50;
 const maxText = 16000;
@@ -80,8 +85,15 @@ class Engine {
   /// Hands a sealed envelope to the nearby mesh. Null while the mesh is off.
   Future<bool> Function(String device, String body)? meshSend;
 
+  Timer? _telling;
+
+  /// At most one event a frame, however many messages arrive at once.
   void _changed([String chat = '']) {
-    if (!_changes.isClosed) _changes.add(chat);
+    if (_telling != null || _changes.isClosed) return;
+    _telling = Timer(const Duration(milliseconds: 16), () {
+      _telling = null;
+      if (!_changes.isClosed) _changes.add('');
+    });
   }
 
   /// Tells the interface that a setting changed.
@@ -89,7 +101,7 @@ class Engine {
 
   void _setPhase(Phase p) {
     phase = p;
-    _changed();
+    if (!_changes.isClosed) _changes.add('');
   }
 
   // ---------------------------------------------------------------- lifecycle
@@ -114,6 +126,8 @@ class Engine {
 
   Future<void> close() async {
     _tick?.cancel();
+    _telling?.cancel();
+    _again?.cancel();
     await relay?.stop();
     await _lock.run(() async {});
     await _changes.close();
@@ -122,11 +136,14 @@ class Engine {
     await db.close();
   }
 
+  Future<void> _reloadAccount() async =>
+      _account = vod.Account.fromPickleEncrypted(pickle: await db.get('account') ?? '', pickleKey: _pickleKey);
+
   Future<void> _loadDevice(Json id) async {
     _pickleKey = unb64(id['pk'] as String);
     _sealKey = unb64(id['sk'] as String);
     _sealPub = id['s'] as String;
-    _account = vod.Account.fromPickleEncrypted(pickle: await db.get('account') ?? '', pickleKey: _pickleKey);
+    await _reloadAccount();
     device = b64(_account.ed25519Key.toBytes());
     _curve = b64(_account.curve25519Key.toBytes());
   }
@@ -215,6 +232,11 @@ class Engine {
         vapid = v;
         try {
           await _lock.run(() => _onReady(r, u));
+        } on _Later {
+          Timer(const Duration(seconds: 10), () {
+            if (identical(r, relay) && r.online) _connect();
+          });
+          return;
         } on RelayError catch (e) {
           // Online but not registered, so nothing can be sent or received yet.
           // A lost connection comes back through here by itself; others need a retry.
@@ -271,14 +293,21 @@ class Engine {
       }
       if (await db.get('recovering') != null) {
         final old = await _fetchRaw(uid);
-        await _signList(old == null ? 1 : (jsonDecode(old.list)['ver'] as int) + 1, [_deviceEntry]);
+        // Contacts refuse a lower version than they have seen, and the relay may
+        // have forgotten ours. The time is always higher than counting got us.
+        await _signList(max(old == null ? 1 : parseList(old.list)!.ver + 1, max(await _ownVer() + 1, now ~/ 1000)), [_deviceEntry]);
       }
       final mine = await _ownList();
       try {
         await r.request({'t': 'put_list', 'list': mine.list, 'sig': mine.sig, 'code': await db.get('code') ?? ''});
       } on RelayError catch (e) {
-        // Someone restored this account elsewhere, which retires this device.
-        if (e.code == 'stale') return _signOut();
+        // Someone restored this account elsewhere, which retires this device. That
+        // erases everything here, so the relay's word is not enough: it has to
+        // show the newer list, signed with our own key.
+        if (e.code != 'stale') rethrow;
+        final theirs = await _fetchRaw(uid);
+        final l = theirs == null ? null : parseList(theirs.list);
+        if (l != null && l.ver > await _ownVer() && !l.devices.any((d) => d['id'] == device)) return _signOut();
         rethrow;
       }
       if (await db.get('recovering') != null) {
@@ -288,6 +317,9 @@ class Engine {
           await _job(p['uid'] as String, {'t': 'hello', 'n': name});
         }
       }
+      await db.set('list_unsent', null);
+    } else if (isPrimary && await db.get('list_unsent') != null) {
+      await _putList(r); // A device was removed or added while the relay was out of reach.
     }
     problem = null;
     await _publishKeys(r);
@@ -298,6 +330,12 @@ class Engine {
   Future<({String list, String sig})> _ownList() async {
     final j = jsonDecode((await db.one('SELECT list FROM peers WHERE uid=?', [uid]))!['list'] as String) as Json;
     return (list: j['l'] as String, sig: j['s'] as String);
+  }
+
+  Future<void> _putList(Relay r) async {
+    final mine = await _ownList();
+    await r.request({'t': 'put_list', 'list': mine.list, 'sig': mine.sig});
+    await db.set('list_unsent', null);
   }
 
   Future<void> _publishKeys(Relay r) async {
@@ -347,13 +385,13 @@ class Engine {
 
   // ------------------------------------------------------------- device lists
 
-  List<Json> _devices(String list) => [for (final d in jsonDecode(list)['devices'] as List) d as Json];
+  List<Json> _devices(String list) => parseList(list)?.devices ?? const [];
 
   Future<({String list, String sig})?> _fetchRaw(String u) async {
     try {
       final f = await relay!.request({'t': 'get_user', 'uid': u});
       final l = f['list'] as String, s = f['sig'] as String;
-      if (!verifySig(u, 'tacitly-list-v1|$l', s) || jsonDecode(l)['uid'] != u) return null;
+      if (!verifySig(u, 'tacitly-list-v1|$l', s) || parseList(l)?.uid != u) return null;
       return (list: l, sig: s);
     } on RelayError catch (e) {
       if (e.code == 'not_found') return null;
@@ -367,7 +405,7 @@ class Engine {
     final row = await db.one('SELECT list,ver FROM peers WHERE uid=?', [u]);
     final known = row == null || row['list'] == '' ? null : jsonDecode(row['list'] as String)['l'] as String;
     if (f == null) return known;
-    final ver = jsonDecode(f.list)['ver'] as int;
+    final ver = parseList(f.list)!.ver;
     if (row != null && ver < (row['ver'] as int)) return known;
     await _storeList(u, f.list, f.sig, ver);
     return f.list;
@@ -396,8 +434,8 @@ class Engine {
     );
   }
 
-  Future<List<vod.Session>> _sessions(String dev) async => [
-    for (final r in await db.all('SELECT pickle FROM sessions WHERE device=? ORDER BY used DESC', [dev]))
+  Future<List<vod.Session>> _sessions(String dev, {int limit = 5}) async => [
+    for (final r in await db.all('SELECT pickle FROM sessions WHERE device=? ORDER BY used DESC LIMIT ?', [dev, limit]))
       vod.Session.fromPickleEncrypted(pickle: r['pickle'] as String, pickleKey: _pickleKey),
   ];
 
@@ -416,12 +454,12 @@ class Engine {
     return s;
   }
 
-  Future<String> _encrypt(Json dev, Json m, {int? ver}) async {
+  Future<String> _encrypt(String to, Json dev, Json m) async {
     final id = dev['id'] as String;
-    final have = await _sessions(id);
+    final have = await _sessions(id, limit: 1);
     final s = have.isNotEmpty ? have.first : await _newSession(dev);
     // Trailing spaces hide the exact length.
-    var plain = jsonEncode({'u': uid, 'to': id, 'lv': ver ?? await _ownVer(), 'm': m});
+    var plain = jsonEncode({'u': uid, 'r': to, 'to': id, 'lv': await _ownVer(), 'm': m});
     final n = utf8.encode(plain).length;
     plain += ' ' * ((256 - n % 256) % 256);
     final e = s.encrypt(plain);
@@ -451,58 +489,98 @@ class Engine {
         _pumpAgain = false;
         while (phase == Phase.ready && await _lock.run(online ? _pumpRelay : _pumpMesh)) {}
       } while (_pumpAgain);
-    } on RelayError catch (_) {
+    } catch (e) {
       // Jobs stay queued. A dropped connection pumps again when it returns.
-      if (online) Timer(const Duration(seconds: 5), pump);
+      if (online) _pumpIn(const Duration(seconds: 5));
     } finally {
       _pumping = false;
     }
   }
 
+  Timer? _again;
+  void _pumpIn(Duration d) {
+    _again?.cancel();
+    _again = Timer(d, pump);
+  }
+
+  /// People and devices that cannot be reached just now, with when to try again.
+  /// Everyone else's messages go on without them.
+  final _held = <String, ({int until, int tries})>{};
+  bool _isHeld(String who) => (_held[who]?.until ?? 0) > now;
+  void _hold(String who) {
+    final n = _held[who]?.tries ?? 0;
+    _held[who] = (until: now + min(3600, 20 << min(n, 8)) * 1000, tries: n + 1);
+  }
+
+  static const _maxEnvelope = 96 << 10;
+
   Future<bool> _pumpRelay() async {
     await db.run('DELETE FROM jobs WHERE expires<?', [now]);
-    final jobs = await db.all('SELECT * FROM jobs ORDER BY id LIMIT 100');
-    if (jobs.isEmpty) return false;
+    final held = [for (final h in _held.entries) if (h.value.until > now) h.key];
+    final jobs = await db.all('SELECT * FROM jobs WHERE uid NOT IN (${_marks(held.length)}) AND device NOT IN (${_marks(held.length)}) ORDER BY id LIMIT 100', [...held, ...held]);
+    if (jobs.isEmpty) {
+      if (held.isNotEmpty && await db.one('SELECT 1 AS x FROM jobs LIMIT 1') != null) {
+        _pumpIn(Duration(milliseconds: max(1000, _held.values.map((h) => h.until).where((t) => t > now).fold(now + 3600000, min) - now)));
+      }
+      return false;
+    }
     final wake = jobs.first['wake'];
     final to = <Json>[];
     final done = <Json>[];
     final owner = <String, String>{};
+    final sentTo = <int, List<String>>{}, missed = <int, Set<String>>{}; // devices, by job
     var size = 0;
     for (final j in jobs) {
       if (j['wake'] != wake || size > 500000 || to.length > 300) break;
-      final u = j['uid'] as String;
-      List<Json> devs;
+      final u = j['uid'] as String, only = j['device'] as String, id = j['id'] as int;
+      if (_isHeld(u)) continue; // Since this round began.
+      final List<Json> devs;
       try {
         devs = await _devicesOf(u);
       } on _Later {
         throw RelayError('offline');
       }
-      final only = j['device'] as String;
       final m = jsonDecode(j['m'] as String) as Json;
       for (final d in devs) {
-        if (d['id'] == device || (only.isNotEmpty && d['id'] != only)) continue;
+        final dev = d['id'] as String;
+        if (dev == device || (only.isNotEmpty && dev != only)) continue;
+        if (_isHeld(dev)) {
+          (missed[id] ??= {}).add(dev);
+          continue;
+        }
         try {
-          final body = await _encrypt(d, m);
+          final body = await _encrypt(u, d, m);
+          if (body.length > _maxEnvelope) continue; // The relay would never take it.
           size += body.length;
-          to.add({'d': d['id'], 'b': body});
-          owner[d['id'] as String] = u;
-        } on RelayError catch (e) {
-          if (e.transient) rethrow;
-          // This device has no keys to offer. Others still get the message.
+          to.add({'d': dev, 'b': body});
+          owner[dev] = u;
+          (sentTo[id] ??= []).add(dev);
         } on _Later {
           throw RelayError('offline');
+        } on RelayError catch (e) {
+          if (e.code == 'offline' || e.code == 'timeout') rethrow;
+          _hold(dev); // No keys to offer, or we asked for too many.
+          (missed[id] ??= {}).add(dev);
         } catch (_) {
-          continue; // One malformed device record must not block the outbox.
+          _hold(dev);
+          (missed[id] ??= {}).add(dev);
         }
       }
       done.add(j);
     }
-    var unknown = const <dynamic>[];
+    var unknown = const <dynamic>[], full = const <dynamic>[];
     if (to.isNotEmpty) {
       final r = await relay!.request({'t': 'send', 'to': to, if (wake != '') 'wake': wake});
       unknown = r['unknown'] as List? ?? const [];
+      full = r['full'] as List? ?? const [];
     }
-    final stale = {for (final d in unknown) owner[d]!};
+    for (final d in full) {
+      _hold(d as String);
+      for (final e in sentTo.entries) {
+        if (e.value.contains(d)) (missed[e.key] ??= {}).add(d);
+      }
+    }
+    final stale = {for (final d in unknown) ?owner[d]};
     for (final u in stale) {
       // Their devices changed. Refresh, then send again to the current ones.
       final before = await _devicesOf(u);
@@ -512,12 +590,30 @@ class Engine {
         done.removeWhere((j) => j['uid'] == u);
       }
     }
+    final gone = {...unknown, ...full};
     await db.transaction(() async {
       for (final j in done) {
-        await db.run('DELETE FROM jobs WHERE id=?', [j['id']]);
-        if (j['msg'] != null) {
+        final id = j['id'] as int, u = j['uid'] as String;
+        final arrived = (sentTo[id] ?? const []).where((d) => !gone.contains(d)).toList();
+        for (final d in arrived) {
+          _held.remove(d);
+        }
+        final late = missed[id] ?? const <String>{};
+        final until = j['expires'] ?? now + 14 * _day;
+        // Whoever could not be reached gets a job of their own, for later.
+        for (final d in late) {
+          await db.run('INSERT INTO jobs(uid,device,m,msg,wake,expires) VALUES(?,?,?,?,?,?)', [u, d, j['m'], arrived.isEmpty ? j['msg'] : null, j['wake'], until]);
+        }
+        if (arrived.isEmpty && late.isEmpty && j['msg'] != null && j['device'] == '' && u != uid) {
+          // Nobody there at all. It has not been sent, so do not say so.
+          _hold(u);
+          await db.run('UPDATE jobs SET expires=? WHERE id=?', [until, id]);
+          continue;
+        }
+        await db.run('DELETE FROM jobs WHERE id=?', [id]);
+        if (j['msg'] != null && (arrived.isNotEmpty || u == uid)) {
           await db.run(
-            'UPDATE msgs SET status=1 WHERE id=?1 AND status=0 AND sender=?2 AND NOT EXISTS(SELECT 1 FROM jobs WHERE msg=?1)',
+            "UPDATE msgs SET status=1 WHERE id=?1 AND status=0 AND sender=?2 AND (chat LIKE 'g:%' OR NOT EXISTS(SELECT 1 FROM jobs WHERE msg=?1))",
             [j['msg'], uid],
           );
         }
@@ -540,9 +636,9 @@ class Engine {
       try {
         for (final d in await _devicesOf(j['uid'] as String)) {
           if (d['id'] == device || (j['device'] != '' && d['id'] != j['device'])) continue;
-          await send(d['id'] as String, await _encrypt(d, m));
+          await send(d['id'] as String, await _encrypt(j['uid'] as String, d, m));
         }
-      } on _Later {
+      } catch (_) {
         continue; // Never talked to this device online, so there is no session.
       }
     }
@@ -551,38 +647,69 @@ class Engine {
 
   // ------------------------------------------------------------------ receive
 
-  Future<void> _onMessages(List<({int seq, String body})> msgs) async {
+  Future<void> _onMessages(List<({int seq, String body, int? age})> msgs) async {
+    final from = relay;
     final done = <int>[];
     for (final m in msgs) {
-      await receive(m.body);
+      if (await _take(m.body, age: m.age) == _Got.broken) {
+        // Our storage is full or damaged. Not acknowledged, so the relay keeps
+        // the rest until we come back for it.
+        problem = 'storage';
+        from?.ack(done);
+        await from?.stop();
+        _changed();
+        Timer(const Duration(seconds: 30), () {
+          if (identical(from, relay) && phase == Phase.ready) reconnect();
+        });
+        return;
+      }
       done.add(m.seq);
     }
-    relay?.ack(done);
+    from?.ack(done);
     pump();
   }
 
   /// Processes one sealed envelope, from the relay or from the mesh.
-  Future<void> receive(String body, {bool mesh = false}) => _lock.run(() async {
-    try {
-      await _open(body, mesh);
-    } on _Later {
-      await db.run('INSERT INTO stash(body,ts) VALUES(?,?)', [body, now]);
-    } catch (_) {
-      // Not for us, corrupted, or forged. Nothing useful can be done with it.
+  Future<void> receive(String body, {bool mesh = false}) => _take(body, mesh: mesh);
+
+  Future<_Got> _take(String body, {bool mesh = false, int? age, bool stash = true}) => _lock.run(() async {
+    for (var tries = 0; ; tries++) {
+      try {
+        await _open(body, mesh, age);
+        return _Got.done;
+      } on _Later {
+        // Strangers nearby can send any amount, so little of it is kept.
+        if (stash && (await db.one('SELECT count(*) AS n FROM stash'))!['n'] as int < (mesh ? 100 : 2000)) {
+          await db.run('INSERT INTO stash(body,ts) VALUES(?,?)', [body, now]);
+        }
+        return _Got.later;
+      } catch (e) {
+        // Not for us, corrupted, or forged: nothing useful can be done with it.
+        if (!'$e'.contains('SqliteException')) return _Got.done;
+        // The transaction was undone, so forget what it changed in memory.
+        try {
+          await _reloadAccount();
+          await db.set('probe', '$now');
+        } catch (_) {
+          return _Got.broken;
+        }
+        // Storage works, so it is this message. It must not hold up the others.
+        if (tries > 0) return _Got.done;
+      }
     }
   });
 
   Future<void> _retryStash() async {
-    final rows = await db.all('SELECT * FROM stash ORDER BY id');
-    for (final r in rows) {
+    for (final r in await db.all('SELECT * FROM stash ORDER BY id')) {
+      if (now - (r['ts'] as int) < 14 * _day && await _take(r['body'] as String, stash: false) != _Got.done) return;
       await db.run('DELETE FROM stash WHERE id=?', [r['id']]);
-      if (now - (r['ts'] as int) < 14 * _day) await receive(r['body'] as String);
     }
   }
 
-  Future<void> _open(String body, bool mesh) async {
+  Future<void> _open(String body, bool mesh, int? age) async {
     final o = jsonDecode(utf8.decode(await Seal.open(_sealKey, unb64(body)))) as Json;
     final from = o['u'] as String, dev = o['d'] as String, curve = o['c'] as String;
+    if (!isKey(from) || !isKey(dev)) return;
     if (phase == Phase.linking) return _openLink(o);
     if (phase != Phase.ready) return;
 
@@ -595,14 +722,21 @@ class Engine {
     final type = o['y'] as int, ct = o['b'] as String;
     var after = <void Function()>[];
     Json? inner;
+    final mark = 'x:${b64(sha256(utf8.encode(ct)).sublist(0, 12))}';
     await db.transaction(() async {
       final plain = await _decrypt(dev, curve, type, ct);
       if (plain == null) return;
+      await _firstTime(mark);
       inner = jsonDecode(plain) as Json;
-      if (inner!['u'] != from || inner!['to'] != device) return;
-      after = await _apply(from, dev, inner!['m'] as Json, mesh);
+      // Older versions do not name the person, only the device.
+      if (inner!['u'] != from || inner!['to'] != device || (inner!['r'] ?? uid) != uid) return;
+      after = await _apply(from, dev, inner!['m'] as Json, mesh, age);
     });
-    if (inner == null) return _resync(from, dev);
+    if (inner == null) {
+      // A second copy of something we read is no reason to start over.
+      if (await db.one('SELECT 1 AS x FROM seen WHERE id=?', [mark]) == null) await _resync(from, dev);
+      return;
+    }
     final lv = inner!['lv'] as int? ?? 0;
     final known = (await db.one('SELECT ver FROM peers WHERE uid=?', [from]))?['ver'] as int? ?? 0;
     if (lv > known && online) {
@@ -646,12 +780,18 @@ class Engine {
   Future<void> _resync(String from, String dev) async {
     final last = int.parse(await db.get('rs:$dev') ?? '0');
     if (now - last < 3600000 || !online) return;
-    await db.set('rs:$dev', '$now');
+    // The envelope does not prove who sent it, and answering tells them that we
+    // are here, so only people we already talk to get an answer.
+    if (from != uid && !((await peer(from))?.isContact ?? false) && !await _sharesGroup(from)) return;
     for (final d in await _devicesOf(from)) {
       if (d['id'] == dev) await _newSession(d);
     }
     await _job(from, {'t': 'resync'}, dev: dev);
+    await db.set('rs:$dev', '$now');
   }
+
+  Future<bool> _sharesGroup(String u) async =>
+      await db.one("SELECT 1 AS x FROM chats, json_each(chats.state,'\$.members') j WHERE chats.kind='group' AND json_extract(j.value,'\$.u')=?", [u]) != null;
 
   Future<bool> _firstTime(String id) async {
     if (await db.one('SELECT 1 AS x FROM seen WHERE id=?', [id]) != null) return false;
@@ -660,13 +800,14 @@ class Engine {
   }
 
   /// Applies one authenticated message. Returns work to do after the commit.
-  Future<List<void Function()>> _apply(String from, String dev, Json m, bool mesh) async {
+  Future<List<void Function()>> _apply(String from, String dev, Json m, bool mesh, int? age) async {
     final after = <void Function()>[];
+    if (!isId(m['i'])) return after;
     final self = from == uid;
     final fresh = await _firstTime('$dev:${m['i']}');
     if (!fresh) {
       // A repeat over the mesh means our receipt was lost.
-      if (mesh && m['t'] == 'msg' && !self) {
+      if (mesh && m['t'] == 'msg' && !self && isId(m['id'])) {
         await _job(from, {'t': 'rcpt', 's': 2, 'ids': [m['id']]});
       }
       return after;
@@ -701,8 +842,8 @@ class Engine {
         final chat = await _chatFor(from, m);
         if (chat == null) return after;
         if (chat == from && state == 'known') await _setPeer(from, state: 'in');
-        final id = m['id'] as String;
-        await _insert(id, chat, from, m, status: 0);
+        final id = await _insert(m['id'], chat, from, m, status: 0);
+        if (id == null) return after;
         final msg = await message(id);
         // Receipts would tell a stranger that this account is active.
         if (state == 'contact' || state == 'out' || chat != from) {
@@ -710,7 +851,9 @@ class Engine {
         }
         if (msg != null && msg.sender == from) {
           after.add(() => _incoming.add(msg));
-          if (msg.kind == 'file' && (msg.body['size'] as int? ?? 0) <= 10 << 20) {
+          // Someone we have not accepted cannot make us download anything.
+          final known = state == 'contact' || state == 'out' || chat != from;
+          if (known && msg.kind == 'file' && (msg.body['size'] as int? ?? 0) <= 10 << 20) {
             after.add(() => unawaited(fetchFile(msg).then((_) {}, onError: (_) {})));
           }
         }
@@ -721,44 +864,49 @@ class Engine {
       case 'edit':
         await db.run(
           "UPDATE msgs SET body=json_set(body,'\$.text',?), edited=1 WHERE id=? AND sender=? AND kind IN ('text','file')",
-          [_cap(m['text']), m['id'], from],
+          [_cap(m['text']), await _stored(from, m['id']), from],
         );
       case 'del':
-        await _tombstone(m['id'] as String, from);
+        await _tombstone(await _stored(from, m['id']), from);
       case 'react':
         if (!await _canSee(from, m['id'] as String)) return after;
         await _react(m['id'] as String, from, m['e'] as String? ?? '');
       case 'timer':
         final chat = await _chatFor(from, m);
         if (chat == null) return after;
-        final s = (m['s'] as int).clamp(0, 31536000);
+        final s = intIn(m['s'], 0, 31536000);
         await db.run('UPDATE chats SET timer=? WHERE id=?', [s, chat]);
         await _info(chat, '${await _nameOf(from)} ${_timerText(s)}');
       case 'group':
-        await _applyGroup(from, GroupState.of(m['g'] as Map), self);
+        final g = cleanGroup(m['g'], maxGroup);
+        if (g != null) await _applyGroup(from, g, self);
       case 'leave':
         await _applyLeave(from, m['g'] as String);
       case 'call':
-        // Group members may ring each other without being contacts.
-        final g = m['g'] == null ? null : await group(m['g'] as String);
-        final known = (await db.one("SELECT 1 AS x FROM chats, json_each(chats.state,'\$.members') j WHERE chats.kind='group' AND json_extract(j.value,'\$.u')=?", [from])) != null;
-        if (!self && state != 'contact' && !(m['a'] == 'ring' ? (g?.has(from) ?? false) : known)) return after;
-        final sent = DateTime.fromMillisecondsSinceEpoch(m['ts'] as int? ?? now);
-        after.add(() => _calls.add(CallSignal(from, dev, m, sent)));
+        if (!isId(m['c'])) return after;
+        final call = {...m};
+        if (m['a'] == 'ring') {
+          // Group members may ring each other without being contacts. Who else is
+          // in the call comes from the group as we know it, not from the caller.
+          final g = m['g'] == null ? null : await group('${m['g']}');
+          if (m['g'] != null && !(g != null && g.has(from) && g.has(uid))) return after;
+          if (!self && g == null && state != 'contact') return after;
+          final asked = m['people'];
+          call['people'] = [from, if (g != null && asked is List) for (final p in asked) if (p != from && p is String && g.has(p)) p];
+        } else if (!self && state != 'contact' && !await _sharesGroup(from)) {
+          return after;
+        }
+        // How long the relay held it is certain. Two phones' clocks may disagree.
+        final sent = age != null ? now - age * 1000 : intIn(m['ts'], 0, now, now);
+        after.add(() => _calls.add(CallSignal(from, dev, call, DateTime.fromMillisecondsSinceEpoch(sent))));
       case 'resync':
         await _resend(from, dev);
     }
     return after..add(_changed);
   }
 
-  String _cap(Object? s) {
-    final t = s is String ? s : '';
-    return t.length > maxText ? t.substring(0, maxText) : t;
-  }
-  String _clean(Object? s) {
-    final t = (s as String? ?? '').replaceAll(RegExp(r'[\x00-\x1f\u200e\u200f\u202a-\u202e\u2066-\u2069]'), ' ').trim();
-    return t.length > 40 ? t.substring(0, 40) : t;
-  }
+  String _cap(Object? s) => cut(s, maxText);
+  String _clean(Object? s) => cleanName(s);
 
   Future<String?> _chatFor(String from, Json m) async {
     final g = m['g'] as String?;
@@ -777,19 +925,29 @@ class Engine {
     return c == who || who == uid || ((await group(c))?.has(who) ?? false);
   }
 
-  Future<void> _insert(String id, String chat, String sender, Json m, {required int status}) async {
-    final kind = m['kind'] as String;
-    if (kind != 'text' && kind != 'file') return;
-    final body = {...m['body'] as Json}..remove('up');
-    if (body['text'] != null) body['text'] = _cap(body['text']);
+  /// Stores a message and returns the id it got here, or null if it is not valid.
+  Future<String?> _insert(Object? given, String chat, String sender, Json m, {required int status}) async {
+    final kind = m['kind'], body = cleanBody(kind, m['body'], maxText);
+    if (!isId(given) || body == null) return null;
+    var id = given as String;
+    final taken = await db.one('SELECT chat,sender FROM msgs WHERE id=?', [id]);
+    if (taken != null && (taken['chat'] != chat || taken['sender'] != sender)) id = _alias(sender, id);
     // The sender's clock may be wrong; never let it place a message in the future.
-    final ts = (m['ts'] as int? ?? now).clamp(0, now + 1000);
+    final ts = intIn(m['ts'], 0, now + 1000, now);
     await db.run(
       'INSERT OR IGNORE INTO msgs(id,chat,sender,ts,kind,body,reply,status,ttl) VALUES(?,?,?,?,?,?,?,?,?)',
-      [id, chat, sender, ts, kind, jsonEncode(body), m['reply'], status, m['ttl'] as int? ?? 0],
+      [id, chat, sender, ts, kind, jsonEncode(body), isId(m['reply']) ? m['reply'] : null, status, intIn(m['ttl'], 0, 31536000)],
     );
     await db.run('UPDATE chats SET last=max(last,?) WHERE id=?', [ts, chat]);
+    return id;
   }
+
+  /// Senders choose their ids, so somebody could use one twice to push out
+  /// another person's message. The second one goes by this name instead.
+  static String _alias(String sender, String id) => b64(sha256(utf8.encode('$sender|$id')).sublist(0, 16));
+
+  Future<String> _stored(String sender, Object? id) async =>
+      !isId(id) || await db.one('SELECT 1 AS x FROM msgs WHERE id=? AND sender=?', [id, sender]) != null ? '$id' : _alias(sender, id as String);
 
   Future<void> _info(String chat, String text) async {
     await db.run('INSERT INTO msgs(id,chat,sender,ts,kind,body,status) VALUES(?,?,?,?,?,?,3)', [
@@ -826,11 +984,13 @@ class Engine {
     await db.run('UPDATE msgs SET status=max(status,?) WHERE id=?', [status, id]);
   }
 
-  /// A device lost its session with us: repeat what it never confirmed.
+  /// A device lost its session with us: repeat what it never confirmed. Only what
+  /// was sent to that person at the time: they may have joined a group since.
   Future<void> _resend(String to, String dev) async {
     final rows = await db.all(
       '''SELECT * FROM msgs WHERE sender=? AND ts>? AND kind IN ('text','file') AND json_extract(body,'\$.up') IS NULL
-         AND id NOT IN (SELECT msg FROM receipts WHERE uid=?) ORDER BY ts LIMIT 500''',
+         AND id NOT IN (SELECT msg FROM receipts WHERE uid=?3 AND state>=2)
+         AND (chat=?3 OR id IN (SELECT msg FROM receipts WHERE uid=?3)) ORDER BY ts LIMIT 500''',
       [uid, now - 14 * _day, to],
     );
     for (final r in rows) {
@@ -901,7 +1061,12 @@ class Engine {
   Future<Invite> invite() async => Invite(uid, name, '$server', await db.get('invite') ?? '');
 
   /// Old links stop adding people automatically; they arrive as requests instead.
-  Future<void> resetInvite() => db.set('invite', newId());
+  /// Our other devices switch to the same new one, so theirs stop working too.
+  Future<void> resetInvite() => _act(() async {
+    final k = newId();
+    await db.set('invite', k);
+    await _sync({'k': 'invite', 'n': k});
+  });
 
   /// Returns the chat id. Works offline; the hello is sent once connected.
   Future<String> addContact(Invite i) async {
@@ -929,7 +1094,10 @@ class Engine {
   });
 
   Future<void> block(String u, {bool on = true}) => _act(() async {
-    await _setPeer(u, state: on ? 'blocked' : 'contact');
+    // Unblocking goes back to how things were, which for a stranger is a request.
+    final was = (await peer(u))?.state;
+    if (on && was != 'blocked') await db.set('was:$u', was);
+    await _setPeer(u, state: on ? 'blocked' : await db.get('was:$u') ?? 'contact');
     if (on) await db.run('DELETE FROM jobs WHERE uid=?', [u]);
     await _syncPeer(u);
   });
@@ -977,11 +1145,13 @@ class Engine {
         // Older versions do not know about nicknames.
         if (m['a'] != null) await db.run('UPDATE peers SET nick=? WHERE uid=?', [_clean(m['a']), u]);
         if (m['s'] == 'contact' || m['s'] == 'out') await _ensureChat(u);
+      case 'invite':
+        if (isId(m['n'])) await db.set('invite', m['n'] as String);
       case 'msg':
         final c = m['chat'] as String, x = m['m'] as Json;
         if (!c.startsWith('g:')) await _ensureChat(c);
-        await _insert(x['id'] as String, c, uid, x, status: 1);
-        await _startTimers([x['id'] as String]);
+        final id = await _insert(x['id'], c, uid, x, status: 1);
+        if (id != null) await _startTimers([id]);
       case 'edit':
         await db.run("UPDATE msgs SET body=json_set(body,'\$.text',?), edited=1 WHERE id=? AND sender=?", [_cap(m['text']), m['id'], uid]);
       case 'del':
@@ -993,7 +1163,7 @@ class Engine {
       case 'read':
         await _markRead(m['chat'] as String, m['ts'] as int);
       case 'timer':
-        await db.run('UPDATE chats SET timer=? WHERE id=?', [m['s'], m['chat']]);
+        await db.run('UPDATE chats SET timer=? WHERE id=?', [intIn(m['s'], 0, 31536000), m['chat']]);
     }
   }
 
@@ -1034,6 +1204,9 @@ class Engine {
     final r = (await db.one('SELECT * FROM msgs WHERE id=?', [id]))!;
     final m = _content(r);
     final chat = r['chat'] as String;
+    for (final u in await _audience(chat)) {
+      await db.run('INSERT OR IGNORE INTO receipts VALUES(?,?,0)', [id, u]);
+    }
     await _broadcast(chat, m, msg: id, sync: {'k': 'msg', 'chat': chat, 'm': m}, wake: 'msg');
   }
 
@@ -1061,7 +1234,11 @@ class Engine {
         final id = r['id'] as String;
         final data = await files.read(id);
         String? blob;
-        if (data != null) blob = await relay!.upload(data);
+        if (data != null) {
+          // Gone from the server soon after it disappears from the chat.
+          final ttl = (await db.one('SELECT ttl FROM msgs WHERE id=?', [id]))?['ttl'] as int? ?? 0;
+          blob = await relay!.upload(data, ttl: ttl == 0 ? null : Duration(days: 1, seconds: ttl));
+        }
         await _act(() async {
           if (blob == null) return db.run('DELETE FROM msgs WHERE id=?', [id]);
           await db.run("UPDATE msgs SET body=json_remove(json_set(body,'\$.blob',?),'\$.up') WHERE id=? AND kind='file'", [blob, id]);
@@ -1082,7 +1259,7 @@ class Engine {
     if (data == null) {
       final blob = m.body['blob'] as String?;
       if (blob == null || relay == null) throw RelayError('gone');
-      data = await relay!.download(blob);
+      data = await relay!.download(blob, max: intIn(m.body['size'], 0, 100 << 20));
       final plain = FileCipher.decrypt(data, m.body['key'] as Map);
       if (await message(m.id) != null) await files.write(m.id, data);
       _changed(m.chat);
@@ -1144,7 +1321,9 @@ class Engine {
       final p = await peer(chat);
       if (await readReceipts && (p == null || p.isContact)) {
         for (final e in read.entries) {
-          await _job(e.key, {'t': 'rcpt', 's': 3, 'ids': e.value});
+          for (var i = 0; i < e.value.length; i += 500) {
+            await _job(e.key, {'t': 'rcpt', 's': 3, 'ids': e.value.sublist(i, min(i + 500, e.value.length))});
+          }
         }
       }
       await _sync({'k': 'read', 'chat': chat, 'ts': now + 1000});
@@ -1177,15 +1356,21 @@ class Engine {
     }
   }
 
+  int _pruned = 0;
   Future<void> sweep() => _lock.run(() async {
     if (phase != Phase.ready) return;
     // A queued message is kept until it has gone out.
-    final rows = await db.all('SELECT id FROM msgs WHERE expires<=? AND id NOT IN (SELECT msg FROM jobs WHERE msg IS NOT NULL)', [now]);
+    final rows = await db.all('SELECT id FROM msgs WHERE expires<=? AND NOT (status=0 AND sender=? AND id IN (SELECT msg FROM jobs WHERE msg IS NOT NULL))', [now, uid]);
     if (rows.isNotEmpty) {
-      await _erase([for (final r in rows) r['id'] as String]);
+      final ids = [for (final r in rows) r['id'] as String];
+      await _each('DELETE FROM jobs WHERE msg IN', ids);
+      await _erase(ids);
       _changed();
     }
-    await db.run('DELETE FROM seen WHERE ts<?', [now - 30 * _day]);
+    if (now - _pruned > 3600000) {
+      _pruned = now;
+      await db.run('DELETE FROM seen WHERE ts<?', [now - 30 * _day]);
+    }
   });
 
   // ------------------------------------------------------------------- groups
@@ -1275,7 +1460,8 @@ class Engine {
       return;
     }
     if (!self && !cur.isAdmin(from)) return;
-    if (g.ver < cur.ver) return;
+    // A sudden leap would leave no room for anyone else's changes.
+    if (g.ver < cur.ver || g.ver > cur.ver + 1000000) return;
     // Two admins acting at once: every device settles on the same one.
     if (g.ver == cur.ver && jsonEncode(g.toJson()).compareTo(jsonEncode(cur.toJson())) <= 0) return;
     await _describe(from, cur, g);
@@ -1481,6 +1667,7 @@ class Engine {
       throw const FormatException('That device is set up for a different relay.');
     }
     final entry = {'id': j['id'], 'c': j['c'], 's': j['s']};
+    if (!entry.values.every(isKey) || !isId(j['k'])) throw const FormatException('That is not a Tacitly linking code.');
     final snap = utf8.encode(jsonEncode(await _export(since: now - 30 * _day, limit: 1000)));
     final e = FileCipher.encrypt(Uint8List.fromList(snap));
     final blob = await relay!.upload(e.data, ttl: const Duration(hours: 1));
@@ -1488,16 +1675,24 @@ class Engine {
       final mine = await _ownList();
       final devs = _devices(mine.list)..removeWhere((d) => d['id'] == j['id']);
       if (devs.length >= 6) throw const FormatException('Remove a linked device first.');
-      final ver = jsonDecode(mine.list)['ver'] as int;
+      final ver = parseList(mine.list)!.ver;
       await _signList(ver + 1, [...devs, entry]);
       final next = await _ownList();
       // Encrypted while the new device is still waiting, since publishing the
       // list is what turns it into a full member.
-      final body = await _encrypt(entry, {
-        't': 'link', 'i': newId(), 'k': j['k'], 'list': next.list, 'sig': next.sig, 'blob': blob, 'key': e.key, //
-      });
-      await relay!.request({'t': 'put_list', 'list': next.list, 'sig': next.sig});
-      await relay!.request({'t': 'send', 'to': [{'d': j['id'], 'b': body}]});
+      try {
+        final body = await _encrypt(uid, entry, {
+          't': 'link', 'i': newId(), 'k': j['k'], 'list': next.list, 'sig': next.sig, 'blob': blob, 'key': e.key, //
+        });
+        await _putList(relay!);
+        await relay!.request({'t': 'send', 'to': [{'d': j['id'], 'b': body}]});
+      } catch (_) {
+        // Half linked is worse than not linked: take it off again, now or later.
+        await _signList(ver + 2, devs);
+        await db.set('list_unsent', '1');
+        if (online) await _putList(relay!).catchError((_) {});
+        rethrow;
+      }
       final names = await db.getJson('devnames');
       await db.set('devnames', jsonEncode({...names, j['id'] as String: {'n': label, 'at': now}}));
     });
@@ -1516,14 +1711,16 @@ class Engine {
     ];
   }
 
-  Future<void> revokeDevice(String id) async {
-    await _lock.run(() async {
+  /// False when the relay could not be told yet; that happens on reconnecting.
+  Future<bool> revokeDevice(String id) async {
+    final told = await _lock.run(() async {
       final mine = await _ownList();
       final devs = _devices(mine.list)..removeWhere((d) => d['id'] == id);
-      await _signList((jsonDecode(mine.list)['ver'] as int) + 1, devs);
-      final next = await _ownList();
-      await relay!.request({'t': 'put_list', 'list': next.list, 'sig': next.sig});
+      await _signList(parseList(mine.list)!.ver + 1, devs);
+      await db.set('list_unsent', '1');
       await db.run('DELETE FROM sessions WHERE device=?', [id]);
+      if (!online) return false;
+      return _putList(relay!).then((_) => true, onError: (_) => false);
     });
     // Contacts notice the newer list version and stop encrypting to the device.
     await _act(() async {
@@ -1531,6 +1728,7 @@ class Engine {
         await _job(p.uid, {'t': 'profile', 'n': name});
       }
     });
+    return told;
   }
 
   Future<void> _openLink(Json o) async {
@@ -1545,15 +1743,15 @@ class Engine {
     final list = m['list'] as String;
     if (!verifySig(u, 'tacitly-list-v1|$list', m['sig'] as String)) return;
     final devs = _devices(list);
-    if (!devs.any((d) => d['id'] == device) || !devs.any((d) => d['id'] == o['d'] && d['c'] == o['c'])) return;
+    if (parseList(list)?.uid != u || !devs.any((d) => d['id'] == device) || !devs.any((d) => d['id'] == o['d'] && d['c'] == o['c'])) return;
 
-    final snap = FileCipher.decrypt(await relay!.download(m['blob'] as String), m['key'] as Map);
+    final snap = FileCipher.decrypt(await relay!.download(m['blob'] as String, max: 200 << 20), m['key'] as Map);
     await db.transaction(() async {
       uid = u;
       await db.set('uid', uid);
       await _saveAccount();
       await _saveSession(o['d'] as String, r.session);
-      await _storeList(uid, list, m['sig'] as String, jsonDecode(list)['ver'] as int, state: 'self');
+      await _storeList(uid, list, m['sig'] as String, parseList(list)!.ver, state: 'self');
       final s = jsonDecode(utf8.decode(snap)) as Json;
       await _import(s);
       name = s['name'] as String? ?? '';
