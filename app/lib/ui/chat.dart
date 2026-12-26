@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:record/record.dart';
 
@@ -87,7 +88,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         final (chat, msgs) = d;
         if (chat == null) return const Scaffold();
         final g = chat.group;
-        final hues = Hue.among([for (final m in g?.members ?? const []) if (m.uid != App.i.engine.uid) m.uid]);
         final canCall = g == null ? chat.peer!.state == 'contact' : g.has(App.i.engine.uid) && g.members.length <= Calls.maxPeople && g.members.length > 1;
         final sub = g != null
             ? '${g.members.length} ${g.members.length == 1 ? 'member' : 'members'}'
@@ -97,16 +97,15 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         return Scaffold(
           appBar: AppBar(
             automaticallyImplyLeading: !widget.pane,
-            toolbarHeight: 68,
-            titleSpacing: widget.pane ? 14 : 0,
+            titleSpacing: widget.pane ? 10 : 0,
             title: InkWell(
-              borderRadius: BorderRadius.circular(24),
+              borderRadius: BorderRadius.circular(10),
               onTap: () => go(c, Details(widget.id)),
               child: Padding(
                 padding: const EdgeInsets.all(6),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  Avatar(chat.title, id: chat.id, size: 42, group: chat.isGroup),
-                  const SizedBox(width: 12),
+                  Avatar(chat.title, size: 32, group: chat.isGroup),
+                  const SizedBox(width: 10),
                   Flexible(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(chat.title, overflow: TextOverflow.ellipsis, style: x.titleMedium!.copyWith(height: 1.2)),
@@ -119,11 +118,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             ),
             actions: [
               if (canCall) ...[
-                IconButton(tooltip: 'Voice call', onPressed: () => _call(false), icon: const Icon(Icons.call_rounded)),
-                IconButton(tooltip: 'Video call', onPressed: () => _call(true), icon: const Icon(Icons.videocam_rounded)),
+                Tool('Voice call', LucideIcons.phone, () => _call(false), color: t.ink),
+                Tool('Video call', LucideIcons.video, () => _call(true), color: t.ink),
               ],
               const SizedBox(width: 8),
             ],
+            bottom: const PreferredSize(preferredSize: Size.fromHeight(1), child: Divider()),
           ),
           body: SafeArea(
             child: Column(children: [
@@ -131,12 +131,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                 child: ListView.builder(
                   controller: _scroll,
                   reverse: true,
-                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+                  // Long lines are hard to read, so wide windows get margins.
+                  padding: EdgeInsets.symmetric(vertical: 12, horizontal: _margin(c)),
                   itemCount: msgs.length,
-                  itemBuilder: (c, i) => _item(c, chat, msgs, i, hues),
+                  itemBuilder: (c, i) => _item(c, chat, msgs, i),
                 ),
               ),
-              _bottom(c, chat, t, x),
+              Padding(padding: EdgeInsets.symmetric(horizontal: _margin(c) - 16), child: _bottom(c, chat, t, x)),
             ]),
           ),
         );
@@ -144,10 +145,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     );
   }
 
+  static double _margin(BuildContext c) => isWide(c) ? ((MediaQuery.sizeOf(c).width - 320 - 760) / 2).clamp(20, 2000) : 16;
+
   Widget _bottom(BuildContext c, Chat chat, Tone t, TextTheme x) {
     Widget note(String s) => Container(
-      width: double.infinity, margin: const EdgeInsets.all(12), padding: const EdgeInsets.all(18), //
-      decoration: BoxDecoration(color: t.surface, borderRadius: BorderRadius.circular(28)),
+      width: double.infinity, margin: const EdgeInsets.all(12), padding: const EdgeInsets.all(14), //
+      decoration: BoxDecoration(color: t.fill, borderRadius: BorderRadius.circular(12)),
       child: Text(s, textAlign: TextAlign.center, style: x.bodyMedium!.copyWith(color: t.quiet)),
     );
     if (chat.group != null && !chat.group!.has(App.i.engine.uid)) return note('You are no longer in this group.');
@@ -155,8 +158,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     if (chat.peer?.state == 'in' || chat.peer?.state == 'known') {
       return Container(
         margin: const EdgeInsets.all(12),
-        padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(color: t.surface, borderRadius: BorderRadius.circular(32)),
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(color: t.raised, borderRadius: BorderRadius.circular(14), border: Border.all(color: t.line)),
         child: Column(children: [
           Text('${chat.title} wants to chat. They will not know you have seen this until you accept.', textAlign: TextAlign.center, style: x.bodyMedium),
           const SizedBox(height: 14),
@@ -188,7 +191,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     );
   }
 
-  Widget _item(BuildContext c, Chat chat, List<Msg> all, int i, Map<String, Hue> hues) {
+  Widget _item(BuildContext c, Chat chat, List<Msg> all, int i) {
     final m = all[i];
     final older = i + 1 < all.length ? all[i + 1] : null, newer = i > 0 ? all[i - 1] : null;
     final newDay = older == null || dayLabel(older.ts) != dayLabel(m.ts);
@@ -197,8 +200,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     return Column(key: ValueKey(m.id), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (newDay)
         Padding(
-          padding: const EdgeInsets.symmetric(vertical: 22),
-          child: Text(dayLabel(m.ts), textAlign: TextAlign.center, style: Theme.of(c).textTheme.labelSmall),
+          padding: const EdgeInsets.symmetric(vertical: 20),
+          child: Text(dayLabel(m.ts), textAlign: TextAlign.center, style: Theme.of(c).textTheme.labelSmall!.copyWith(fontWeight: FontWeight.w500)),
         ),
       if (m.kind == 'info' || m.kind == 'call')
         _Line(m)
@@ -210,7 +213,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           last: !joins(newer, m) || (newer != null && dayLabel(newer.ts) != dayLabel(m.ts)),
           group: chat.isGroup,
           showStatus: mine && i == all.indexWhere((k) => k.sender == App.i.engine.uid && k.kind != 'call' && k.kind != 'info'),
-          hue: hues[m.sender] ?? Hue.of(m.sender),
           onMenu: () => _menu(c, m, mine),
           onReply: () => setState(() {
             _reply = m;
@@ -227,36 +229,29 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     }
     unawaited(HapticFeedback.selectionClick());
     final e = App.i.engine;
-    final pick = await showModalBottomSheet<String>(
-      context: c,
-      constraints: const BoxConstraints(maxWidth: 480),
-      isScrollControlled: true,
-      builder: (c) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-            child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-              for (final r in const ['👍', '❤️', '😂', '😮', '😢', '🙏'])
-                InkWell(
-                  borderRadius: BorderRadius.circular(24),
-                  onTap: () => Navigator.pop(c, 'r$r'),
-                  child: Container(
-                    width: 48, height: 48, alignment: Alignment.center, //
-                    decoration: BoxDecoration(borderRadius: leaf(48), color: m.reacts[e.uid] == r ? Tone.of(c).line : Tone.of(c).surface),
-                    child: Text(r, style: const TextStyle(fontSize: 25)),
-                  ),
-                ),
-            ]),
-          ),
-          for (final (id, icon, label) in [
-            ('reply', Icons.reply_rounded, 'Reply'),
-            if (m.text.isNotEmpty) ('copy', Icons.copy_rounded, 'Copy text'),
-            if (m.kind == 'file') ('save', Icons.download_rounded, 'Save to device'),
-            if (mine && m.kind == 'text') ('edit', Icons.edit_rounded, 'Edit'),
-            if (mine) ('del', Icons.delete_rounded, 'Delete for everyone'),
-            ('hide', Icons.visibility_off_rounded, 'Delete for me'),
-          ])
-            ListTile(leading: Icon(icon, size: 22), title: Text(label), onTap: () => Navigator.pop(c, id)),
+    final pick = await pickOne<String>(
+      c,
+      [
+        const Pick(LucideIcons.reply, 'Reply', 'reply'),
+        if (m.text.isNotEmpty) const Pick(LucideIcons.copy, 'Copy text', 'copy'),
+        if (m.kind == 'file') const Pick(LucideIcons.download, 'Save to device', 'save'),
+        if (mine && m.kind == 'text') const Pick(LucideIcons.pencil, 'Edit', 'edit'),
+        const Pick(LucideIcons.eyeOff, 'Delete for me', 'hide'),
+        if (mine) const Pick(LucideIcons.trash2, 'Delete for everyone', 'del', danger: true),
+      ],
+      header: (c) => Padding(
+        padding: EdgeInsets.fromLTRB(isWide(c) ? 6 : 16, isWide(c) ? 2 : 0, isWide(c) ? 6 : 16, isWide(c) ? 6 : 12),
+        child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          for (final r in const ['👍', '❤️', '😂', '😮', '😢', '🙏'])
+            InkWell(
+              borderRadius: BorderRadius.circular(9),
+              onTap: () => Navigator.pop(c, 'r$r'),
+              child: Container(
+                width: isWide(c) ? 36 : 48, height: isWide(c) ? 36 : 48, alignment: Alignment.center, //
+                decoration: BoxDecoration(borderRadius: BorderRadius.circular(9), color: m.reacts[e.uid] == r ? Tone.of(c).fill : null),
+                child: Text(r, style: TextStyle(fontSize: isWide(c) ? 19 : 25)),
+              ),
+            ),
         ]),
       ),
     );
@@ -299,103 +294,157 @@ class _Line extends StatelessWidget {
       s = m.body['missed'] == 1 ? (mine ? 'No answer' : 'Missed ${video ? 'video ' : ''}call') : '${video ? 'Video call' : 'Call'}, ${span(secs)}';
       s = '$s at ${clock(m.ts)}';
     }
+    final x = Theme.of(context).textTheme, t = Tone.of(context), missed = m.body['missed'] == 1;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 24),
-      child: Text(s, textAlign: TextAlign.center, style: Theme.of(context).textTheme.labelSmall),
+      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 24),
+      child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+        if (m.kind == 'call') Padding(padding: const EdgeInsets.only(right: 7), child: Icon(missed ? LucideIcons.phoneMissed : (m.body['video'] == 1 ? LucideIcons.video : LucideIcons.phone), size: 13, color: missed && m.sender != App.i.engine.uid ? t.danger : t.quiet)),
+        Flexible(child: Text(s, textAlign: TextAlign.center, style: x.labelSmall)),
+      ]),
     );
   }
 }
 
 class Bubble extends StatelessWidget {
-  const Bubble(this.m, {super.key, required this.mine, required this.first, required this.last, required this.group, required this.showStatus, required this.hue, required this.onMenu, required this.onReply});
+  const Bubble(this.m, {super.key, required this.mine, required this.first, required this.last, required this.group, required this.showStatus, required this.onMenu, required this.onReply});
   final Msg m;
   final bool mine, first, last, group, showStatus;
-  final Hue hue;
   final VoidCallback onMenu, onReply;
 
   @override
   Widget build(BuildContext context) {
-    final t = Tone.of(context), x = Theme.of(context).textTheme;
-    final fg = mine ? t.onMine : hue.on(t);
-    final deleted = m.kind == 'deleted';
-    const big = Radius.circular(22), tip = Radius.circular(5);
-    final photo = m.isImage;
+    final t = Tone.of(context), x = Theme.of(context).textTheme, wide = isWide(context);
+    final fg = mine ? t.paper : t.ink;
+    final deleted = m.kind == 'deleted', photo = m.isImage;
+    const big = Radius.circular(16), small = Radius.circular(5);
     final width = MediaQuery.sizeOf(context).width;
-    final max = (width >= 840 ? width - 340 : width) * .76;
 
-    final content = Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-      if (m.reply != null) _Quote(m.reply!, fg),
-      if (m.kind == 'file') photo ? Photo(m) : (m.isVoice ? VoiceNote(m, color: fg) : _FileRow(m, color: fg)),
-      if (deleted)
-        Text('Message deleted', style: x.bodyMedium!.copyWith(color: t.quiet, fontStyle: FontStyle.italic))
-      else if (m.text.isNotEmpty)
-        Padding(
-          padding: photo ? const EdgeInsets.fromLTRB(10, 7, 10, 5) : EdgeInsets.zero,
-          child: Text(m.text, style: x.bodyLarge!.copyWith(color: fg, height: 1.35)),
+    final bubble = GestureDetector(
+      onLongPress: onMenu,
+      onSecondaryTap: onMenu,
+      child: Container(
+        constraints: BoxConstraints(maxWidth: ((wide ? width - 320 : width) * .74).clamp(200, 520)),
+        padding: photo ? const EdgeInsets.all(3) : const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+        decoration: BoxDecoration(
+          color: deleted ? null : (mine ? t.ink : t.fill),
+          border: deleted ? Border.all(color: t.line) : null,
+          // Messages sent together sit together: only the outer corners are round.
+          borderRadius: BorderRadius.only(
+            topLeft: mine || first ? big : small, bottomLeft: mine || last ? big : small, //
+            topRight: !mine || first ? big : small, bottomRight: !mine || last ? big : small,
+          ),
         ),
-    ]);
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          if (m.reply != null) Padding(padding: photo ? const EdgeInsets.fromLTRB(9, 6, 9, 0) : EdgeInsets.zero, child: _Quote(m.reply!, fg)),
+          if (m.kind == 'file') photo ? Photo(m) : (m.isVoice ? VoiceNote(m, color: fg) : _FileRow(m, color: fg)),
+          if (deleted)
+            Text('Message deleted', style: x.bodyMedium!.copyWith(color: t.quiet))
+          else if (m.text.isNotEmpty)
+            Padding(
+              padding: photo ? const EdgeInsets.fromLTRB(10, 7, 10, 5) : EdgeInsets.zero,
+              child: Text(m.text, style: x.bodyLarge!.copyWith(color: fg, height: 1.4)),
+            ),
+        ]),
+      ),
+    );
 
     return Dismissible(
       key: ValueKey('s${m.id}'),
-      direction: deleted ? DismissDirection.none : DismissDirection.startToEnd,
+      direction: deleted || wide ? DismissDirection.none : DismissDirection.startToEnd,
       dismissThresholds: const {DismissDirection.startToEnd: .15},
       confirmDismiss: (_) async {
         onReply();
         return false;
       },
-      background: Align(alignment: Alignment.centerLeft, child: Icon(Icons.reply_rounded, color: t.quiet)),
+      background: Align(alignment: Alignment.centerLeft, child: Icon(LucideIcons.reply, size: 20, color: t.quiet)),
       child: Container(
         width: double.infinity,
-        padding: EdgeInsets.only(top: first ? 14 : 3),
+        padding: EdgeInsets.only(top: first ? 12 : 2),
         child: Column(crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, children: [
           if (group && !mine && first)
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 0, 3),
-              child: Live(query: () => App.i.engine.peer(m.sender), builder: (_, p) => Text(p?.label ?? '', style: x.labelMedium!.copyWith(color: t.dark ? hue.pale : hue.deep, fontWeight: FontWeight.w600))),
-            ),
-          GestureDetector(
-            onLongPress: onMenu,
-            onSecondaryTap: onMenu,
-            child: Container(
-              constraints: BoxConstraints(maxWidth: max.clamp(200, 560)),
-              padding: photo ? const EdgeInsets.all(4) : const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-              decoration: BoxDecoration(
-                color: deleted ? null : (mine ? t.mine : hue.fill(t)),
-                border: deleted ? Border.all(color: t.line) : null,
-                borderRadius: BorderRadius.only(
-                  topLeft: big, topRight: big, // The square corner marks the end of a turn.
-                  bottomLeft: !mine && last ? tip : big, bottomRight: mine && last ? tip : big,
-                ),
+              padding: const EdgeInsets.fromLTRB(2, 2, 0, 6),
+              child: Live(
+                query: () => App.i.engine.peer(m.sender),
+                builder: (_, p) => Row(mainAxisSize: MainAxisSize.min, children: [Avatar(p?.label ?? '', size: 22), const SizedBox(width: 8), Text(p?.label ?? '', style: x.labelMedium)]),
               ),
-              child: content,
             ),
-          ),
+          if (wide && !deleted) _Hover(mine: mine, onReply: onReply, onMenu: onMenu, child: bubble) else bubble,
           if (m.reacts.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 4),
               child: Wrap(spacing: 4, children: [
                 for (final e in m.reacts.values.toSet())
                   InkWell(
-                    borderRadius: BorderRadius.circular(14),
+                    borderRadius: BorderRadius.circular(8),
                     onTap: () => App.i.engine.react(m.id, e),
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                       decoration: BoxDecoration(
-                        color: m.reacts[App.i.engine.uid] == e ? t.line : t.surface,
-                        borderRadius: BorderRadius.circular(14),
+                        color: t.raised,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: m.reacts[App.i.engine.uid] == e ? t.signal : t.line),
                       ),
-                      child: Text(switch (m.reacts.values.where((v) => v == e).length) { 1 => e, final n => '$e $n' }, style: const TextStyle(fontSize: 14)),
+                      child: Text(switch (m.reacts.values.where((v) => v == e).length) { 1 => e, final n => '$e $n' }, style: x.labelMedium),
                     ),
                   ),
               ]),
             ),
           if (last || showStatus)
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
-              child: Text('${showStatus && !deleted ? '${const ['Waiting', 'Sent', 'Delivered', 'Read'][m.status]} ' : ''}${clock(m.ts)}${m.edited ? ', edited' : ''}', style: x.labelSmall),
+              padding: const EdgeInsets.fromLTRB(2, 5, 2, 0),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Text('${m.edited ? 'Edited ' : ''}${clock(m.ts)}', style: x.labelSmall),
+                if (mine && !deleted) Padding(padding: const EdgeInsets.only(left: 4), child: Tick(m.status)),
+              ]),
             ),
         ]),
       ),
+    );
+  }
+}
+
+/// Shows quick actions beside a message while the pointer is over it.
+class _Hover extends StatefulWidget {
+  const _Hover({required this.mine, required this.onReply, required this.onMenu, required this.child});
+  final bool mine;
+  final VoidCallback onReply, onMenu;
+  final Widget child;
+  @override
+  State<_Hover> createState() => _HoverState();
+}
+
+class _HoverState extends State<_Hover> {
+  bool _on = false;
+  @override
+  Widget build(BuildContext context) {
+    final tools = ExcludeSemantics(
+      excluding: !_on,
+      child: IgnorePointer(
+        ignoring: !_on,
+        child: AnimatedOpacity(
+          opacity: _on ? 1 : 0,
+          duration: const Duration(milliseconds: 90),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: ExcludeFocus(
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Tool('Reply', LucideIcons.reply, widget.onReply, size: 30),
+                Tool('More', LucideIcons.ellipsis, widget.onMenu, size: 30),
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
+    return MouseRegion(
+      onEnter: (_) => setState(() => _on = true),
+      onExit: (_) => setState(() => _on = false),
+      child: Row(mainAxisAlignment: widget.mine ? MainAxisAlignment.end : MainAxisAlignment.start, children: [
+        if (widget.mine) tools,
+        Flexible(child: widget.child),
+        if (!widget.mine) tools,
+      ]),
     );
   }
 }
@@ -449,7 +498,7 @@ class _PhotoState extends State<Photo> {
     final b = widget.m.body, t = Tone.of(context);
     final w = (b['w'] as int? ?? 4).toDouble(), h = (b['h'] as int? ?? 3).toDouble();
     return ClipRRect(
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: BorderRadius.circular(12),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxHeight: 360),
         child: AspectRatio(
@@ -466,7 +515,7 @@ class _PhotoState extends State<Photo> {
               if (!s.hasData) return ColoredBox(color: t.line);
               return GestureDetector(
                 onTap: () => go(c, _Viewer(s.data!)),
-                child: Image.memory(s.data!, fit: BoxFit.cover, cacheWidth: 1000, gaplessPlayback: true, semanticLabel: 'Photo', errorBuilder: (_, _, _) => ColoredBox(color: t.line, child: const Icon(Icons.broken_image_rounded))),
+                child: Image.memory(s.data!, fit: BoxFit.cover, cacheWidth: 1000, gaplessPlayback: true, semanticLabel: 'Photo', errorBuilder: (_, _, _) => ColoredBox(color: t.line, child: const Icon(LucideIcons.imageOff))),
               );
             },
           ),
@@ -499,7 +548,11 @@ class _FileRow extends StatelessWidget {
         await FilePicker.saveFile(fileName: m.body['name'] as String? ?? 'file', bytes: await App.i.engine.fetchFile(m));
       }),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Icon(Icons.description_rounded, color: color, size: 28),
+        Container(
+          width: 38, height: 38, //
+          decoration: BoxDecoration(color: color.withValues(alpha: .1), borderRadius: BorderRadius.circular(9)),
+          child: Icon(LucideIcons.fileText, color: color, size: 19),
+        ),
         const SizedBox(width: 10),
         Flexible(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -567,11 +620,12 @@ class _VoiceNoteState extends State<VoiceNote> {
     return Row(mainAxisSize: MainAxisSize.min, children: [
       IconButton(
         tooltip: _on ? 'Pause' : 'Play',
-        visualDensity: VisualDensity.compact,
+        style: IconButton.styleFrom(fixedSize: const Size.square(36), minimumSize: const Size.square(36), padding: EdgeInsets.zero, backgroundColor: widget.color.withValues(alpha: .12)),
         onPressed: () => attempt(context, _toggle),
-        icon: Icon(_on ? Icons.pause_rounded : Icons.play_arrow_rounded, color: widget.color, size: 32),
+        icon: Icon(_on ? LucideIcons.pause : LucideIcons.play, color: widget.color, size: 17),
       ),
-      CustomPaint(size: const Size(132, 30), painter: _Wave(bars, done, widget.color)),
+      const SizedBox(width: 10),
+      CustomPaint(size: const Size(132, 24), painter: _Wave(bars, done, widget.color)),
       const SizedBox(width: 10),
       Text(span(_on ? _pos.inSeconds : total), style: Theme.of(context).textTheme.labelMedium!.copyWith(color: widget.color, fontFeatures: const [ui.FontFeature.tabularFigures()])),
     ]);
@@ -591,7 +645,7 @@ class _Wave extends CustomPainter {
       final v = bars.isEmpty ? 30 : bars[(i * bars.length ~/ n)];
       final h = 3 + (s.height - 3) * v.clamp(0, 100) / 100;
       c.drawRRect(
-        RRect.fromRectAndRadius(Rect.fromCenter(center: Offset((i + .5) * w, s.height / 2), width: 2.6, height: h), const Radius.circular(1.3)),
+        RRect.fromRectAndRadius(Rect.fromCenter(center: Offset((i + .5) * w, s.height / 2), width: 2, height: h), const Radius.circular(1)),
         Paint()..color = i / n < done ? color : color.withValues(alpha: .4),
       );
     }
@@ -694,10 +748,10 @@ class _ComposerState extends State<Composer> {
   }
 
   Future<void> _attach() async {
-    final pick = await chooseOne(context, [
-      (Icons.image_rounded, 'Photo', 0),
-      if (!kIsWeb) (Icons.photo_camera_rounded, 'Take a photo', 1),
-      (Icons.description_rounded, 'File', 2),
+    final pick = await pickOne(context, [
+      const Pick(LucideIcons.image, 'Photo', 0),
+      if (!kIsWeb) const Pick(LucideIcons.camera, 'Take a photo', 1),
+      const Pick(LucideIcons.paperclip, 'File', 2),
     ]);
     if (pick == null || !mounted) return;
     await attempt(context, () async {
@@ -759,47 +813,51 @@ class _ComposerState extends State<Composer> {
     final t = Tone.of(context), x = Theme.of(context).textTheme;
     final ctx = widget.editing ?? widget.reply;
     final has = _text.text.trim().isNotEmpty;
-    Widget round(String tip, IconData i, VoidCallback f, {bool solid = false}) => Tooltip(
-      message: tip,
-      child: Material(
-        color: solid ? t.brand : Colors.transparent,
-        borderRadius: leaf(48, square: const {Corner.bottomRight}),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(onTap: f, child: SizedBox.square(dimension: 48, child: Icon(i, size: 24, color: solid ? t.onBrand : t.quiet))),
-      ),
-    );
     return Padding(
       padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
       child: AnimatedSize(
-        duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 160),
+        duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 130),
         curve: Curves.easeOutCubic,
         alignment: Alignment.bottomCenter,
-        child: Container(
-          padding: const EdgeInsets.all(6),
-          decoration: BoxDecoration(color: t.surface, borderRadius: BorderRadius.circular(30)),
+        child: ListenableBuilder(
+          listenable: _focus,
+          builder: (_, child) => Container(
+            padding: const EdgeInsets.all(4),
+            decoration: BoxDecoration(
+              color: t.raised, borderRadius: BorderRadius.circular(14), //
+              border: Border.all(color: _focus.hasFocus ? t.quiet.withValues(alpha: .65) : t.line),
+              boxShadow: [BoxShadow(color: Color(t.dark ? 0x40000000 : 0x0D16181D), blurRadius: 10, offset: const Offset(0, 3))],
+            ),
+            child: child,
+          ),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             if (ctx != null)
-              Padding(
-                padding: const EdgeInsets.only(left: 14),
+              Container(
+                margin: const EdgeInsets.only(bottom: 4),
+                padding: const EdgeInsets.only(left: 12),
+                decoration: BoxDecoration(color: t.fill, borderRadius: BorderRadius.circular(10)),
                 child: Row(children: [
-                  Icon(widget.editing != null ? Icons.edit_rounded : Icons.reply_rounded, size: 18, color: t.brand),
+                  Icon(widget.editing != null ? LucideIcons.pencil : LucideIcons.reply, size: 15, color: t.quiet),
                   const SizedBox(width: 10),
-                  Expanded(child: Text(ctx.summary, maxLines: 1, overflow: TextOverflow.ellipsis, style: x.bodyMedium)),
-                  IconButton(tooltip: 'Cancel', visualDensity: VisualDensity.compact, onPressed: widget.onClear, icon: Icon(Icons.close_rounded, size: 20, color: t.quiet)),
+                  Expanded(child: Text(ctx.summary, maxLines: 1, overflow: TextOverflow.ellipsis, style: x.bodySmall!.copyWith(color: t.ink))),
+                  Tool('Cancel', LucideIcons.x, widget.onClear, size: 36),
                 ]),
               ),
             if (_recStart != null)
               Row(children: [
-                round('Discard recording', Icons.delete_rounded, () => _stopRecording(send: false)),
+                Tool('Discard recording', LucideIcons.trash2, () => _stopRecording(send: false)),
+                const SizedBox(width: 6),
+                Container(width: 8, height: 8, decoration: BoxDecoration(color: t.stop, shape: BoxShape.circle)),
+                const SizedBox(width: 8),
                 Text(span(DateTime.now().difference(_recStart!).inSeconds), semanticsLabel: 'Recording', style: x.labelLarge!.copyWith(fontFeatures: const [ui.FontFeature.tabularFigures()])),
                 const SizedBox(width: 14),
-                Expanded(child: SizedBox(height: 30, child: CustomPaint(painter: _Wave(_wave.length < 30 ? [...List.filled(30 - _wave.length, 0), ..._wave] : _wave.sublist(_wave.length - 30), 1, t.brand)))),
+                Expanded(child: SizedBox(height: 24, child: CustomPaint(painter: _Wave(_wave.length < 30 ? [...List.filled(30 - _wave.length, 0), ..._wave] : _wave.sublist(_wave.length - 30), 1, t.ink)))),
                 const SizedBox(width: 14),
-                round('Send voice message', Icons.arrow_upward_rounded, () => _stopRecording(send: true), solid: true),
+                Tool('Send voice message', LucideIcons.arrowUp, () => _stopRecording(send: true), solid: true),
               ])
             else
               Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                round('Attach', Icons.add_rounded, _attach),
+                Tool('Attach', LucideIcons.plus, _attach),
                 Expanded(
                   child: TextField(
                     controller: _text,
@@ -808,17 +866,17 @@ class _ComposerState extends State<Composer> {
                     maxLines: 6,
                     maxLength: 16000,
                     textCapitalization: TextCapitalization.sentences,
-                    // The whole bar is the field, so it carries no outline of its own.
+                    // The whole box is the field, so it carries no outline of its own.
                     decoration: const InputDecoration(
-                      hintText: 'Message', counterText: '', isDense: true, filled: false, border: InputBorder.none, focusedBorder: InputBorder.none, //
-                      constraints: BoxConstraints(minHeight: 48), contentPadding: EdgeInsets.fromLTRB(6, 13, 6, 13),
+                      hintText: 'Message', counterText: '', isDense: true, filled: false, border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none, //
+                      constraints: BoxConstraints(minHeight: 40), contentPadding: EdgeInsets.fromLTRB(6, 9, 6, 9),
                     ),
                   ),
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: 4),
                 has || widget.editing != null
-                    ? round(widget.editing != null ? 'Save' : 'Send', widget.editing != null ? Icons.check_rounded : Icons.arrow_upward_rounded, _send, solid: true)
-                    : round('Record voice message', Icons.mic_rounded, _record),
+                    ? Tool(widget.editing != null ? 'Save' : 'Send', widget.editing != null ? LucideIcons.check : LucideIcons.arrowUp, _send, solid: true)
+                    : Tool('Record voice message', LucideIcons.mic, _record),
               ]),
           ]),
         ),

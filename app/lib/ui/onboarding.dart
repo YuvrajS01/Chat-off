@@ -2,6 +2,7 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
@@ -41,15 +42,86 @@ class _Frame extends StatelessWidget {
   );
 }
 
-/// Two people's bubbles slide together once, and the part they share lights up.
-class Welcome extends StatefulWidget {
+class Welcome extends StatelessWidget {
   const Welcome({super.key});
+
   @override
-  State<Welcome> createState() => _WelcomeState();
+  Widget build(BuildContext context) {
+    final x = Theme.of(context).textTheme, t = Tone.of(context);
+    final out = App.i.engine.phase == Phase.signedOut, wide = isWide(context);
+    const create = Text('Create an account'), link = Text(kIsWeb ? 'Link with your phone' : 'Link to another device');
+    void toCreate() => go(context, const Create());
+    void toLink() => go(context, const LinkThis());
+
+    final words = Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
+      Text(out ? 'This device was signed out' : 'Messages that stay with you', style: x.displaySmall!.copyWith(fontSize: wide ? 46 : 34)),
+      const SizedBox(height: 14),
+      Text(
+        out
+            ? 'Your account moved to another device, or this one was removed. Everything stored here has been erased.'
+            : 'Encrypted chats and calls, kept on your own devices. No phone number, no email.',
+        style: x.bodyLarge!.copyWith(color: t.quiet, fontSize: 16, height: 1.5),
+      ),
+      const SizedBox(height: 26),
+      FilledButton(onPressed: kIsWeb ? toLink : toCreate, child: kIsWeb ? link : create),
+      const SizedBox(height: 8),
+      OutlinedButton(onPressed: kIsWeb ? toCreate : toLink, child: kIsWeb ? create : link),
+      const SizedBox(height: 4),
+      TextButton(style: TextButton.styleFrom(foregroundColor: t.quiet), onPressed: () => go(context, const Create(restore: true)), child: const Text('Restore from recovery phrase')),
+    ]);
+    final brand = Row(mainAxisSize: MainAxisSize.min, children: [const Mark(size: 18), const SizedBox(width: 10), ExcludeSemantics(child: Text('Tacitly', style: x.titleMedium))]);
+
+    return Scaffold(
+      backgroundColor: wide ? t.paper : t.side,
+      body: wide
+          ? Row(children: [
+              Expanded(
+                flex: 5,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(40, 32, 40, 40),
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    brand,
+                    Expanded(child: Center(child: SingleChildScrollView(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 400), child: words)))),
+                  ]),
+                ),
+              ),
+              Expanded(
+                flex: 6,
+                child: Container(
+                  height: double.infinity,
+                  decoration: BoxDecoration(color: t.side, border: Border(left: BorderSide(color: t.line))),
+                  child: Center(child: SingleChildScrollView(padding: const EdgeInsets.all(40), child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 440), child: const _Demo()))),
+                ),
+              ),
+            ])
+          : SafeArea(
+              child: LayoutBuilder(
+                builder: (_, k) => SingleChildScrollView(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(minHeight: k.maxHeight),
+                    child: Column(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                      Padding(padding: const EdgeInsets.only(top: 18), child: brand),
+                      if (k.maxHeight > 640) const Padding(padding: EdgeInsets.symmetric(horizontal: 24, vertical: 20), child: _Demo(short: true)),
+                      Padding(padding: const EdgeInsets.fromLTRB(24, 0, 24, 8), child: words),
+                    ]),
+                  ),
+                ),
+              ),
+            ),
+    );
+  }
 }
 
-class _WelcomeState extends State<Welcome> with SingleTickerProviderStateMixin {
-  late final _a = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100));
+/// A short conversation that plays once, made of the app's own parts.
+class _Demo extends StatefulWidget {
+  const _Demo({this.short = false});
+  final bool short;
+  @override
+  State<_Demo> createState() => _DemoState();
+}
+
+class _DemoState extends State<_Demo> with SingleTickerProviderStateMixin {
+  late final _a = AnimationController(vsync: this, duration: const Duration(milliseconds: 3600));
 
   @override
   void didChangeDependencies() {
@@ -69,63 +141,67 @@ class _WelcomeState extends State<Welcome> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    final x = Theme.of(context).textTheme;
-    final out = App.i.engine.phase == Phase.signedOut;
-    final size = MediaQuery.sizeOf(context), side = size.width >= 840;
-    const create = Text('Create an account'), link = Text(kIsWeb ? 'Link with your phone' : 'Link to another device');
-    final main = FilledButton.styleFrom(backgroundColor: Tone.mint, foregroundColor: Tone.night.onBrand);
-    final other = OutlinedButton.styleFrom(foregroundColor: Colors.white, side: const BorderSide(color: Color(0x66FFFFFF), width: 1.5));
-    void toCreate() => go(context, const Create());
-    void toLink() => go(context, const LinkThis());
-
-    final art = AnimatedBuilder(
-      animation: _a,
-      builder: (_, _) => Mark(
-        size: side ? (size.width * .38).clamp(280, 520) : (size.height * .36).clamp(150, size.width * .78),
-        apart: 1 - Curves.easeOutBack.transform(_a.value), first: Tone.mint, shared: Colors.white, //
-      ),
-    );
-    final words = ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 420),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-        Text(out ? 'This device was signed out' : 'Just between you', style: x.displayMedium!.copyWith(color: Colors.white)),
-        const SizedBox(height: 14),
-        Text(
-          out
-              ? 'Your account moved to another device, or this one was removed. Everything stored here has been erased.'
-              : 'Chat and call without a phone number or email. Your messages stay on your devices.',
-          style: x.bodyLarge!.copyWith(color: const Color(0xFFD3E9E0), fontSize: 17),
-        ),
-        const SizedBox(height: 30),
-        FilledButton(style: main, onPressed: kIsWeb ? toLink : toCreate, child: kIsWeb ? link : create),
-        const SizedBox(height: 10),
-        OutlinedButton(style: other, onPressed: kIsWeb ? toCreate : toLink, child: kIsWeb ? create : link),
-        const SizedBox(height: 6),
-        TextButton(style: TextButton.styleFrom(foregroundColor: Colors.white), onPressed: () => go(context, const Create(restore: true)), child: const Text('Restore from recovery phrase')),
-      ]),
-    );
-    return AnnotatedRegion(
-      value: SystemUiOverlayStyle.light.copyWith(statusBarColor: Colors.transparent, systemNavigationBarColor: Tone.evergreen),
-      child: Scaffold(
-        backgroundColor: Tone.evergreen,
-        body: SafeArea(
-          child: LayoutBuilder(
-            builder: (_, k) => SingleChildScrollView(
-              child: ConstrainedBox(
-                constraints: BoxConstraints(minHeight: k.maxHeight, minWidth: k.maxWidth),
-                child: Padding(
-                  padding: EdgeInsets.fromLTRB(28, side ? 28 : 44, 28, side ? 28 : 16),
-                  child: side
-                      ? Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [words, art])
-                      : Column(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [art, const SizedBox(height: 32), words]),
+    final t = Tone.of(context), x = Theme.of(context).textTheme;
+    const lines = [(false, 'Are we still on for the lake?'), (true, 'Yes, leaving at nine'), (false, 'I will bring chai'), (true, 'Then I will bring everything else')];
+    final shown = widget.short ? lines.take(3).toList() : lines;
+    return ExcludeSemantics(
+      child: Container(
+        decoration: BoxDecoration(color: t.paper, borderRadius: BorderRadius.circular(16), border: Border.all(color: t.line), boxShadow: t.shadow),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 11, 16, 11),
+            child: Row(children: [
+              const Avatar('Asha', size: 30),
+              const SizedBox(width: 10),
+              Expanded(child: Text('Asha', style: x.titleMedium)),
+              Icon(LucideIcons.phone, size: 17, color: t.quiet),
+              const SizedBox(width: 18),
+              Icon(LucideIcons.video, size: 18, color: t.quiet),
+            ]),
+          ),
+          const Divider(),
+          AnimatedBuilder(
+            animation: _a,
+            builder: (_, _) => Padding(
+              padding: const EdgeInsets.fromLTRB(14, 6, 14, 14),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                for (final (i, (mine, text)) in shown.indexed) _line(x, t, mine, text, ((_a.value * 5.2 - i * 1.15) * 2.6).clamp(0, 1)),
+                Align(
+                  alignment: shown.last.$1 ? Alignment.centerRight : Alignment.centerLeft,
+                  child: Opacity(
+                    opacity: ((_a.value - .8) * 8).clamp(0, 1),
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Text('21:04', style: x.labelSmall),
+                        if (shown.last.$1) ...[const SizedBox(width: 4), Tick(_a.value > .95 ? 3 : 2)],
+                      ]),
+                    ),
+                  ),
                 ),
-              ),
+              ]),
             ),
           ),
-        ),
+        ]),
       ),
     );
   }
+
+  Widget _line(TextTheme x, Tone t, bool mine, String text, double v) => Opacity(
+    opacity: v,
+    child: Transform.translate(
+      offset: Offset(0, 6 * (1 - Curves.easeOutCubic.transform(v))),
+      child: Align(
+        alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
+        child: Container(
+          margin: const EdgeInsets.only(top: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+          decoration: BoxDecoration(color: mine ? t.ink : t.fill, borderRadius: BorderRadius.circular(16)),
+          child: Text(text, style: x.bodyLarge!.copyWith(color: mine ? t.paper : t.ink, height: 1.4)),
+        ),
+      ),
+    ),
+  );
 }
 
 class Create extends StatefulWidget {
@@ -174,7 +250,7 @@ class _CreateState extends State<Create> {
     final x = Theme.of(context).textTheme, t = Tone.of(context);
     Widget label(String s) => Padding(padding: const EdgeInsets.only(top: 20, bottom: 6), child: Text(s, style: x.labelMedium));
     return _Frame(back: true, children: [
-      Text(widget.restore ? 'Welcome back' : 'What should people call you?', style: x.displaySmall),
+      Text(widget.restore ? 'Welcome back' : 'What should people call you?', style: x.headlineSmall),
       if (widget.restore) ...[
         const SizedBox(height: 8),
         Text('Restoring signs out your other devices.', style: x.bodyMedium!.copyWith(color: t.quiet)),
@@ -243,7 +319,7 @@ class _LinkThisState extends State<LinkThis> {
   Widget build(BuildContext context) {
     final x = Theme.of(context).textTheme, t = Tone.of(context);
     return _Frame(back: true, children: [
-      Text('Link this device', style: x.displaySmall),
+      Text('Link this device', style: x.headlineSmall),
       const SizedBox(height: 8),
       Text('On your main phone, open Settings, then Linked devices, and scan this code.', style: x.bodyMedium!.copyWith(color: t.quiet)),
       const SizedBox(height: 24),
@@ -264,13 +340,13 @@ class QrCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Center(
     child: Container(
-      constraints: const BoxConstraints(maxWidth: 300),
-      padding: const EdgeInsets.all(26),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(44).copyWith(bottomRight: const Radius.circular(8)), border: Border.all(color: Tone.of(context).line, width: 1.5)),
+      constraints: const BoxConstraints(maxWidth: 264),
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: Tone.of(context).line)),
       child: QrImageView(
         data: data, padding: EdgeInsets.zero, semanticsLabel: 'QR code', //
-        eyeStyle: const QrEyeStyle(eyeShape: QrEyeShape.circle, color: Tone.evergreen),
-        dataModuleStyle: const QrDataModuleStyle(dataModuleShape: QrDataModuleShape.square, color: Tone.evergreen),
+        eyeStyle: const QrEyeStyle(eyeShape: QrEyeShape.square, color: Colors.black),
+        dataModuleStyle: const QrDataModuleStyle(dataModuleShape: QrDataModuleShape.square, color: Colors.black),
       ),
     ),
   );

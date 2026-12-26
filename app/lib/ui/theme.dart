@@ -1,29 +1,38 @@
 import 'package:flutter/services.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// White or night green, one evergreen for actions, and coral only where
-/// something is waiting for you. All other colour belongs to people: see [Hue].
+/// Neutral greys. The one blue means "new to you" or "where you are": unread
+/// messages, read ticks and keyboard focus. Nothing else is coloured.
 @immutable
 class Tone extends ThemeExtension<Tone> {
   const Tone({
-    required this.paper, required this.surface, required this.line, required this.ink, required this.quiet, //
-    required this.brand, required this.onBrand, required this.mine, required this.onMine, required this.danger, required this.dark,
+    required this.paper, required this.side, required this.raised, required this.fill, required this.line, //
+    required this.ink, required this.quiet, required this.signal, required this.danger, required this.dark,
   });
-  final Color paper, surface, line, ink, quiet, brand, onBrand, mine, onMine, danger;
+
+  /// The page, the sidebar beside it, things lifted off it, and soft fills.
+  final Color paper, side, raised, fill, line, ink, quiet, signal, danger;
   final bool dark;
-  static const accent = Color(0xFFFF9A76), onAccent = Color(0xFF3A1406);
-  static const evergreen = Color(0xFF14503F), mint = Color(0xFFBFEBD8);
+  static const _stop = Color(0xFFD02F41);
+  Color get stop => _stop;
 
   static const light = Tone(
-    paper: Color(0xFFFFFFFF), surface: Color(0xFFF0F5F3), line: Color(0xFFDFE8E4), ink: Color(0xFF10231E), quiet: Color(0xFF56695F), //
-    brand: evergreen, onBrand: Color(0xFFFFFFFF), mine: evergreen, onMine: Color(0xFFFFFFFF), danger: Color(0xFFB4233A), dark: false,
+    paper: Color(0xFFFFFFFF), side: Color(0xFFFAFAFB), raised: Color(0xFFFFFFFF), fill: Color(0xFFF0F0F2), line: Color(0xFFE5E5E9), //
+    ink: Color(0xFF18191B), quiet: Color(0xFF696B74), signal: Color(0xFF2563EB), danger: Color(0xFFC42B3C), dark: false,
   );
   static const night = Tone(
-    paper: Color(0xFF0F1B18), surface: Color(0xFF1A2A26), line: Color(0xFF293C36), ink: Color(0xFFECF4F1), quiet: Color(0xFF9BB0A8), //
-    brand: Color(0xFFA9E5CF), onBrand: Color(0xFF0A2A20), mine: Color(0xFF226A55), onMine: Color(0xFFFFFFFF), danger: Color(0xFFFF9DA6), dark: true,
+    paper: Color(0xFF111214), side: Color(0xFF0C0D0E), raised: Color(0xFF191A1D), fill: Color(0xFF222327), line: Color(0xFF292A2F), //
+    ink: Color(0xFFEDEEF0), quiet: Color(0xFF9294A0), signal: Color(0xFF6E9BFF), danger: Color(0xFFFF7482), dark: true,
   );
 
   static Tone of(BuildContext c) => Theme.of(c).extension<Tone>()!;
+
+  /// Only for things that float over the page.
+  List<BoxShadow> get shadow => [
+    BoxShadow(color: Color(dark ? 0x99000000 : 0x1F16181D), blurRadius: 32, offset: const Offset(0, 12)),
+    BoxShadow(color: Color(dark ? 0x66000000 : 0x0F16181D), blurRadius: 4, offset: const Offset(0, 1)),
+  ];
 
   @override
   Tone copyWith() => this;
@@ -32,120 +41,93 @@ class Tone extends ThemeExtension<Tone> {
     if (o == null) return this;
     Color m(Color a, Color b) => Color.lerp(a, b, t)!;
     return Tone(
-      paper: m(paper, o.paper), surface: m(surface, o.surface), line: m(line, o.line), ink: m(ink, o.ink), quiet: m(quiet, o.quiet), //
-      brand: m(brand, o.brand), onBrand: m(onBrand, o.onBrand), mine: m(mine, o.mine), onMine: m(onMine, o.onMine), danger: m(danger, o.danger), dark: t < .5 ? dark : o.dark,
+      paper: m(paper, o.paper), side: m(side, o.side), raised: m(raised, o.raised), fill: m(fill, o.fill), line: m(line, o.line), //
+      ink: m(ink, o.ink), quiet: m(quiet, o.quiet), signal: m(signal, o.signal), danger: m(danger, o.danger), dark: t < .5 ? dark : o.dark,
     );
   }
 }
 
-/// A person's colour. It comes from their key, so it is the same on every device.
-@immutable
-class Hue {
-  const Hue(this.pale, this.deep, this.mid);
-  final Color pale, deep, mid;
-
-  static const _all = [
-    Hue(Color(0xFFCFE6FF), Color(0xFF0F4272), Color(0xFF1F4A73)), // sky
-    Hue(Color(0xFFFFD9C4), Color(0xFF75310F), Color(0xFF6B3A22)), // apricot
-    Hue(Color(0xFFE3D9FF), Color(0xFF47307F), Color(0xFF4B3B80)), // lilac
-    Hue(Color(0xFFFFE7A3), Color(0xFF594200), Color(0xFF5C4A12)), // butter
-    Hue(Color(0xFFFFD3DF), Color(0xFF7E1D42), Color(0xFF722D4A)), // rose
-    Hue(Color(0xFFBDEFF1), Color(0xFF0B4B53), Color(0xFF175A62)), // lagoon
-    Hue(Color(0xFFDCEBB4), Color(0xFF394C0E), Color(0xFF45591E)), // moss
-  ];
-
-  static int _index(String id) => id.codeUnits.fold(7, (h, c) => (h * 31 + c) & 0xffffff) % _all.length;
-  static Hue of(String id) => _all[_index(id)];
-
-  /// Colours for people talking together. Anyone whose own colour is taken gets
-  /// the next free one, so up to seven people never look alike.
-  static Map<String, Hue> among(Iterable<String> ids) {
-    final used = <int>{}, out = <String, Hue>{};
-    for (final id in ids.toList()..sort()) {
-      var i = _index(id);
-      for (var n = 0; n < _all.length && used.contains(i); n++) {
-        i = (i + 1) % _all.length;
-      }
-      used.add(i);
-      out[id] = _all[i];
-    }
-    return out;
-  }
-
-  Color fill(Tone t) => t.dark ? mid : pale;
-  Color on(Tone t) => t.dark ? pale : deep;
-}
-
-enum Corner { topLeft, topRight, bottomLeft, bottomRight }
-
-/// The shape the whole app is made of: a circle with a square corner, like a
-/// small speech bubble. One corner is a person, two are a group.
-BorderRadius leaf(double size, {Set<Corner> square = const {Corner.bottomLeft}, double tip = 4}) {
-  Radius r(Corner c) => Radius.circular(square.contains(c) ? tip : size / 2);
-  return BorderRadius.only(topLeft: r(Corner.topLeft), topRight: r(Corner.topRight), bottomLeft: r(Corner.bottomLeft), bottomRight: r(Corner.bottomRight));
+class _Fade extends PageTransitionsBuilder {
+  const _Fade();
+  @override
+  Duration get transitionDuration => const Duration(milliseconds: 140);
+  @override
+  Widget buildTransitions<T>(PageRoute<T> route, BuildContext c, Animation<double> a, Animation<double> b, Widget child) => FadeTransition(opacity: a, child: child);
 }
 
 ThemeData buildTheme(Brightness b) {
   final t = b == Brightness.light ? Tone.light : Tone.night;
   final scheme = ColorScheme(
-    brightness: b, primary: t.brand, onPrimary: t.onBrand, secondary: Tone.accent, onSecondary: Tone.onAccent, //
+    brightness: b, primary: t.ink, onPrimary: t.paper, secondary: t.signal, onSecondary: Colors.white, //
     error: t.danger, onError: t.paper, surface: t.paper, onSurface: t.ink, onSurfaceVariant: t.quiet,
-    outline: t.line, outlineVariant: t.line, surfaceContainerHighest: t.surface, surfaceContainerHigh: t.surface,
-    surfaceContainer: t.surface, surfaceContainerLow: t.surface, surfaceTint: Colors.transparent,
+    outline: t.line, outlineVariant: t.line, surfaceContainerHighest: t.fill, surfaceContainerHigh: t.fill,
+    surfaceContainer: t.raised, surfaceContainerLow: t.raised, surfaceTint: Colors.transparent,
   );
-  TextStyle s(double size, FontWeight w, {double h = 1.4, double ls = 0, Color? c}) =>
-      TextStyle(fontFamily: 'Instrument Sans', fontSize: size, fontWeight: w, height: h, letterSpacing: ls, color: c ?? t.ink);
-  TextStyle g(double size, FontWeight w, {double h = 1.15, double ls = 0}) => s(size, w, h: h, ls: ls).copyWith(fontFamily: 'Gabarito');
+  TextStyle s(double size, FontWeight w, {double h = 1.45, double ls = 0, Color? c}) =>
+      TextStyle(fontFamily: 'Geist', fontSize: size, fontWeight: w, height: h, letterSpacing: ls, color: c ?? t.ink);
   final text = TextTheme(
-    displayMedium: g(46, FontWeight.w600, h: 1.0, ls: -1.2),
-    displaySmall: g(34, FontWeight.w600, h: 1.05, ls: -.6),
-    headlineSmall: g(27, FontWeight.w600, ls: -.4),
-    titleLarge: g(21, FontWeight.w600, h: 1.2, ls: -.2),
-    titleMedium: g(17.5, FontWeight.w500, h: 1.2),
-    bodyLarge: s(16, FontWeight.w400),
-    bodyMedium: s(15, FontWeight.w400),
+    displaySmall: s(40, FontWeight.w600, h: 1.08, ls: -1.5),
+    headlineSmall: s(24, FontWeight.w600, h: 1.2, ls: -.6),
+    titleLarge: s(18, FontWeight.w600, h: 1.3, ls: -.3),
+    titleMedium: s(15, FontWeight.w600, h: 1.3, ls: -.15),
+    bodyLarge: s(15, FontWeight.w400, ls: -.05),
+    bodyMedium: s(14, FontWeight.w400),
     bodySmall: s(13, FontWeight.w400, c: t.quiet),
-    labelLarge: s(15, FontWeight.w600, h: 1.2),
+    labelLarge: s(14, FontWeight.w500, h: 1.2, ls: -.05),
     labelMedium: s(13, FontWeight.w500, h: 1.2),
-    labelSmall: s(12, FontWeight.w500, h: 1.2, c: t.quiet),
+    labelSmall: s(12, FontWeight.w400, h: 1.2, c: t.quiet),
   );
-  const pill = StadiumBorder();
+  RoundedRectangleBorder box(double r, {bool line = false}) => RoundedRectangleBorder(borderRadius: BorderRadius.circular(r), side: line ? BorderSide(color: t.line) : BorderSide.none);
+  OutlineInputBorder field(Color c, [double w = 1]) => OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide(color: c, width: w));
+  const pad = EdgeInsets.symmetric(horizontal: 16);
   return ThemeData(
     visualDensity: VisualDensity.standard,
     useMaterial3: true, brightness: b, colorScheme: scheme, scaffoldBackgroundColor: t.paper, //
-    fontFamily: 'Instrument Sans', textTheme: text, extensions: [t], splashFactory: NoSplash.splashFactory,
-    highlightColor: t.surface, hoverColor: t.surface.withValues(alpha: .6),
+    fontFamily: 'Geist', textTheme: text, extensions: [t], splashFactory: NoSplash.splashFactory,
+    highlightColor: t.fill, hoverColor: t.ink.withValues(alpha: .045), focusColor: t.signal.withValues(alpha: .16),
+    pageTransitionsTheme: const PageTransitionsTheme(builders: {
+      TargetPlatform.android: PredictiveBackPageTransitionsBuilder(), //
+      TargetPlatform.linux: _Fade(), TargetPlatform.macOS: _Fade(), TargetPlatform.windows: _Fade(),
+    }),
+    actionIconTheme: ActionIconThemeData(backButtonIconBuilder: (_) => const Icon(LucideIcons.arrowLeft, size: 19)),
     dividerTheme: DividerThemeData(color: t.line, thickness: 1, space: 1),
+    tooltipTheme: TooltipThemeData(
+      waitDuration: const Duration(milliseconds: 450),
+      decoration: BoxDecoration(color: t.ink, borderRadius: BorderRadius.circular(6)), textStyle: text.labelSmall!.copyWith(color: t.paper), //
+    ),
     appBarTheme: AppBarTheme(
-      backgroundColor: t.paper, foregroundColor: t.ink, elevation: 0, scrolledUnderElevation: 0, centerTitle: false, titleTextStyle: text.titleLarge, //
+      backgroundColor: t.paper, foregroundColor: t.ink, elevation: 0, scrolledUnderElevation: 0, centerTitle: false, titleTextStyle: text.titleMedium, toolbarHeight: 56, //
       systemOverlayStyle: (t.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark).copyWith(statusBarColor: Colors.transparent, systemNavigationBarColor: t.paper),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        backgroundColor: t.brand, foregroundColor: t.onBrand, disabledBackgroundColor: t.surface, disabledForegroundColor: t.quiet, //
-        minimumSize: const Size(64, 54), padding: const EdgeInsets.symmetric(horizontal: 24), shape: pill, textStyle: text.labelLarge,
+        backgroundColor: t.ink, foregroundColor: t.paper, disabledBackgroundColor: t.fill, disabledForegroundColor: t.quiet, //
+        minimumSize: const Size(64, 44), padding: pad, shape: box(10), textStyle: text.labelLarge,
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
-      style: OutlinedButton.styleFrom(foregroundColor: t.ink, minimumSize: const Size(64, 54), padding: const EdgeInsets.symmetric(horizontal: 24), shape: pill, side: BorderSide(color: t.line, width: 1.5), textStyle: text.labelLarge),
+      style: OutlinedButton.styleFrom(backgroundColor: t.raised, foregroundColor: t.ink, minimumSize: const Size(64, 44), padding: pad, shape: box(10), side: BorderSide(color: t.line), textStyle: text.labelLarge),
     ),
-    textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: t.brand, minimumSize: const Size(48, 48), textStyle: text.labelLarge)),
+    textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: t.ink, minimumSize: const Size(48, 44), shape: box(10), textStyle: text.labelLarge)),
     inputDecorationTheme: InputDecorationTheme(
-      filled: true, fillColor: t.surface, contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16), //
+      filled: true, fillColor: t.raised, contentPadding: const EdgeInsets.symmetric(horizontal: 13, vertical: 12), isDense: true, //
       hintStyle: TextStyle(color: t.quiet),
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(22), borderSide: BorderSide.none),
-      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(22), borderSide: BorderSide(color: t.brand, width: 2)),
+      border: field(t.line), enabledBorder: field(t.line), focusedBorder: field(t.signal, 1.5),
     ),
-    bottomSheetTheme: BottomSheetThemeData(backgroundColor: t.paper, showDragHandle: true, dragHandleColor: t.line, shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(32)))),
-    dialogTheme: DialogThemeData(backgroundColor: t.paper, titleTextStyle: text.titleLarge, contentTextStyle: text.bodyMedium!.copyWith(color: t.quiet), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(32))),
-    popupMenuTheme: PopupMenuThemeData(color: t.paper, elevation: 3, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: BorderSide(color: t.line))),
-    snackBarTheme: SnackBarThemeData(backgroundColor: t.ink, contentTextStyle: text.bodyMedium!.copyWith(color: t.paper), behavior: SnackBarBehavior.floating, elevation: 0, width: 360, shape: pill),
+    bottomSheetTheme: BottomSheetThemeData(backgroundColor: t.raised, showDragHandle: true, dragHandleColor: t.line, constraints: const BoxConstraints(maxWidth: 480), shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18)))),
+    dialogTheme: DialogThemeData(
+      backgroundColor: t.raised, barrierColor: Color(t.dark ? 0x99000000 : 0x5218191B), titleTextStyle: text.titleLarge, contentTextStyle: text.bodyMedium!.copyWith(color: t.quiet), shape: box(16, line: true), //
+      actionsPadding: const EdgeInsets.fromLTRB(20, 4, 20, 18),
+    ),
+    popupMenuTheme: PopupMenuThemeData(color: t.raised, elevation: 8, shape: box(12, line: true), textStyle: text.bodyMedium),
+    snackBarTheme: SnackBarThemeData(backgroundColor: t.ink, contentTextStyle: text.bodyMedium!.copyWith(color: t.paper), behavior: SnackBarBehavior.floating, elevation: 0, width: 360, shape: box(10)),
     switchTheme: SwitchThemeData(
-      thumbColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? t.onBrand : t.quiet),
-      trackColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? t.brand : t.surface),
-      trackOutlineColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? t.brand : t.line),
+      thumbColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? t.paper : t.quiet),
+      trackColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? t.ink : t.fill),
+      trackOutlineColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? t.ink : t.line),
     ),
-    textSelectionTheme: TextSelectionThemeData(cursorColor: t.brand, selectionColor: Tone.accent.withValues(alpha: .4), selectionHandleColor: t.brand),
-    listTileTheme: ListTileThemeData(contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 2), titleTextStyle: text.bodyLarge, subtitleTextStyle: text.bodySmall, iconColor: t.ink),
+    checkboxTheme: CheckboxThemeData(shape: box(5), side: BorderSide(color: t.quiet, width: 1.4)),
+    textSelectionTheme: TextSelectionThemeData(cursorColor: t.signal, selectionColor: t.signal.withValues(alpha: .28), selectionHandleColor: t.signal),
+    listTileTheme: ListTileThemeData(contentPadding: const EdgeInsets.symmetric(horizontal: 16), minVerticalPadding: 11, titleTextStyle: text.bodyLarge!.copyWith(fontWeight: FontWeight.w500), subtitleTextStyle: text.bodySmall, iconColor: t.quiet, horizontalTitleGap: 14),
   );
 }

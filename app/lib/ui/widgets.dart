@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/services.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app.dart';
@@ -70,116 +71,214 @@ class _LiveState<T> extends State<Live<T>> {
   Widget build(BuildContext context) => _has ? widget.builder(context, _data as T) : const SizedBox.shrink();
 }
 
-/// The mark: two people's bubbles, and what they share lit up between them.
-/// [apart] slides them away from each other, from 0 (together) to 1.
+/// The mark: a T whose stem is cut like the tail of a speech bubble.
 class Mark extends StatelessWidget {
-  const Mark({super.key, this.size = 48, this.apart = 0, this.first, this.second = Tone.accent, this.shared});
-  final double size, apart;
-  final Color? first, shared;
-  final Color second;
+  const Mark({super.key, this.size = 24, this.color});
+  final double size;
+  final Color? color;
   @override
   Widget build(BuildContext context) => Semantics(
     label: 'Tacitly',
-    child: CustomPaint(size: Size(size, size * 58 / 70), painter: _MarkPainter(first ?? Tone.of(context).brand, second, shared ?? Tone.of(context).paper, apart)),
+    child: CustomPaint(size: Size.square(size), painter: _MarkPainter(color ?? Tone.of(context).ink)),
   );
 }
 
 class _MarkPainter extends CustomPainter {
-  _MarkPainter(this.a, this.b, this.shared, this.apart);
-  final Color a, b, shared;
-  final double apart;
+  _MarkPainter(this.color);
+  final Color color;
   @override
   void paint(Canvas c, Size s) {
-    final k = s.width / 70, d = 42 * k, move = apart * 26 * k;
-    Path part(Offset o, Corner q) => Path()..addRRect(leaf(d, square: {q}, tip: 3 * k).toRRect(o & Size.square(d)));
-    final p = part(Offset(-move, -move * .3), Corner.bottomLeft), q = part(Offset(28 * k + move, 16 * k + move * .3), Corner.bottomRight);
-    c
-      ..drawPath(p, Paint()..color = a)
-      ..drawPath(q, Paint()..color = b)
-      ..drawPath(Path.combine(PathOperation.intersect, p, q), Paint()..color = shared);
+    final k = s.width / 52;
+    c.drawPath(
+      Path()..addPolygon([for (final (x, y) in const [(0, 3), (52, 3), (52, 17), (34, 17), (34, 49), (18, 37), (18, 17), (0, 17)]) Offset(x * k, y * k)], true),
+      Paint()..color = color,
+    );
   }
 
   @override
-  bool shouldRepaint(_MarkPainter o) => o.a != a || o.b != b || o.shared != shared || o.apart != apart;
+  bool shouldRepaint(_MarkPainter o) => o.color != color;
 }
 
-/// [id] decides the colour. Without one it is the person using the app.
+/// People are round and groups are square, both in plain grey.
 class Avatar extends StatelessWidget {
-  const Avatar(this.name, {super.key, this.id, this.size = 52, this.group = false});
+  const Avatar(this.name, {super.key, this.size = 40, this.group = false});
   final String name;
-  final String? id;
   final double size;
   final bool group;
   @override
   Widget build(BuildContext context) {
-    final t = Tone.of(context), hue = id == null ? null : Hue.of(id!);
-    final letter = name.trim().isEmpty ? '?' : name.trim().characters.first.toUpperCase();
+    final t = Tone.of(context);
+    final words = name.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+    final letters = words.isEmpty ? '?' : (words.length == 1 ? words.first.characters.first : '${words.first.characters.first}${words.last.characters.first}').toUpperCase();
     return ExcludeSemantics(
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
+      child: Container(
         width: size, height: size, alignment: Alignment.center, //
         decoration: BoxDecoration(
-          color: hue?.fill(t) ?? t.mine,
-          borderRadius: leaf(size, tip: size * .08, square: hue == null ? const {Corner.bottomRight} : (group ? const {Corner.bottomLeft, Corner.topRight} : const {Corner.bottomLeft})),
+          gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: t.dark ? const [Color(0xFF34363C), Color(0xFF232428)] : const [Color(0xFFF7F7F8), Color(0xFFE6E7EA)]),
+          border: Border.all(color: t.dark ? const Color(0xFF3E4047) : const Color(0xFFDBDCE0)),
+          borderRadius: BorderRadius.circular(group ? size * .26 : size / 2),
         ),
-        child: Text(letter, textScaler: TextScaler.noScaling, style: TextStyle(fontFamily: 'Gabarito', fontSize: size * .44, height: 1, fontWeight: FontWeight.w600, color: hue?.on(t) ?? t.onMine)),
+        child: Text(letters, textScaler: TextScaler.noScaling, style: TextStyle(fontFamily: 'Geist', fontSize: size * .35, height: 1, fontWeight: FontWeight.w600, letterSpacing: -.2, color: t.ink.withValues(alpha: .82))),
       ),
     );
   }
 }
 
-/// A round-cornered choice with an icon, for sheets.
-class Choice extends StatelessWidget {
-  const Choice({super.key, required this.icon, required this.label, required this.onTap});
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
+/// How far a message of ours has got.
+class Tick extends StatelessWidget {
+  const Tick(this.status, {super.key, this.size = 14});
+  final int status;
+  final double size;
   @override
   Widget build(BuildContext context) {
     final t = Tone.of(context);
-    return Expanded(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 5),
-        child: Material(
-          color: t.surface,
-          borderRadius: BorderRadius.circular(24),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 22, horizontal: 6),
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                Icon(icon, size: 28, color: t.brand),
-                const SizedBox(height: 10),
-                Text(label, textAlign: TextAlign.center, style: Theme.of(context).textTheme.labelLarge),
-              ]),
-            ),
-          ),
-        ),
+    return Icon(
+      switch (status) { 0 => LucideIcons.clock, 1 => LucideIcons.check, _ => LucideIcons.checkCheck },
+      size: size, color: status == 3 ? t.signal : t.quiet, semanticLabel: const ['Waiting', 'Sent', 'Delivered', 'Read'][status], //
+    );
+  }
+}
+
+/// A small icon button with a square hover area.
+class Tool extends StatelessWidget {
+  const Tool(this.tip, this.icon, this.onTap, {super.key, this.solid = false, this.size = 40, this.color});
+  final String tip;
+  final IconData icon;
+  final VoidCallback onTap;
+  final bool solid;
+  final double size;
+  final Color? color;
+  @override
+  Widget build(BuildContext context) {
+    final t = Tone.of(context);
+    return IconButton(
+      tooltip: tip,
+      onPressed: () {
+        // Keyboards and screen readers press without a pointer, so a menu
+        // this opens belongs under the button either way.
+        final box = context.findRenderObject()! as RenderBox;
+        lastPointer = box.localToGlobal(Offset(0, box.size.height));
+        onTap();
+      },
+      icon: Icon(icon, size: size < 34 ? 16 : 19), //
+      style: IconButton.styleFrom(
+        fixedSize: Size.square(size), minimumSize: Size.square(size), padding: EdgeInsets.zero, tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        backgroundColor: solid ? t.ink : Colors.transparent, foregroundColor: solid ? t.paper : (color ?? t.quiet), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(size < 34 ? 7 : 10)),
       ),
     );
   }
 }
 
-Future<int?> chooseOne(BuildContext c, List<(IconData, String, int)> options) => showModalBottomSheet<int>(
-  context: c,
-  constraints: const BoxConstraints(maxWidth: 480),
-  builder: (c) => SafeArea(
-    child: Padding(
-      padding: const EdgeInsets.fromLTRB(15, 0, 15, 20),
-      child: Row(children: [for (final (icon, label, id) in options) Choice(icon: icon, label: label, onTap: () => Navigator.pop(c, id))]),
-    ),
-  ),
-);
-
-class SectionTitle extends StatelessWidget {
-  const SectionTitle(this.text, {super.key});
+class Keycap extends StatelessWidget {
+  const Keycap(this.text, {super.key});
   final String text;
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(20, 32, 20, 8),
-    child: Semantics(header: true, child: Text(text, style: Theme.of(context).textTheme.titleLarge)),
+  Widget build(BuildContext context) {
+    final t = Tone.of(context);
+    return ExcludeSemantics(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
+        decoration: BoxDecoration(color: t.raised, borderRadius: BorderRadius.circular(5), border: Border.all(color: t.line)),
+        child: Text(text, style: Theme.of(context).textTheme.labelSmall!.copyWith(fontSize: 11, height: 1)),
+      ),
+    );
+  }
+}
+
+bool isWide(BuildContext c) => MediaQuery.sizeOf(c).width >= 840;
+
+/// Where the last click or touch was, for placing menus.
+Offset lastPointer = Offset.zero;
+
+class Pick<T> {
+  const Pick(this.icon, this.label, this.value, {this.danger = false});
+  final IconData icon;
+  final String label;
+  final T value;
+  final bool danger;
+}
+
+/// One menu for everything: beside the pointer on a large screen, at the
+/// bottom within thumb's reach on a phone.
+Future<T?> pickOne<T>(BuildContext c, List<Pick<T>> options, {Widget Function(BuildContext)? header}) {
+  final wide = isWide(c);
+  Widget list(BuildContext c) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    if (header != null) ...[header(c), const Divider(), const SizedBox(height: 4)],
+    for (final o in options)
+      Padding(
+        padding: EdgeInsets.symmetric(horizontal: wide ? 4 : 8),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: () => Navigator.pop(c, o.value),
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: wide ? 10 : 14, vertical: wide ? 9 : 14),
+            child: Row(children: [
+              Icon(o.icon, size: wide ? 16 : 20, color: o.danger ? Tone.of(c).danger : Tone.of(c).quiet),
+              SizedBox(width: wide ? 10 : 16),
+              Expanded(child: Text(o.label, style: (wide ? Theme.of(c).textTheme.bodyMedium! : Theme.of(c).textTheme.bodyLarge!).copyWith(color: o.danger ? Tone.of(c).danger : null))),
+            ]),
+          ),
+        ),
+      ),
+    SizedBox(height: wide ? 4 : 12),
+  ]);
+  if (!wide) return showModalBottomSheet<T>(context: c, isScrollControlled: true, builder: (c) => SafeArea(child: list(c)));
+  final at = lastPointer;
+  return showGeneralDialog<T>(
+    context: c, barrierDismissible: true, barrierLabel: 'Close menu', barrierColor: Colors.transparent, transitionDuration: const Duration(milliseconds: 110), //
+    transitionBuilder: (_, a, _, child) => FadeTransition(opacity: a, child: child),
+    pageBuilder: (c, _, _) => CustomSingleChildLayout(
+      delegate: _Beside(at),
+      child: Material(
+        type: MaterialType.transparency,
+        child: Container(
+          width: 252, padding: const EdgeInsets.only(top: 4), //
+          decoration: BoxDecoration(color: Tone.of(c).raised, borderRadius: BorderRadius.circular(12), border: Border.all(color: Tone.of(c).line), boxShadow: Tone.of(c).shadow),
+          child: list(c),
+        ),
+      ),
+    ),
   );
+}
+
+class _Beside extends SingleChildLayoutDelegate {
+  _Beside(this.at);
+  final Offset at;
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints k) => k.loosen();
+  @override
+  Offset getPositionForChild(Size s, Size child) => Offset(
+    (at.dx + child.width + 8 > s.width ? at.dx - child.width : at.dx).clamp(8, s.width - child.width - 8),
+    (at.dy + child.height + 8 > s.height ? at.dy - child.height : at.dy + 6).clamp(8, s.height - child.height - 8),
+  );
+  @override
+  bool shouldRelayout(_Beside o) => o.at != at;
+}
+
+/// Related rows in one outlined block, with an optional heading.
+class Group extends StatelessWidget {
+  const Group({super.key, this.title, this.note, required this.children});
+  final String? title, note;
+  final List<Widget> children;
+  @override
+  Widget build(BuildContext context) {
+    final t = Tone.of(context), x = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (title != null) Padding(padding: const EdgeInsets.fromLTRB(4, 0, 4, 9), child: Semantics(header: true, child: Text(title!, style: x.labelLarge))),
+        Material(
+          color: t.raised,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: t.line)),
+          clipBehavior: Clip.antiAlias,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            for (final (i, w) in children.indexed) ...[if (i > 0) const Divider(), w],
+          ]),
+        ),
+        if (note != null) Padding(padding: const EdgeInsets.fromLTRB(4, 9, 4, 0), child: Text(note!, style: x.bodySmall)),
+      ]),
+    );
+  }
 }
 
 /// Keeps settings-style pages at a readable width on large screens.
@@ -190,12 +289,12 @@ class Panel extends StatelessWidget {
   final List<Widget>? actions;
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(title), actions: actions),
+    appBar: AppBar(titleSpacing: 4, title: Text(title), actions: actions, bottom: const PreferredSize(preferredSize: Size.fromHeight(1), child: Divider())),
     body: SafeArea(
       child: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 560),
-          child: ListView(padding: const EdgeInsets.only(bottom: 32), children: children),
+          constraints: const BoxConstraints(maxWidth: 600),
+          child: ListView(padding: const EdgeInsets.only(top: 24, bottom: 32), children: children),
         ),
       ),
     ),
@@ -247,9 +346,10 @@ Future<bool> confirm(BuildContext c, {required String title, required String bod
         content: Text(body),
         actions: [
           TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
-          TextButton(
+          FilledButton(
+            style: danger ? FilledButton.styleFrom(backgroundColor: Tone.of(c).stop, foregroundColor: Colors.white) : null,
             onPressed: () => Navigator.pop(c, true),
-            child: Text(action, style: danger ? TextStyle(color: Tone.of(c).danger) : null),
+            child: Text(action),
           ),
         ],
       ),
@@ -268,7 +368,7 @@ Future<String?> askText(BuildContext c, {required String title, String initial =
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
-        TextButton(onPressed: () => Navigator.pop(c, t.text.trim()), child: Text(action)),
+        FilledButton(onPressed: () => Navigator.pop(c, t.text.trim()), child: Text(action)),
       ],
     ),
   );

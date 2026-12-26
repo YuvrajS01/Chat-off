@@ -21,8 +21,7 @@ Future<void> main(List<String> args) async {
   // Started by a push while closed: no screen, just fetch and notify.
   if (args.contains('--unifiedpush-bg')) return App.background();
   LicenseRegistry.addLicense(() async* {
-    yield LicenseEntryWithLineBreaks(['Instrument Sans'], await rootBundle.loadString('assets/fonts/OFL.txt'));
-    yield LicenseEntryWithLineBreaks(['Gabarito'], await rootBundle.loadString('assets/fonts/OFL-Gabarito.txt'));
+    yield LicenseEntryWithLineBreaks(['Geist'], await rootBundle.loadString('assets/fonts/OFL-Geist.txt'));
   });
   // Right-click opens our own message menu instead of the browser's.
   if (kIsWeb) {
@@ -115,6 +114,8 @@ class _TacitlyAppState extends State<TacitlyApp> {
     builder: (_, mode, _) => MaterialApp(
     themeMode: mode, title: 'Tacitly', navigatorKey: navigator, debugShowCheckedModeBanner: false, //
     theme: buildTheme(Brightness.light), darkTheme: buildTheme(Brightness.dark),
+    // Menus open where the pointer last was.
+    builder: (_, child) => Listener(onPointerDown: (e) => lastPointer = e.position, behavior: HitTestBehavior.translucent, child: child),
     home: switch (_phase) {
       Phase.loading => const Scaffold(),
       Phase.ready => const Home(),

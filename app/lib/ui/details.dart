@@ -1,3 +1,4 @@
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app.dart';
@@ -20,7 +21,7 @@ class Details extends StatelessWidget {
         for (final e in _timers.entries)
           SimpleDialogOption(
             onPressed: () => Navigator.pop(c, e.key),
-            child: Row(children: [Expanded(child: Text(e.value)), if (e.key == now) const Icon(Icons.check_rounded, size: 20)]),
+            child: Row(children: [Expanded(child: Text(e.value)), if (e.key == now) const Icon(LucideIcons.check, size: 17)]),
           ),
         Padding(
           padding: const EdgeInsets.fromLTRB(24, 8, 24, 8),
@@ -39,52 +40,57 @@ class Details extends StatelessWidget {
       final e = App.i.engine, x = Theme.of(c).textTheme, t = Tone.of(c);
       final g = chat.group, p = chat.peer;
       final inside = g == null || g.has(e.uid), admin = g?.isAdmin(e.uid) ?? false;
-      Widget danger(String s, Future<void> Function() f) => ListTile(title: Text(s, style: TextStyle(color: t.danger)), onTap: f);
+      Widget danger(IconData i, String s, Future<void> Function() f) => ListTile(leading: Icon(i, size: 18, color: t.danger), title: Text(s, style: TextStyle(color: t.danger)), onTap: f);
       void leavePage() => Navigator.of(c).popUntil((r) => r.isFirst);
+      const more = Icon(LucideIcons.chevronRight, size: 17);
+      final note = p == null ? '' : (p.verified ? 'Verified' : (p.state == 'out' ? 'Has not accepted yet' : ''));
 
-      return Panel(title: '', children: [
-        Center(child: Avatar(chat.title, id: chat.id, size: 112, group: chat.isGroup)),
-        const SizedBox(height: 20),
-        Text(chat.title, textAlign: TextAlign.center, style: x.displaySmall),
-        if (p != null) Text(p.verified ? 'Verified' : (p.state == 'out' ? 'Has not accepted yet' : ''), textAlign: TextAlign.center, style: x.bodySmall),
-        const SizedBox(height: 24),
-        SwitchListTile(secondary: const Icon(Icons.notifications_off_rounded), title: const Text('Mute notifications'), contentPadding: const EdgeInsets.symmetric(horizontal: 20), value: chat.muted, onChanged: (v) => e.setMuted(id, v)),
-        if (inside)
-          ListTile(leading: const Icon(Icons.timer_rounded), title: const Text('Disappearing messages'), trailing: Text(_timers[chat.timer] ?? '${chat.timer} s', style: x.bodyMedium!.copyWith(color: t.quiet)), onTap: () => _timer(c, chat.timer)),
-        if (p != null) ListTile(leading: const Icon(Icons.verified_user_rounded), title: const Text('Safety code'), subtitle: const Text('Check that nobody is in between'), trailing: const Icon(Icons.chevron_right_rounded), onTap: () => go(c, Safety(p))),
-        if (g != null) ...[
+      return Panel(title: g == null ? 'Contact' : 'Group', children: [
+        Center(child: Avatar(chat.title, size: 80, group: chat.isGroup)),
+        const SizedBox(height: 14),
+        Text(chat.title, textAlign: TextAlign.center, style: x.headlineSmall),
+        if (note.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(note, textAlign: TextAlign.center, style: x.bodySmall)),
+        const SizedBox(height: 26),
+        Group(children: [
+          SwitchListTile(secondary: const Icon(LucideIcons.bellOff, size: 18), title: const Text('Mute notifications'), value: chat.muted, onChanged: (v) => e.setMuted(id, v)),
+          if (inside)
+            ListTile(leading: const Icon(LucideIcons.timer, size: 18), title: const Text('Disappearing messages'), trailing: Text(_timers[chat.timer] ?? '${chat.timer} s', style: x.bodyMedium!.copyWith(color: t.quiet)), onTap: () => _timer(c, chat.timer)),
+          if (p != null) ListTile(leading: const Icon(LucideIcons.shieldCheck, size: 18), title: const Text('Safety code'), subtitle: const Text('Check that nobody is in between'), trailing: more, onTap: () => go(c, Safety(p))),
           if (admin)
             ListTile(
-              leading: const Icon(Icons.edit_rounded),
+              leading: const Icon(LucideIcons.pencil, size: 18),
               title: const Text('Rename group'),
               onTap: () async {
-                final n = await askText(c, title: 'Group name', initial: g.name, action: 'Save');
+                final n = await askText(c, title: 'Group name', initial: g!.name, action: 'Save');
                 if (n != null && n.isNotEmpty && c.mounted) await attempt(c, () => e.updateGroup(id, title: n));
               },
             ),
-          SectionTitle('${g.members.length} ${g.members.length == 1 ? 'member' : 'members'}'),
-          if (admin) ListTile(leading: const Icon(Icons.person_add_alt_1_rounded), title: const Text('Add people'), onTap: () => go(c, _AddMembers(g))),
-          for (final m in g.members) _member(c, g, m, admin),
-        ],
-        const SizedBox(height: 20),
-        if (g != null && inside)
-          danger('Leave group', () async {
-            if (await confirm(c, title: 'Leave ${g.name}?', body: 'You will stop getting its messages.', action: 'Leave') && c.mounted) await attempt(c, () => e.leaveGroup(id));
-          }),
-        danger(inside && g != null ? 'Clear messages' : 'Delete chat', () async {
-          if (!await confirm(c, title: 'Delete these messages?', body: 'They are erased from this device. Other people keep their copies.', action: 'Delete')) return;
-          await e.deleteChat(id);
-          HomeState.current?.select(null);
-          leavePage();
-        }),
-        if (p != null)
-          danger(p.state == 'blocked' ? 'Unblock' : 'Block', () async {
-            final on = p.state != 'blocked';
-            if (on && !await confirm(c, title: 'Block ${p.label}?', body: 'Their messages and calls will be ignored. They are not told.', action: 'Block')) return;
-            await e.block(p.uid, on: on);
+        ]),
+        if (g != null)
+          Group(title: '${g.members.length} ${g.members.length == 1 ? 'member' : 'members'}', children: [
+            if (admin) ListTile(leading: const SizedBox(width: 36, child: Icon(LucideIcons.userPlus, size: 18)), title: const Text('Add people'), onTap: () => go(c, _AddMembers(g))),
+            for (final m in g.members) _member(c, g, m, admin),
+          ]),
+        Group(children: [
+          if (g != null && inside)
+            danger(LucideIcons.logOut, 'Leave group', () async {
+              if (await confirm(c, title: 'Leave ${g.name}?', body: 'You will stop getting its messages.', action: 'Leave') && c.mounted) await attempt(c, () => e.leaveGroup(id));
+            }),
+          danger(LucideIcons.trash2, inside && g != null ? 'Clear messages' : 'Delete chat', () async {
+            if (!await confirm(c, title: 'Delete these messages?', body: 'They are erased from this device. Other people keep their copies.', action: 'Delete')) return;
+            await e.deleteChat(id);
             HomeState.current?.select(null);
             leavePage();
           }),
+          if (p != null)
+            danger(LucideIcons.ban, p.state == 'blocked' ? 'Unblock' : 'Block', () async {
+              final on = p.state != 'blocked';
+              if (on && !await confirm(c, title: 'Block ${p.label}?', body: 'Their messages and calls will be ignored. They are not told.', action: 'Block')) return;
+              await e.block(p.uid, on: on);
+              HomeState.current?.select(null);
+              leavePage();
+            }),
+        ]),
       ]);
     },
   );
@@ -96,13 +102,14 @@ class Details extends StatelessWidget {
       builder: (c, p) {
         final name = me ? 'You' : (p?.label ?? m.name);
         return ListTile(
-          leading: Avatar(me ? e.name : name, id: me ? null : m.uid, size: 44),
+          leading: Avatar(me ? e.name : name, size: 36),
           title: Text(name),
           subtitle: m.admin ? const Text('Admin') : null,
           trailing: me
               ? null
               : PopupMenuButton<int>(
                   tooltip: 'Options for $name',
+                  icon: const Icon(LucideIcons.ellipsis, size: 18),
                   onSelected: (v) => attempt(c, () async {
                     switch (v) {
                       case 0:
@@ -168,13 +175,13 @@ class _SafetyState extends State<Safety> {
     final x = Theme.of(context).textTheme;
     return Panel(title: 'Safety code', children: [
       Padding(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.symmetric(horizontal: 20),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text('Compare these numbers with ${widget.p.label}, in person or on a call. If they match, only the two of you can read this chat.', style: x.bodyLarge),
           const SizedBox(height: 24),
           Container(
             padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 12),
-            decoration: BoxDecoration(color: Tone.of(context).surface, borderRadius: BorderRadius.circular(32)),
+            decoration: BoxDecoration(color: Tone.of(context).raised, borderRadius: BorderRadius.circular(12), border: Border.all(color: Tone.of(context).line)),
             child: Column(children: [
               for (var r = 0; r < 4; r++)
                 Padding(

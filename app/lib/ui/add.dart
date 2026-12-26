@@ -1,3 +1,4 @@
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:share_plus/share_plus.dart';
@@ -37,37 +38,34 @@ class AddPerson extends StatelessWidget {
   Widget build(BuildContext context) => Panel(title: 'Add someone', children: [
     Live(
       query: App.i.engine.invite,
-      builder: (c, i) => Column(children: [
-        const SizedBox(height: 12),
-        QrCard(i.link),
-        const SizedBox(height: 22),
-        Text('Let them scan this, or send your link.', style: Theme.of(c).textTheme.bodyLarge),
-        const SizedBox(height: 14),
-        Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-          TextButton.icon(
-            onPressed: () => copyText(c, i.link, 'Link copied'),
-            icon: const Icon(Icons.link_rounded, size: 20),
-            label: const Text('Copy link'),
-          ),
-          TextButton.icon(onPressed: () => SharePlus.instance.share(ShareParams(text: i.link)), icon: const Icon(Icons.ios_share_rounded, size: 20), label: const Text('Share')),
+      builder: (c, i) => Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        child: Column(children: [
+          QrCard(i.link),
+          const SizedBox(height: 18),
+          Text('Let them scan this, or send your link.', textAlign: TextAlign.center, style: Theme.of(c).textTheme.bodyMedium!.copyWith(color: Tone.of(c).quiet)),
+          const SizedBox(height: 16),
+          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            OutlinedButton.icon(onPressed: () => copyText(c, i.link, 'Link copied'), icon: const Icon(LucideIcons.link, size: 16), label: const Text('Copy link')),
+            const SizedBox(width: 8),
+            OutlinedButton.icon(onPressed: () => SharePlus.instance.share(ShareParams(text: i.link)), icon: const Icon(LucideIcons.share, size: 16), label: const Text('Share')),
+          ]),
         ]),
-      ]),
+      ),
     ),
-    const SizedBox(height: 20),
-    Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        FilledButton.icon(onPressed: () => _scan(context), icon: const Icon(Icons.qr_code_scanner_rounded), label: const Text('Scan their code')),
-        const SizedBox(height: 10),
-        OutlinedButton(
-          onPressed: () async {
-            final s = await askText(context, title: 'Paste their link', action: 'Add', max: 2000, lines: 3);
-            if (s != null && s.isNotEmpty && context.mounted) await _use(context, s);
-          },
-          child: const Text('Paste a link'),
-        ),
-      ]),
-    ),
+    const SizedBox(height: 32),
+    Group(title: 'Have their code or link?', children: [
+      ListTile(leading: const Icon(LucideIcons.scanLine, size: 18), title: const Text('Scan their code'), trailing: const Icon(LucideIcons.chevronRight, size: 17), onTap: () => _scan(context)),
+      ListTile(
+        leading: const Icon(LucideIcons.clipboard, size: 18),
+        title: const Text('Paste a link'),
+        trailing: const Icon(LucideIcons.chevronRight, size: 17),
+        onTap: () async {
+          final s = await askText(context, title: 'Paste their link', action: 'Add', max: 2000, lines: 3);
+          if (s != null && s.isNotEmpty && context.mounted) await _use(context, s);
+        },
+      ),
+    ]),
   ]);
 }
 
@@ -115,13 +113,12 @@ class _NewGroupState extends State<NewGroup> {
   @override
   Widget build(BuildContext context) => Panel(title: 'New group', children: [
     Padding(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
       child: TextField(controller: _name, autofocus: true, maxLength: 40, onChanged: (_) => setState(() {}), decoration: const InputDecoration(hintText: 'Group name', counterText: '')),
     ),
-    const SectionTitle('Members'),
     PeoplePicker(picked: _picked, onChanged: () => setState(() {})),
     Padding(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.symmetric(horizontal: 16),
       child: FilledButton(
         onPressed: _busy || _name.text.trim().isEmpty || _picked.isEmpty
             ? null
@@ -152,20 +149,17 @@ class PeoplePicker extends StatelessWidget {
     builder: (c, all) {
       final people = [for (final p in all) if (!exclude.contains(p.uid)) p];
       if (people.isEmpty) {
-        return Padding(padding: const EdgeInsets.all(20), child: Text('Add someone first, then you can put them in a group.', style: Theme.of(c).textTheme.bodySmall));
+        return Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 20), child: Text('Add someone first, then you can put them in a group.', style: Theme.of(c).textTheme.bodySmall));
       }
-      return Column(children: [
+      return Group(title: 'Members', children: [
         for (final p in people)
           CheckboxListTile(
             value: picked.contains(p.uid),
-            activeColor: Tone.of(c).brand,
-            checkColor: Tone.of(c).onBrand,
-            contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
             onChanged: (v) {
               v! ? picked.add(p.uid) : picked.remove(p.uid);
               onChanged();
             },
-            secondary: Avatar(p.label, id: p.uid, size: 46),
+            secondary: Avatar(p.label, size: 36),
             title: Text(p.label),
           ),
       ]);

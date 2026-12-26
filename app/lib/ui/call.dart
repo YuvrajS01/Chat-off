@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app.dart';
@@ -9,7 +10,7 @@ import '../core/calls.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-/// Filled with the other person's colour until there is video to show.
+/// Always dark, so faces and controls stand out in any light.
 class CallScreen extends StatefulWidget {
   const CallScreen({super.key});
   @override
@@ -19,7 +20,6 @@ class CallScreen extends StatefulWidget {
 class _CallScreenState extends State<CallScreen> {
   final c = App.i.calls;
   String _title = '';
-  late final _hue = Hue.of(c.chat ?? '');
   bool _group = false;
   final _names = <String, String>{};
   Timer? _tick;
@@ -82,32 +82,36 @@ class _CallScreenState extends State<CallScreen> {
         final people = c.others;
         final showVideo = c.video && people.any((p) => p.connected);
         return Scaffold(
-          backgroundColor: showVideo ? Colors.black : _hue.deep,
+          backgroundColor: showVideo ? Colors.black : Tone.night.side,
           body: Stack(fit: StackFit.expand, children: [
             if (showVideo) _grid(people),
             SafeArea(
               child: Column(children: [
                 const SizedBox(height: 20),
-                if (!showVideo) ...[const Spacer(flex: 2), _Face(_title, _hue, group: _group, waiting: c.startedAt == null), const SizedBox(height: 36)],
+                if (!showVideo) ...[const Spacer(flex: 2), _Face(_title, group: _group, waiting: c.startedAt == null), const SizedBox(height: 52)],
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 24),
-                  child: Text(_title, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: (showVideo ? x.titleLarge! : x.displaySmall!).copyWith(color: Colors.white)),
+                  child: Text(_title, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: showVideo ? x.titleMedium : x.headlineSmall),
                 ),
                 const SizedBox(height: 4),
-                Semantics(liveRegion: c.phase != CallPhase.active, child: Text(_state, style: x.bodyLarge!.copyWith(color: Colors.white.withValues(alpha: .85), fontFeatures: const [FontFeature.tabularFigures()]))),
+                Semantics(liveRegion: c.phase != CallPhase.active, child: Text(_state, style: x.bodyMedium!.copyWith(color: showVideo ? Colors.white : Tone.night.quiet, fontFeatures: const [FontFeature.tabularFigures()]))),
                 if (!showVideo && people.length > 1)
-                  Padding(padding: const EdgeInsets.only(top: 12), child: Text(people.map((p) => _names[p.uid] ?? '').join(', '), style: x.bodyMedium!.copyWith(color: Colors.white.withValues(alpha: .85)))),
+                  Padding(padding: const EdgeInsets.only(top: 12), child: Text(people.map((p) => _names[p.uid] ?? '').join(', '), style: x.bodySmall)),
                 const Spacer(flex: 3),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(12, 0, 12, 32),
-                  child: Wrap(spacing: 14, runSpacing: 12, alignment: WrapAlignment.center, children: c.phase == CallPhase.ringing ? _ringing() : _controls()),
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(18, 14, 18, 12),
+                    decoration: BoxDecoration(color: Tone.night.raised.withValues(alpha: .92), borderRadius: BorderRadius.circular(22), border: Border.all(color: Tone.night.line)),
+                    child: Wrap(spacing: 16, runSpacing: 12, alignment: WrapAlignment.center, children: c.phase == CallPhase.ringing ? _ringing() : _controls()),
+                  ),
                 ),
               ]),
             ),
             if (c.video && c.cameraOn && c.phase != CallPhase.ringing)
               Positioned(
                 right: 16, top: MediaQuery.paddingOf(ctx).top + 16, width: 104, height: 148, //
-                child: ClipRRect(borderRadius: BorderRadius.circular(26), child: RTCVideoView(c.local, mirror: true, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover)),
+                child: ClipRRect(borderRadius: BorderRadius.circular(14), child: RTCVideoView(c.local, mirror: true, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover)),
               ),
             if (kIsWeb && !showVideo)
               // Browsers play sound only through an element on the page.
@@ -133,42 +137,41 @@ class _CallScreenState extends State<CallScreen> {
     ),
   );
 
-  static const _end = Color(0xFFD42A45);
+  static final _end = Tone.night.stop;
 
   List<Widget> _ringing() => [
-    _Btn(Icons.call_end_rounded, 'Decline', c.decline, bg: _end, fg: Colors.white),
-    _Btn(c.video ? Icons.videocam_rounded : Icons.call_rounded, 'Answer', c.accept, bg: Tone.mint, fg: Tone.evergreen),
+    _Btn(LucideIcons.phoneOff, 'Decline', c.decline, bg: _end, fg: Colors.white),
+    _Btn(c.video ? LucideIcons.video : LucideIcons.phone, 'Answer', c.accept, bg: Colors.white, fg: Colors.black),
   ];
 
   List<Widget> _controls() => [
-    _Btn(c.micOn ? Icons.mic_rounded : Icons.mic_off_rounded, c.micOn ? 'Mute' : 'Unmute', c.toggleMic, on: !c.micOn),
-    if (c.video) _Btn(c.cameraOn ? Icons.videocam_rounded : Icons.videocam_off_rounded, c.cameraOn ? 'Camera off' : 'Camera on', c.toggleCamera, on: !c.cameraOn),
-    if (c.video && !kIsWeb) _Btn(Icons.cameraswitch_rounded, 'Flip', c.flipCamera),
-    if (!kIsWeb) _Btn(Icons.volume_up_rounded, 'Speaker', c.toggleSpeaker, on: c.speaker),
-    _Btn(Icons.call_end_rounded, 'End', c.hangUp, bg: _end, fg: Colors.white),
+    _Btn(c.micOn ? LucideIcons.mic : LucideIcons.micOff, c.micOn ? 'Mute' : 'Unmute', c.toggleMic, on: !c.micOn),
+    if (c.video) _Btn(c.cameraOn ? LucideIcons.video : LucideIcons.videoOff, c.cameraOn ? 'Camera off' : 'Camera on', c.toggleCamera, on: !c.cameraOn),
+    if (c.video && !kIsWeb) _Btn(LucideIcons.switchCamera, 'Flip', c.flipCamera),
+    if (!kIsWeb) _Btn(LucideIcons.volume2, 'Speaker', c.toggleSpeaker, on: c.speaker),
+    _Btn(LucideIcons.phoneOff, 'End', c.hangUp, bg: _end, fg: Colors.white),
   ];
 }
 
-/// Their shape, large. While we wait for an answer, a second one leans out
-/// from behind it and back.
+/// The other person. While we wait for an answer, thin rings spread from them.
 class _Face extends StatefulWidget {
-  const _Face(this.name, this.hue, {required this.group, required this.waiting});
+  const _Face(this.name, {required this.group, required this.waiting});
   final String name;
-  final Hue hue;
   final bool group, waiting;
   @override
   State<_Face> createState() => _FaceState();
 }
 
 class _FaceState extends State<_Face> with SingleTickerProviderStateMixin {
-  late final _a = AnimationController(vsync: this, duration: const Duration(milliseconds: 1100));
+  late final _a = AnimationController(vsync: this, duration: const Duration(milliseconds: 2400));
 
   void _run() {
     final still = MediaQuery.disableAnimationsOf(context);
     if (widget.waiting && !still) {
-      if (!_a.isAnimating) _a.repeat(reverse: true);
+      if (!_a.isAnimating) _a.repeat();
     } else {
-      _a.animateTo(0, duration: const Duration(milliseconds: 250));
+      _a.stop();
+      _a.value = 0;
     }
   }
 
@@ -191,30 +194,34 @@ class _FaceState extends State<_Face> with SingleTickerProviderStateMixin {
   }
 
   @override
-  Widget build(BuildContext context) {
-    const size = 168.0;
-    final square = widget.group ? const {Corner.bottomLeft, Corner.topRight} : const {Corner.bottomLeft};
-    Widget shape(Color c, [Widget? child]) => Container(
-      width: size, height: size, alignment: Alignment.center, //
-      decoration: BoxDecoration(color: c, borderRadius: leaf(size, square: square, tip: 12)),
-      child: child,
-    );
-    return ExcludeSemantics(
-      child: AnimatedBuilder(
-        animation: _a,
-        builder: (_, _) {
-          final v = Curves.easeInOut.transform(_a.value);
-          return Stack(clipBehavior: Clip.none, children: [
-            Transform.translate(offset: Offset(34 * v, -26 * v), child: shape(widget.hue.pale.withValues(alpha: .28))),
-            shape(
-              widget.hue.pale,
-              Text(widget.name.trim().isEmpty ? '?' : widget.name.trim().characters.first.toUpperCase(), textScaler: TextScaler.noScaling, style: TextStyle(fontFamily: 'Gabarito', fontSize: 78, height: 1, fontWeight: FontWeight.w600, color: widget.hue.deep)),
-            ),
-          ]);
-        },
-      ),
-    );
+  Widget build(BuildContext context) => CustomPaint(
+    painter: _Rings(_a, widget.group),
+    child: Avatar(widget.name, size: 112, group: widget.group),
+  );
+}
+
+class _Rings extends CustomPainter {
+  _Rings(this.a, this.group) : super(repaint: a);
+  final Animation<double> a;
+  final bool group;
+  @override
+  void paint(Canvas c, Size s) {
+    if (a.value == 0) return;
+    for (final d in const [0.0, .5]) {
+      final v = Curves.easeOut.transform((a.value + d) % 1), grow = 40 * v;
+      final r = (Offset.zero & s).inflate(grow);
+      c.drawRRect(
+        RRect.fromRectAndRadius(r, Radius.circular((group ? s.width * .26 : s.width / 2) + grow)),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5
+          ..color = Colors.white.withValues(alpha: .34 * (1 - v)),
+      );
+    }
   }
+
+  @override
+  bool shouldRepaint(_Rings o) => false;
 }
 
 class _Btn extends StatelessWidget {
@@ -229,12 +236,12 @@ class _Btn extends StatelessWidget {
     return Column(mainAxisSize: MainAxisSize.min, children: [
       // The name is always written below, so a tooltip would only cover it.
       IconButton.filled(
-        style: IconButton.styleFrom(backgroundColor: bg ?? (on ? Colors.white : const Color(0x40FFFFFF)), foregroundColor: fg ?? (on ? Colors.black : Colors.white), minimumSize: const Size(64, 64)),
+        style: IconButton.styleFrom(backgroundColor: bg ?? (on ? Colors.white : Tone.night.fill), foregroundColor: fg ?? (on ? Colors.black : Colors.white), minimumSize: const Size(54, 54)),
         onPressed: onTap,
-        icon: Icon(icon, size: 28, semanticLabel: label),
+        icon: Icon(icon, size: 21, semanticLabel: label),
       ),
       const SizedBox(height: 6),
-      ExcludeSemantics(child: Text(label, style: Theme.of(context).textTheme.labelSmall!.copyWith(color: Colors.white))),
+      ExcludeSemantics(child: Text(label, style: Theme.of(context).textTheme.labelSmall)),
     ]);
   }
 }

@@ -25,7 +25,7 @@ cp -rT .cache/fonts build/web/fonts
 sed -i "s#@BASE@#$base#g" build/web/flutter_bootstrap.js
 # Asked for up front, so they arrive together instead of one after another.
 preload=
-for f in pkg/vodozemac_bindings_dart_bg.wasm sqlite3.wasm drift_worker.js assets/assets/words.txt assets/assets/fonts/InstrumentSans.ttf assets/assets/fonts/Gabarito.ttf; do
+for f in pkg/vodozemac_bindings_dart_bg.wasm sqlite3.wasm drift_worker.js assets/assets/words.txt assets/assets/fonts/Geist.ttf; do
   [ -f "build/web/$f" ] || { echo "missing $f" >&2; exit 1; }
   preload+="<link rel=\"preload\" as=\"fetch\" crossorigin=\"anonymous\" href=\"$base$f\">"
 done

@@ -7,7 +7,7 @@
   <meta name="description" content="Private, minimal chat.">
   <meta name="robots" content="noindex">
   <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#0F1B18" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#111214" media="(prefers-color-scheme: dark)">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Tacitly">
   <link rel="apple-touch-icon" href="icons/Icon-192.png">
@@ -18,24 +18,14 @@
   <style>
     body { margin: 0; background: #FFFFFF; }
     /* The mark, shown at once while the app itself arrives. */
-    #loading { position: fixed; inset: 0; margin: auto; width: 96px; height: 80px; }
-    #loading .mine { fill: #14503F; }
-    #loading g { animation: meet 1.6s ease-in-out infinite alternate; }
-    #loading g + g { animation-name: meet2; }
-    @keyframes meet { from { transform: translate(-7px, -2px); } }
-    @keyframes meet2 { from { transform: translate(7px, 2px); } }
-    @media (prefers-reduced-motion: reduce) { #loading g { animation: none; } }
-    @media (prefers-color-scheme: dark) {
-      body { background: #0F1B18; }
-      #loading .mine { fill: #A9E5CF; }
-    }
+    #loading { position: fixed; inset: 0; margin: auto; width: 36px; height: 36px; fill: #18191B; animation: wait 1.4s ease-in-out infinite alternate; }
+    @keyframes wait { from { opacity: .22; } to { opacity: .9; } }
+    @media (prefers-reduced-motion: reduce) { #loading { animation: none; } }
+    @media (prefers-color-scheme: dark) { body { background: #111214; } #loading { fill: #EDEEF0; } }
   </style>
 </head>
 <body>
-  <svg id="loading" viewBox="-7 -2 84 62" role="img" aria-label="Tacitly is loading">
-    <g class="mine"><path d="M21 0A21 21 0 0 1 21 42H3A3 3 0 0 1 0 39V21A21 21 0 0 1 21 0Z"/></g>
-    <g fill="#FF9A76"><path d="M49 16A21 21 0 0 1 70 37V55A3 3 0 0 1 67 58H49A21 21 0 0 1 49 16Z"/></g>
-  </svg>
+  <svg id="loading" viewBox="0 0 52 52" role="img" aria-label="Tacitly is loading"><path d="M0 3H52V17H34V49L18 37V17H0Z"/></svg>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

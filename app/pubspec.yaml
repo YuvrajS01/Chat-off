@@ -20,6 +20,7 @@ dependencies:
   http: ^1.7.0
   image_picker: ^1.2.4
   just_audio: ^0.10.6
+  lucide_icons_flutter: ^4.0.5
   material_ui: ^1.1.0
   mobile_scanner: ^7.5.1
   path: ^1.9.1
@@ -44,15 +45,11 @@ flutter:
   uses-material-design: true
   assets:
     - assets/words.txt
-    - assets/fonts/OFL.txt
-    - assets/fonts/OFL-Gabarito.txt
+    - assets/fonts/OFL-Geist.txt
   fonts:
-    - family: Instrument Sans
+    - family: Geist
       fonts:
-        - asset: assets/fonts/InstrumentSans.ttf
-    - family: Gabarito
-      fonts:
-        - asset: assets/fonts/Gabarito.ttf
+        - asset: assets/fonts/Geist.ttf
 
 hooks:
   user_defines:
