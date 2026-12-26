@@ -590,7 +590,7 @@ class _Row extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 1),
       child: Material(
         color: selected ? t.fill : Colors.transparent,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(8),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: () => openChat(context, c.id),
@@ -621,8 +621,8 @@ class _Row extends StatelessWidget {
                         excludeSemantics: true,
                         child: Container(
                           height: 18, constraints: const BoxConstraints(minWidth: 18), margin: const EdgeInsets.only(left: 8), padding: const EdgeInsets.symmetric(horizontal: 5), //
-                          decoration: BoxDecoration(color: c.muted ? t.fill : const Color(0xFF2563EB), borderRadius: BorderRadius.circular(9)),
-                          child: Center(widthFactor: 1, child: Text('${c.unread}', style: x.labelSmall!.copyWith(fontSize: 11, height: 1, color: c.muted ? t.quiet : Colors.white, fontWeight: FontWeight.w600))),
+                          decoration: BoxDecoration(color: c.muted ? t.fill : t.mine, borderRadius: BorderRadius.circular(9)),
+                          child: Center(widthFactor: 1, child: Text('${c.unread}', style: x.labelSmall!.copyWith(fontSize: 11, height: 1, color: c.muted ? t.quiet : t.onMine, fontWeight: FontWeight.w600))),
                         ),
                       ),
                   ]),

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' show min;
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
@@ -1157,25 +1158,21 @@ class Engine {
       (by[r['sender'] as String] ??= []).add(r['id'] as String);
     }
     final ids = [for (final r in rows) r['id'] as String];
-    for (final id in ids) {
-      await db.run('UPDATE msgs SET status=3 WHERE id=?', [id]);
-    }
+    await _each('UPDATE msgs SET status=3 WHERE id IN', ids);
     await _startTimers(ids);
     return by;
   }
 
   /// Disappearing messages count down from sending, or from reading.
   Future<void> _startTimers(List<String> ids) async {
-    for (final id in ids) {
-      await db.run('UPDATE msgs SET expires=?+ttl*1000 WHERE id=? AND ttl>0 AND expires IS NULL', [now, id]);
-    }
+    await _each('UPDATE msgs SET expires=?+ttl*1000 WHERE ttl>0 AND expires IS NULL AND id IN', ids, [now]);
   }
 
   Future<void> _erase(List<String> ids) async {
+    for (final q in const ['DELETE FROM msgs WHERE id IN', 'DELETE FROM reacts WHERE msg IN', 'DELETE FROM receipts WHERE msg IN']) {
+      await _each(q, ids);
+    }
     for (final id in ids) {
-      for (final q in const ['DELETE FROM msgs WHERE id=?', 'DELETE FROM reacts WHERE msg=?', 'DELETE FROM receipts WHERE msg=?']) {
-        await db.run(q, [id]);
-      }
       await files.delete(id);
     }
   }
@@ -1335,6 +1332,21 @@ class Engine {
     return r == null ? null : Msg(r, reacts: (await _reactsFor('m.id=?', [id]))[id] ?? const {});
   }
 
+  static String _marks(int n) => List.filled(n, '?').join(',');
+
+  /// What to call everyone who appears in [msgs].
+  Future<Map<String, String>> namesIn(Chat c, List<Msg> msgs) async {
+    final u = {if (c.peer != null) c.id, for (final m in msgs) if (m.sender.isNotEmpty) m.sender, ...?c.group?.members.map((m) => m.uid)}.toList();
+    return {for (final r in await db.all('SELECT * FROM peers WHERE uid IN (${_marks(u.length)})', u)) r['uid'] as String: Peer(r).label};
+  }
+
+  /// The messages that [msgs] answer, by id. Only from the same chat.
+  Future<Map<String, Msg>> quotes(List<Msg> msgs) async {
+    final ids = {for (final m in msgs) ?m.reply}.toList();
+    if (ids.isEmpty) return const {};
+    return {for (final r in await db.all('SELECT * FROM msgs WHERE chat=? AND id IN (${_marks(ids.length)})', [msgs.first.chat, ...ids])) r['id'] as String: Msg(r)};
+  }
+
   /// Where the unread part of a chat begins.
   Future<String?> firstUnread(String chat) async =>
       (await db.one("SELECT id FROM msgs WHERE chat=? AND status=0 AND sender<>? AND sender<>'' ORDER BY ts, rowid LIMIT 1", [chat, uid]))?['id'] as String?;
@@ -1368,24 +1380,42 @@ class Engine {
       (SELECT id FROM msgs WHERE chat=c.id ORDER BY ts DESC, rowid DESC LIMIT 1) AS lastid
     FROM chats c LEFT JOIN peers p ON p.uid=c.id''';
 
-  Future<Chat> _chat(Json r) async {
-    final last = r['lastid'] == null ? null : await message(r['lastid'] as String);
+  Chat _chat(Json r, Map<String, Msg> msgs, Map<String, String> names) {
+    final last = msgs[r['lastid']];
     final g = r['kind'] == 'group' ? GroupState.of(jsonDecode(r['state'] as String) as Map) : null;
     final p = g == null ? Peer({'uid': r['id'], 'name': r['pname'] ?? '', 'nick': r['pnick'], 'state': r['pstate'] ?? 'known', 'verified': r['pver'] ?? 0}) : null;
     return Chat(
       r['id'] as String, g?.name ?? p!.label, group: g, peer: p, timer: r['timer'] as int, //
       last: r['last'] as int, unread: r['unread'] as int, muted: r['muted'] == 1, preview: last,
-      by: g == null || last == null || last.sender.isEmpty || last.sender == uid ? '' : await _nameOf(last.sender),
+      by: g == null || last == null || last.sender.isEmpty || last.sender == uid ? '' : names[last.sender] ?? '',
     );
   }
 
-  Future<List<Chat>> chats() async => [
-    for (final r in await db.all("$_chatSql WHERE c.kind='group' OR p.state<>'blocked' ORDER BY c.last DESC", [uid])) await _chat(r),
+  /// Three queries however many chats there are.
+  Future<List<Chat>> _chats(List<Json> rows) async {
+    final ids = [for (final r in rows) ?r['lastid'] as String?];
+    final msgs = {for (final r in await _in('SELECT * FROM msgs WHERE id IN', ids)) r['id'] as String: Msg(r)};
+    final names = {for (final r in await _in('SELECT * FROM peers WHERE uid IN', {for (final m in msgs.values) m.sender}.toList())) r['uid'] as String: Peer(r).label};
+    return [for (final r in rows) _chat(r, msgs, names)];
+  }
+
+  Future<void> _each(String sql, List<String> ids, [List<Object?> first = const []]) async {
+    for (var i = 0; i < ids.length; i += 500) {
+      final part = ids.sublist(i, min(i + 500, ids.length));
+      await db.run('$sql (${_marks(part.length)})', [...first, ...part]);
+    }
+  }
+
+  Future<List<Json>> _in(String sql, List<String> ids) async => [
+    for (var i = 0; i < ids.length; i += 500) ...await db.all('$sql (${_marks(min(500, ids.length - i))})', ids.sublist(i, min(i + 500, ids.length))),
   ];
+
+  Future<List<Chat>> chats() async =>
+      _chats(await db.all("$_chatSql WHERE c.kind='group' OR p.state<>'blocked' ORDER BY c.last DESC", [uid]));
 
   Future<Chat?> chat(String id) async {
     final r = await db.one('$_chatSql WHERE c.id=?2', [uid, id]);
-    return r == null ? null : _chat(r);
+    return r == null ? null : (await _chats([r])).first;
   }
 
   String safetyCodeWith(String u) => safetyCode(uid, u);

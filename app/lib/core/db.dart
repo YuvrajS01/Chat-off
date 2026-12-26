@@ -11,7 +11,10 @@ class Db extends GeneratedDatabase {
   Iterable<TableInfo<Table, dynamic>> get allTables => const [];
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
+
+  /// Keeps counting unread messages quick however long the history gets.
+  static const _unread = 'CREATE INDEX msgs_unread ON msgs(chat, sender) WHERE status=0';
 
   static const _schema = [
     'CREATE TABLE kv(k TEXT PRIMARY KEY, v TEXT NOT NULL) WITHOUT ROWID',
@@ -27,6 +30,7 @@ class Db extends GeneratedDatabase {
        kind TEXT NOT NULL, body TEXT NOT NULL, reply TEXT, status INTEGER NOT NULL DEFAULT 0,
        ttl INTEGER NOT NULL DEFAULT 0, expires INTEGER, edited INTEGER NOT NULL DEFAULT 0)''',
     'CREATE INDEX msgs_chat ON msgs(chat, ts)',
+    _unread,
     'CREATE INDEX msgs_expires ON msgs(expires) WHERE expires IS NOT NULL',
     'CREATE TABLE receipts(msg TEXT NOT NULL, uid TEXT NOT NULL, state INTEGER NOT NULL, PRIMARY KEY(msg,uid)) WITHOUT ROWID',
     'CREATE TABLE reacts(msg TEXT NOT NULL, uid TEXT NOT NULL, emoji TEXT NOT NULL, PRIMARY KEY(msg,uid)) WITHOUT ROWID',
@@ -48,6 +52,7 @@ class Db extends GeneratedDatabase {
     },
     onUpgrade: (_, from, _) async {
       if (from < 2) await customStatement("ALTER TABLE peers ADD COLUMN nick TEXT NOT NULL DEFAULT ''");
+      if (from < 3) await customStatement(_unread);
     },
   );
 

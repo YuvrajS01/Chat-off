@@ -89,13 +89,19 @@ class Msg {
   bool get isImage => kind == 'file' && (body['mime'] as String? ?? '').startsWith('image/');
   bool get isVoice => kind == 'file' && body['voice'] == 1;
 
+  /// Safe to offer as a name to save under: never a path.
+  String get fileName {
+    final n = (body['name'] is String ? body['name'] as String : '').split(RegExp(r'[/\\]')).last.replaceAll(RegExp(r'[\x00-\x1f\u200e\u200f\u202a-\u202e\u2066-\u2069]'), '').trim();
+    return n.isEmpty || n == '.' || n == '..' ? (isImage ? 'photo.jpg' : 'file') : n;
+  }
+
   String get summary => switch (kind) {
     'text' || 'info' => text,
     'deleted' => 'Message deleted',
     'call' => body['missed'] == 1 ? 'Missed call' : 'Call',
     _ when isVoice => 'Voice message',
     _ when isImage => text.isEmpty ? 'Photo' : text,
-    _ => body['name'] as String? ?? 'File',
+    _ => fileName,
   };
 }
 

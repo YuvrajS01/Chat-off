@@ -146,10 +146,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       empty: const Scaffold(),
       query: () async {
         final e = App.i.engine, k = await e.chat(widget.id), p = k?.peer;
-        return (k, await e.messages(widget.id, limit: _limit), p == null ? null : await e.namesake(p.uid, p.label));
+        final msgs = await e.messages(widget.id, limit: _limit);
+        // Read together here, so that messages need no queries of their own.
+        final names = k == null ? const <String, String>{} : await e.namesIn(k, msgs);
+        return (k, msgs, p == null ? null : await e.namesake(p.uid, p.label), names, await e.quotes(msgs));
       },
       builder: (c, d) {
-        final (chat, msgs, twin) = d;
+        final (chat, msgs, twin, names, quotes) = d;
         if (chat == null) return const Scaffold();
         final g = chat.group;
         final canCall = g == null ? chat.peer!.state == 'contact' : g.has(App.i.engine.uid) && g.members.length <= Calls.maxPeople && g.members.length > 1;
@@ -209,7 +212,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                         final i = msgs.indexWhere((m) => m.id == (k as ValueKey<String>).value);
                         return i < 0 ? null : i;
                       },
-                      itemBuilder: (c, i) => _item(c, chat, msgs, i),
+                      itemBuilder: (c, i) => _item(c, chat, msgs, names, quotes, i),
                     ),
                   Positioned(
                     right: _margin(c), bottom: 10, //
@@ -278,7 +281,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     );
   }
 
-  Widget _item(BuildContext c, Chat chat, List<Msg> all, int i) {
+  static (String, String) _quoted(Map<String, String> names, Msg? q) =>
+      q == null ? ('', 'Message not available') : (q.sender == App.i.engine.uid ? 'You' : names[q.sender] ?? '', q.summary);
+
+  Widget _item(BuildContext c, Chat chat, List<Msg> all, Map<String, String> names, Map<String, Msg> quotes, int i) {
     final m = all[i];
     final older = i + 1 < all.length ? all[i + 1] : null, newer = i > 0 ? all[i - 1] : null;
     final newDay = older == null || dayLabel(older.ts) != dayLabel(m.ts);
@@ -286,19 +292,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     final mine = m.sender == App.i.engine.uid;
     return Column(key: ValueKey(m.id), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (newDay)
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 20),
-          child: Text(dayLabel(m.ts), textAlign: TextAlign.center, style: Theme.of(c).textTheme.labelSmall!.copyWith(fontWeight: FontWeight.w500)),
-        ),
-      if (m.id == _firstNew)
-        Padding(
-          padding: const EdgeInsets.only(top: 18, bottom: 6),
-          child: Row(children: [
-            Expanded(child: Divider(color: Tone.of(c).signal.withValues(alpha: .35))),
-            Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Text('New messages', style: Theme.of(c).textTheme.labelSmall!.copyWith(color: Tone.of(c).signal, fontWeight: FontWeight.w500))),
-            Expanded(child: Divider(color: Tone.of(c).signal.withValues(alpha: .35))),
-          ]),
-        ),
+        _Marker(dayLabel(m.ts)),
+      if (m.id == _firstNew) _Marker('New messages', color: Tone.of(c).signal),
       if (m.kind == 'info' || m.kind == 'call')
         _Line(m)
       else
@@ -312,6 +307,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           first: newDay || !joins(older, m),
           last: !joins(newer, m) || (newer != null && dayLabel(newer.ts) != dayLabel(m.ts)),
           group: chat.isGroup,
+          who: chat.isGroup ? names[m.sender] ?? '' : '',
+          quote: m.reply == null ? null : (_quoted(names, quotes[m.reply])),
           showStatus: mine && i == all.indexWhere((k) => k.sender == App.i.engine.uid && k.kind != 'call' && k.kind != 'info'),
           onMenu: () => _menu(c, m, mine),
           onReply: () => setState(() {
@@ -372,7 +369,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         case 'copy':
           await copyText(c, m.text, 'Copied');
         case 'save':
-          await FilePicker.saveFile(fileName: m.body['name'] as String? ?? 'file', bytes: await e.fetchFile(m));
+          await FilePicker.saveFile(fileName: m.fileName, bytes: await e.fetchFile(m));
         case 'del':
           await e.deleteForEveryone(m.id);
         case 'hide':
@@ -406,53 +403,80 @@ class _Line extends StatelessWidget {
   }
 }
 
+/// One message: avatar, name, surface, reactions and footer, laid out like
+/// shadcn/ui's Message, Bubble and Attachment.
 class Bubble extends StatelessWidget {
-  const Bubble(this.m, {super.key, required this.mine, required this.first, required this.last, required this.group, required this.showStatus, required this.onMenu, required this.onReply, required this.onQuote});
+  const Bubble(
+    this.m, {
+    super.key, required this.mine, required this.first, required this.last, required this.group, required this.who, required this.quote, //
+    required this.showStatus, required this.onMenu, required this.onReply, required this.onQuote,
+  });
   final Msg m;
   final bool mine, first, last, group, showStatus;
+
+  /// The sender's name, and who and what this answers.
+  final String who;
+  final (String, String)? quote;
   final VoidCallback onMenu, onReply;
   final void Function(String id) onQuote;
 
   /// One to three emoji and nothing else are shown large.
   static final _emoji = RegExp(r'^[\p{Extended_Pictographic}\p{Emoji_Modifier}\u{1F1E6}-\u{1F1FF}\u200d\ufe0f\s]+$', unicode: true);
 
+  static const _gutter = 38.0;
+
   @override
   Widget build(BuildContext context) {
     final t = Tone.of(context), x = Theme.of(context).textTheme, wide = isWide(context);
     final fg = mine ? t.onMine : t.ink;
-    final deleted = m.kind == 'deleted', photo = m.isImage;
-    final big3 = m.kind == 'text' && m.reply == null && m.text.trim().characters.length <= 3 && _emoji.hasMatch(m.text);
-    const big = Radius.circular(16), small = Radius.circular(5);
-    final width = MediaQuery.sizeOf(context).width;
+    final deleted = m.kind == 'deleted', card = m.kind == 'file' && !m.isVoice, faces = group && !mine;
+    final large = m.kind == 'text' && m.reply == null && m.text.length <= 40 && m.text.trim().characters.length <= 3 && _emoji.hasMatch(m.text);
+    final width = MediaQuery.sizeOf(context).width, side = mine ? CrossAxisAlignment.end : CrossAxisAlignment.start;
+    final most = ((wide ? width - 320 : width) * .78 - (faces ? _gutter : 0)).clamp(180.0, 520.0);
+    final kinds = m.reacts.values.toSet();
 
-    final bubble = GestureDetector(
+    Widget surface() => large
+        ? Text(m.text, style: const TextStyle(fontSize: 38, height: 1.25))
+        : Container(
+            constraints: BoxConstraints(minWidth: kinds.isEmpty ? 0 : 26 + 30.0 * kinds.length),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: deleted ? null : (mine ? t.mine : t.fill), borderRadius: BorderRadius.circular(14), //
+              border: deleted ? Border.all(color: t.line) : null,
+            ),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+              if (quote != null) InkWell(onTap: () => onQuote(m.reply!), child: _Quote(quote!, fg)),
+              if (m.isVoice) VoiceNote(m, color: fg),
+              if (deleted)
+                Text('Message deleted', style: x.bodyMedium!.copyWith(color: t.quiet))
+              else if (m.text.isNotEmpty)
+                Words(m.text, style: (wide ? x.bodyMedium! : x.bodyLarge!).copyWith(color: fg, height: 1.45)),
+            ]),
+          );
+
+    Widget body = GestureDetector(
       onLongPress: onMenu,
       onSecondaryTap: onMenu,
-      child: Container(
-        constraints: BoxConstraints(maxWidth: ((wide ? width - 320 : width) * .74).clamp(200, 520)),
-        padding: big3 ? const EdgeInsets.symmetric(vertical: 2) : photo ? const EdgeInsets.all(3) : const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
-        decoration: BoxDecoration(
-          color: deleted || big3 ? null : (mine ? t.mine : t.fill),
-          border: deleted ? Border.all(color: t.line) : null,
-          // Messages sent together sit together: only the outer corners are round.
-          borderRadius: BorderRadius.only(
-            topLeft: mine || first ? big : small, bottomLeft: mine || last ? big : small, //
-            topRight: !mine || first ? big : small, bottomRight: !mine || last ? big : small,
-          ),
-        ),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-          if (m.reply != null) Padding(padding: photo ? const EdgeInsets.fromLTRB(9, 6, 9, 0) : EdgeInsets.zero, child: InkWell(onTap: () => onQuote(m.reply!), child: _Quote(m.reply!, fg))),
-          if (m.kind == 'file') photo ? Photo(m) : (m.isVoice ? VoiceNote(m, color: fg) : _FileRow(m, color: fg)),
-          if (deleted)
-            Text('Message deleted', style: x.bodyMedium!.copyWith(color: t.quiet))
-          else if (m.text.isNotEmpty)
-            Padding(
-              padding: photo ? const EdgeInsets.fromLTRB(10, 7, 10, 5) : EdgeInsets.zero,
-              child: Words(m.text, style: x.bodyLarge!.copyWith(color: fg, height: 1.4, fontSize: big3 ? 38 : null)),
-            ),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: most),
+        child: Column(crossAxisAlignment: side, mainAxisSize: MainAxisSize.min, children: [
+          if (card) m.isImage ? Photo(m) : _FileCard(m),
+          if (card && (m.text.isNotEmpty || quote != null)) const SizedBox(height: 4),
+          if (!card || m.text.isNotEmpty || quote != null) surface(),
         ]),
       ),
     );
+    if (kinds.isNotEmpty) {
+      // Reactions sit on the lower edge, cut out with a ring of the page colour.
+      body = Stack(children: [
+        Padding(padding: const EdgeInsets.only(bottom: 15), child: body),
+        Positioned(
+          bottom: 0, left: mine ? null : 10, right: mine ? 10 : null, //
+          child: Row(mainAxisSize: MainAxisSize.min, children: [for (final e in kinds) _Reaction(m, e)]),
+        ),
+      ]);
+    }
+    if (wide && !deleted) body = _Hover(mine: mine, onReply: onReply, onMenu: onMenu, child: body);
 
     return Dismissible(
       key: ValueKey('s${m.id}'),
@@ -465,40 +489,19 @@ class Bubble extends StatelessWidget {
       background: Align(alignment: Alignment.centerLeft, child: Icon(LucideIcons.reply, size: 20, color: t.quiet)),
       child: Container(
         width: double.infinity,
-        padding: EdgeInsets.only(top: first ? 12 : 2),
-        child: Column(crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, children: [
-          if (group && !mine && first)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(2, 2, 0, 6),
-              child: Live(
-                query: () => App.i.engine.peer(m.sender),
-                builder: (_, p) => Row(mainAxisSize: MainAxisSize.min, children: [Avatar(p?.label ?? '', id: m.sender, size: 22), const SizedBox(width: 8), Text(p?.label ?? '', style: x.labelMedium)]),
-              ),
-            ),
-          if (wide && !deleted) _Hover(mine: mine, onReply: onReply, onMenu: onMenu, child: bubble) else bubble,
-          if (m.reacts.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Wrap(spacing: 4, children: [
-                for (final e in m.reacts.values.toSet())
-                  InkWell(
-                    borderRadius: BorderRadius.circular(8),
-                    onTap: () => App.i.engine.react(m.id, e),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: t.raised,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: m.reacts[App.i.engine.uid] == e ? t.signal : t.line),
-                      ),
-                      child: Text(switch (m.reacts.values.where((v) => v == e).length) { 1 => e, final n => '$e $n' }, style: x.labelMedium),
-                    ),
-                  ),
-              ]),
-            ),
+        padding: EdgeInsets.only(top: first ? 14 : 4),
+        child: Column(crossAxisAlignment: side, children: [
+          if (faces && first) Padding(padding: const EdgeInsets.fromLTRB(_gutter + 12, 0, 0, 5), child: Text(who, style: x.labelSmall!.copyWith(fontWeight: FontWeight.w500))),
+          if (faces)
+            Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              SizedBox(width: _gutter, child: last ? Align(alignment: Alignment.centerLeft, child: Avatar(who, id: m.sender, size: 30)) : null),
+              Flexible(child: body),
+            ])
+          else
+            body,
           if (last || showStatus)
             Padding(
-              padding: const EdgeInsets.fromLTRB(2, 5, 2, 0),
+              padding: EdgeInsets.fromLTRB(faces ? _gutter + 12 : 12, 5, 12, 0),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 Text('${m.edited ? 'Edited ' : ''}${clock(m.ts)}', style: x.labelSmall),
                 if (mine && !deleted) Padding(padding: const EdgeInsets.only(left: 4), child: Tick(m.status)),
@@ -506,6 +509,47 @@ class Bubble extends StatelessWidget {
             ),
         ]),
       ),
+    );
+  }
+}
+
+class _Reaction extends StatelessWidget {
+  const _Reaction(this.m, this.emoji);
+  final Msg m;
+  final String emoji;
+  @override
+  Widget build(BuildContext context) {
+    final t = Tone.of(context), x = Theme.of(context).textTheme;
+    final n = m.reacts.values.where((v) => v == emoji).length, ours = m.reacts[App.i.engine.uid] == emoji;
+    return Semantics(
+      button: true, label: '$emoji, $n${ours ? ', including you' : ''}', excludeSemantics: true, onTap: () => App.i.engine.react(m.id, emoji), //
+      child: GestureDetector(
+        onTap: () => App.i.engine.react(m.id, emoji),
+        child: Container(
+          height: 26, padding: const EdgeInsets.symmetric(horizontal: 7), alignment: Alignment.center, //
+          decoration: BoxDecoration(color: ours ? Color.alphaBlend(t.signal.withValues(alpha: .2), t.paper) : t.fill, borderRadius: BorderRadius.circular(13), border: Border.all(color: t.paper, width: 2.5, strokeAlign: BorderSide.strokeAlignOutside)),
+          child: Text(n == 1 ? emoji : '$emoji $n', style: x.labelMedium!.copyWith(height: 1.1)),
+        ),
+      ),
+    );
+  }
+}
+
+/// A line of its own between messages, such as a date.
+class _Marker extends StatelessWidget {
+  const _Marker(this.text, {this.color});
+  final String text;
+  final Color? color;
+  @override
+  Widget build(BuildContext context) {
+    final t = Tone.of(context), line = Expanded(child: Divider(color: color?.withValues(alpha: .4) ?? t.line));
+    return Padding(
+      padding: const EdgeInsets.only(top: 22, bottom: 8),
+      child: Row(children: [
+        line,
+        Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Text(text, style: Theme.of(context).textTheme.labelSmall!.copyWith(color: color, fontWeight: FontWeight.w500))),
+        line,
+      ]),
     );
   }
 }
@@ -556,25 +600,23 @@ class _HoverState extends State<_Hover> {
 }
 
 class _Quote extends StatelessWidget {
-  const _Quote(this.id, this.fg);
-  final String id;
+  const _Quote(this.of, this.fg);
+  final (String, String) of;
   final Color fg;
   @override
-  Widget build(BuildContext context) => Live(
-    query: () async {
-      final m = await App.i.engine.message(id);
-      return (m, m == null ? null : (m.sender == App.i.engine.uid ? 'You' : (await App.i.engine.peer(m.sender))?.label));
-    },
-    builder: (c, d) => Container(
-      margin: const EdgeInsets.fromLTRB(0, 2, 0, 7),
-      padding: const EdgeInsets.only(left: 9),
-      decoration: BoxDecoration(border: Border(left: BorderSide(color: fg.withValues(alpha: .45), width: 2))),
+  Widget build(BuildContext context) {
+    final x = Theme.of(context).textTheme;
+    return Container(
+      margin: const EdgeInsets.only(top: 1, bottom: 7),
+      padding: const EdgeInsets.fromLTRB(10, 6, 10, 7),
+      decoration: BoxDecoration(color: fg.withValues(alpha: .09), borderRadius: BorderRadius.circular(8)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        if (d.$2 != null) Text(d.$2!, style: Theme.of(c).textTheme.labelMedium!.copyWith(color: fg)),
-        Text(d.$1?.summary ?? 'Message not available', maxLines: 2, overflow: TextOverflow.ellipsis, style: Theme.of(c).textTheme.bodySmall!.copyWith(color: fg.withValues(alpha: .75))),
+        if (of.$1.isNotEmpty) Text(of.$1, style: x.labelMedium!.copyWith(color: fg)),
+        if (of.$1.isNotEmpty) const SizedBox(height: 2),
+        Text(of.$2, maxLines: 2, overflow: TextOverflow.ellipsis, style: x.bodySmall!.copyWith(color: fg.withValues(alpha: .8))),
       ]),
-    ),
-  );
+    );
+  }
 }
 
 /// Decrypted photos kept in memory while they are likely to be on screen.
@@ -603,10 +645,12 @@ class _PhotoState extends State<Photo> {
   Widget build(BuildContext context) {
     final b = widget.m.body, t = Tone.of(context);
     final w = (b['w'] as int? ?? 4).toDouble(), h = (b['h'] as int? ?? 3).toDouble();
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(12),
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(14)),
+      foregroundDecoration: BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border.all(color: t.ink.withValues(alpha: .1))),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxHeight: 360),
+        constraints: const BoxConstraints(maxHeight: 320, maxWidth: 380),
         child: AspectRatio(
           aspectRatio: (w / h).clamp(.5, 2.4),
           child: FutureBuilder(
@@ -864,7 +908,7 @@ class _ViewerState extends State<_Viewer> {
   Widget build(BuildContext context) {
     final m = widget.m, x = Theme.of(context).textTheme;
     return Theme(
-      data: buildTheme(Brightness.dark),
+      data: buildTheme(Brightness.dark, App.i.accent.value),
       child: Scaffold(
         backgroundColor: Colors.black,
         appBar: AppBar(
@@ -877,7 +921,7 @@ class _ViewerState extends State<_Viewer> {
             ]),
           ),
           actions: [
-            Tool('Save to device', LucideIcons.download, () => attempt(context, () => FilePicker.saveFile(fileName: m.body['name'] as String? ?? 'photo.jpg', bytes: widget.data)), color: Colors.white),
+            Tool('Save to device', LucideIcons.download, () => attempt(context, () => FilePicker.saveFile(fileName: m.fileName, bytes: widget.data)), color: Colors.white),
             const SizedBox(width: 8),
           ],
         ),
@@ -896,31 +940,40 @@ class _ViewerState extends State<_Viewer> {
   }
 }
 
-class _FileRow extends StatelessWidget {
-  const _FileRow(this.m, {required this.color});
+/// A file, as an outlined card whoever sent it.
+class _FileCard extends StatelessWidget {
+  const _FileCard(this.m);
   final Msg m;
-  final Color color;
   @override
   Widget build(BuildContext context) {
-    final x = Theme.of(context).textTheme;
-    return InkWell(
-      onTap: () => attempt(context, () async {
-        await FilePicker.saveFile(fileName: m.body['name'] as String? ?? 'file', bytes: await App.i.engine.fetchFile(m));
-      }),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Container(
-          width: 38, height: 38, //
-          decoration: BoxDecoration(color: color.withValues(alpha: .1), borderRadius: BorderRadius.circular(9)),
-          child: Icon(LucideIcons.fileText, color: color, size: 19),
-        ),
-        const SizedBox(width: 10),
-        Flexible(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(m.body['name'] as String? ?? 'File', maxLines: 2, overflow: TextOverflow.ellipsis, style: x.bodyMedium!.copyWith(color: color, fontWeight: FontWeight.w500)),
-            Text('${fileSize(m.body['size'] as int? ?? 0)}${m.body['up'] == 1 ? ', uploading' : ''}', style: x.labelSmall!.copyWith(color: color.withValues(alpha: .7))),
+    final t = Tone.of(context), x = Theme.of(context).textTheme, up = m.body['up'] == 1;
+    return Material(
+      color: t.raised,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: t.line)),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => attempt(context, () async => FilePicker.saveFile(fileName: m.fileName, bytes: await App.i.engine.fetchFile(m))),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(8, 8, 14, 8),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Container(
+              width: 40, height: 40, //
+              decoration: BoxDecoration(color: t.fill, borderRadius: BorderRadius.circular(8)),
+              child: up ? const Padding(padding: EdgeInsets.all(12), child: CircularProgressIndicator(strokeWidth: 2)) : Icon(LucideIcons.fileText, size: 18, color: t.ink),
+            ),
+            const SizedBox(width: 11),
+            Flexible(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                Text(m.fileName, maxLines: 1, overflow: TextOverflow.ellipsis, style: x.labelLarge),
+                const SizedBox(height: 4),
+                Text('${fileSize(m.body['size'] as int? ?? 0)}${up ? ', uploading' : ''}', style: x.labelSmall),
+              ]),
+            ),
+            const SizedBox(width: 16),
+            Icon(LucideIcons.download, size: 16, color: t.quiet),
           ]),
         ),
-      ]),
+      ),
     );
   }
 }
@@ -1210,8 +1263,8 @@ class _ComposerState extends State<Composer> {
             padding: const EdgeInsets.all(4),
             decoration: BoxDecoration(
               color: t.raised, borderRadius: BorderRadius.circular(14), //
-              border: Border.all(color: _focus.hasFocus ? t.quiet.withValues(alpha: .65) : t.line),
-              boxShadow: [BoxShadow(color: Color(t.dark ? 0x40000000 : 0x0D16181D), blurRadius: 10, offset: const Offset(0, 3))],
+              border: Border.all(color: _focus.hasFocus ? t.quiet.withValues(alpha: .7) : t.line),
+              boxShadow: _focus.hasFocus ? [BoxShadow(color: t.quiet.withValues(alpha: .14), spreadRadius: 3)] : null,
             ),
             child: child,
           ),

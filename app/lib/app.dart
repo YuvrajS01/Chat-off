@@ -16,6 +16,7 @@ import 'core/engine.dart';
 import 'core/mesh.dart';
 import 'core/models.dart';
 import 'platform/platform.dart';
+import 'ui/theme.dart' show Accent;
 
 bool get isAndroid => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
@@ -34,6 +35,12 @@ class App with WidgetsBindingObserver {
   Future<void> setThemeMode(ThemeMode m) async {
     themeMode.value = m;
     await engine.db.set('theme', m == ThemeMode.system ? null : m.name);
+  }
+
+  final accent = ValueNotifier(Accent.blue);
+  Future<void> setAccent(Accent a) async {
+    accent.value = a;
+    await engine.db.set('accent', a.name);
   }
 
   bool _visible = true;
@@ -72,6 +79,7 @@ class App with WidgetsBindingObserver {
       }
     });
     a.themeMode.value = ThemeMode.values.asNameMap()[await a.engine.db.get('theme')] ?? ThemeMode.system;
+    a.accent.value = Accent.values.asNameMap()[await a.engine.db.get('accent')] ?? Accent.blue;
     await a.engine.open();
     if (await a.engine.db.get('mesh') != null) unawaited(a.setMesh(true));
     return a;

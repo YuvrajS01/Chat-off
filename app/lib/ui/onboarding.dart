@@ -204,7 +204,7 @@ class _DemoState extends State<_Demo> with SingleTickerProviderStateMixin {
         child: Container(
           margin: const EdgeInsets.only(top: 8),
           padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
-          decoration: BoxDecoration(color: mine ? t.mine : t.fill, borderRadius: BorderRadius.circular(16)),
+          decoration: BoxDecoration(color: mine ? t.mine : t.fill, borderRadius: BorderRadius.circular(14)),
           child: Text(text, style: x.bodyLarge!.copyWith(color: mine ? t.onMine : t.ink, height: 1.4)),
         ),
       ),

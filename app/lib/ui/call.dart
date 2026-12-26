@@ -76,7 +76,7 @@ class _CallScreenState extends State<CallScreen> {
   Widget build(BuildContext context) => PopScope(
     canPop: c.phase == CallPhase.idle,
     child: Theme(
-      data: buildTheme(Brightness.dark),
+      data: buildTheme(Brightness.dark, App.i.accent.value),
       child: Builder(builder: (ctx) {
         final x = Theme.of(ctx).textTheme;
         final people = c.others;

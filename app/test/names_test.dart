@@ -84,11 +84,15 @@ void main() {
     final db = Db(NativeDatabase.memory(setup: (raw) => raw
       ..execute("""CREATE TABLE peers(uid TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', state TEXT NOT NULL,
         list TEXT NOT NULL DEFAULT '', ver INTEGER NOT NULL DEFAULT 0, verified INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID""")
+      ..execute('''CREATE TABLE msgs(id TEXT PRIMARY KEY, chat TEXT NOT NULL, sender TEXT NOT NULL, ts INTEGER NOT NULL,
+        kind TEXT NOT NULL, body TEXT NOT NULL, reply TEXT, status INTEGER NOT NULL DEFAULT 0,
+        ttl INTEGER NOT NULL DEFAULT 0, expires INTEGER, edited INTEGER NOT NULL DEFAULT 0)''')
       ..execute("INSERT INTO peers(uid,name,state) VALUES('abcdef','Ben','contact')")
       ..execute('PRAGMA user_version=1')));
     addTearDown(db.close);
     expect(Peer((await db.one('SELECT * FROM peers'))!).label, 'Ben');
     await db.run("UPDATE peers SET nick='B'");
     expect(Peer((await db.one('SELECT * FROM peers'))!).label, 'B');
+    expect(await db.one("SELECT 1 FROM sqlite_master WHERE name='msgs_unread'"), isNotNull);
   });
 }

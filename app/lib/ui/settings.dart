@@ -124,33 +124,62 @@ class _SettingsState extends State<Settings> {
 class _Appearance extends StatelessWidget {
   const _Appearance();
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: App.i.themeMode,
-    builder: (c, mode, _) {
-      final t = Tone.of(c), x = Theme.of(c).textTheme;
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([App.i.themeMode, App.i.accent]),
+    builder: (c, _) {
+      final t = Tone.of(c), x = Theme.of(c).textTheme, mode = App.i.themeMode.value, accent = App.i.accent.value;
       return Padding(
-        padding: const EdgeInsets.all(6),
-        child: Row(children: [
-          for (final (m, icon, label) in const [(ThemeMode.system, LucideIcons.monitor, 'Match device'), (ThemeMode.light, LucideIcons.sun, 'Light'), (ThemeMode.dark, LucideIcons.moon, 'Dark')])
-            Expanded(
-              child: Semantics(
-                button: true, selected: mode == m, label: label, excludeSemantics: true, onTap: () => App.i.setThemeMode(m), //
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(8),
-                  onTap: () => App.i.setThemeMode(m),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 120),
-                    padding: const EdgeInsets.symmetric(vertical: 11),
-                    decoration: BoxDecoration(color: mode == m ? t.fill : t.fill.withValues(alpha: 0), borderRadius: BorderRadius.circular(8)),
-                    child: Column(children: [
-                      Icon(icon, size: 18, color: mode == m ? t.ink : t.quiet),
-                      const SizedBox(height: 7),
-                      Text(label, style: x.labelMedium!.copyWith(color: mode == m ? t.ink : t.quiet)),
-                    ]),
+        padding: const EdgeInsets.all(14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Container(
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(color: t.fill, borderRadius: BorderRadius.circular(10)),
+            child: Row(children: [
+              for (final (m, icon, label) in const [(ThemeMode.system, LucideIcons.monitor, 'Device'), (ThemeMode.light, LucideIcons.sun, 'Light'), (ThemeMode.dark, LucideIcons.moon, 'Dark')])
+                Expanded(
+                  child: Semantics(
+                    button: true, selected: mode == m, label: label, excludeSemantics: true, onTap: () => App.i.setThemeMode(m), //
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: () => App.i.setThemeMode(m),
+                      child: Container(
+                        height: 36,
+                        decoration: mode == m
+                            ? BoxDecoration(color: t.dark ? const Color(0xFF3A3A3A) : t.paper, borderRadius: BorderRadius.circular(8), boxShadow: const [BoxShadow(color: Color(0x1A000000), blurRadius: 3, offset: Offset(0, 1))])
+                            : null,
+                        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                          Icon(icon, size: 16, color: mode == m ? t.ink : t.quiet),
+                          const SizedBox(width: 7),
+                          Text(label, style: x.labelMedium!.copyWith(color: mode == m ? t.ink : t.quiet)),
+                        ]),
+                      ),
+                    ),
+                  ),
+                ),
+            ]),
+          ),
+          const SizedBox(height: 14),
+          Wrap(spacing: 4, runSpacing: 4, alignment: WrapAlignment.spaceBetween, children: [
+            for (final a in Accent.values)
+              Semantics(
+                button: true, selected: a == accent, label: '${a.label} accent', excludeSemantics: true, onTap: () => App.i.setAccent(a), //
+                child: Tooltip(
+                  message: a.label,
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: () => App.i.setAccent(a),
+                    child: Container(
+                      width: 40, height: 40, padding: const EdgeInsets.all(5), //
+                      decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: a == accent ? t.ink : Colors.transparent, width: 2)),
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(shape: BoxShape.circle, color: a == Accent.neutral ? t.quiet : a.fill),
+                        child: a == accent ? const Icon(LucideIcons.check, size: 15, color: Colors.white) : null,
+                      ),
+                    ),
                   ),
                 ),
               ),
-            ),
+          ]),
         ]),
       );
     },

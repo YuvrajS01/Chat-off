@@ -113,11 +113,11 @@ class _TacitlyAppState extends State<TacitlyApp> {
   }
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: App.i.themeMode,
-    builder: (_, mode, _) => MaterialApp(
-    themeMode: mode, title: 'Tacitly', navigatorKey: navigator, debugShowCheckedModeBanner: false, //
-    theme: buildTheme(Brightness.light), darkTheme: buildTheme(Brightness.dark),
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([App.i.themeMode, App.i.accent]),
+    builder: (_, _) => MaterialApp(
+    themeMode: App.i.themeMode.value, title: 'Tacitly', navigatorKey: navigator, debugShowCheckedModeBanner: false, //
+    theme: buildTheme(Brightness.light, App.i.accent.value), darkTheme: buildTheme(Brightness.dark, App.i.accent.value),
     // Menus open where the pointer last was.
     builder: (c, child) {
       use24 = prefers24 ?? MediaQuery.alwaysUse24HourFormatOf(c);
@@ -136,8 +136,8 @@ class _Failed extends StatelessWidget {
   final String why;
   @override
   Widget build(BuildContext context) => MaterialApp(
-    theme: buildTheme(Brightness.light),
-    darkTheme: buildTheme(Brightness.dark),
+    theme: buildTheme(Brightness.light, Accent.neutral),
+    darkTheme: buildTheme(Brightness.dark, Accent.neutral),
     home: Scaffold(
       body: Center(
         child: Padding(

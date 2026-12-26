@@ -167,7 +167,7 @@ class Tool extends StatelessWidget {
       icon: Icon(icon, size: size < 34 ? 16 : 19), //
       style: IconButton.styleFrom(
         fixedSize: Size.square(size), minimumSize: Size.square(size), padding: EdgeInsets.zero, tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        backgroundColor: solid ? t.ink : Colors.transparent, foregroundColor: solid ? t.paper : (color ?? t.quiet), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(size < 34 ? 7 : 10)),
+        backgroundColor: solid ? t.main : Colors.transparent, foregroundColor: solid ? t.onMain : (color ?? t.quiet), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(size < 34 ? 6 : 8)),
       ),
     );
   }
