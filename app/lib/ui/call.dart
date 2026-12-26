@@ -88,7 +88,7 @@ class _CallScreenState extends State<CallScreen> {
             SafeArea(
               child: Column(children: [
                 const SizedBox(height: 20),
-                if (!showVideo) ...[const Spacer(flex: 2), _Face(_title, group: _group, waiting: c.startedAt == null), const SizedBox(height: 52)],
+                if (!showVideo) ...[const Spacer(flex: 2), _Face(_title, id: c.chat ?? c.caller ?? '', group: _group, waiting: c.startedAt == null), const SizedBox(height: 52)],
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 24),
                   child: Text(_title, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: showVideo ? x.titleMedium : x.headlineSmall),
@@ -111,7 +111,7 @@ class _CallScreenState extends State<CallScreen> {
             if (c.video && c.cameraOn && c.phase != CallPhase.ringing)
               Positioned(
                 right: 16, top: MediaQuery.paddingOf(ctx).top + 16, width: 104, height: 148, //
-                child: ClipRRect(borderRadius: BorderRadius.circular(14), child: RTCVideoView(c.local, mirror: true, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover)),
+                child: Container(clipBehavior: Clip.antiAlias, decoration: BoxDecoration(borderRadius: BorderRadius.circular(14)), foregroundDecoration: BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border.all(color: Colors.white.withValues(alpha: .28))), child: RTCVideoView(c.local, mirror: true, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover)),
               ),
             if (kIsWeb && !showVideo)
               // Browsers play sound only through an element on the page.
@@ -155,8 +155,8 @@ class _CallScreenState extends State<CallScreen> {
 
 /// The other person. While we wait for an answer, thin rings spread from them.
 class _Face extends StatefulWidget {
-  const _Face(this.name, {required this.group, required this.waiting});
-  final String name;
+  const _Face(this.name, {required this.id, required this.group, required this.waiting});
+  final String name, id;
   final bool group, waiting;
   @override
   State<_Face> createState() => _FaceState();
@@ -196,7 +196,7 @@ class _FaceState extends State<_Face> with SingleTickerProviderStateMixin {
   @override
   Widget build(BuildContext context) => CustomPaint(
     painter: _Rings(_a, widget.group),
-    child: Avatar(widget.name, size: 112, group: widget.group),
+    child: Avatar(widget.name, id: widget.id, size: 112, group: widget.group),
   );
 }
 

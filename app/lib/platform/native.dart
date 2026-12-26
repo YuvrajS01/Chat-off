@@ -4,6 +4,7 @@ import 'dart:isolate';
 import 'dart:ui';
 
 import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_vodozemac/flutter_vodozemac.dart' as fvod;
@@ -94,6 +95,11 @@ Future<Uint8List> takeRecording(String path) async {
 }
 
 String get defaultRelay => const String.fromEnvironment('RELAY');
+
+/// Pasting, dropping and the browser's clock style exist only on the web.
+bool? get prefers24 => null;
+final dragging = ValueNotifier(false);
+const Stream<List<({String name, String mime, int size, Future<Uint8List> Function() read})>> droppedFiles = Stream.empty();
 
 const _system = MethodChannel('tacitly/system');
 Future<void> keepAlive({required bool mesh, required bool call}) async {

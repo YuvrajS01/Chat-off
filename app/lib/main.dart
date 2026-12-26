@@ -9,6 +9,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'app.dart';
 import 'core/calls.dart';
 import 'core/models.dart';
+import 'platform/platform.dart';
 import 'ui/add.dart';
 import 'ui/call.dart';
 import 'ui/home.dart';
@@ -75,7 +76,10 @@ class _TacitlyAppState extends State<TacitlyApp> {
 
   void _link(Uri u) {
     if (!u.hasFragment) return;
-    _pending = Invite.parse('$u');
+    final i = Invite.parse('$u');
+    if (i == null) return;
+    // The welcome screen says who sent the invite.
+    mounted ? setState(() => _pending = i) : _pending = i;
     WidgetsBinding.instance.addPostFrameCallback((_) => _useInvite());
   }
 
@@ -115,11 +119,14 @@ class _TacitlyAppState extends State<TacitlyApp> {
     themeMode: mode, title: 'Tacitly', navigatorKey: navigator, debugShowCheckedModeBanner: false, //
     theme: buildTheme(Brightness.light), darkTheme: buildTheme(Brightness.dark),
     // Menus open where the pointer last was.
-    builder: (_, child) => Listener(onPointerDown: (e) => lastPointer = e.position, behavior: HitTestBehavior.translucent, child: child),
+    builder: (c, child) {
+      use24 = prefers24 ?? MediaQuery.alwaysUse24HourFormatOf(c);
+      return Listener(onPointerDown: (e) => lastPointer = e.position, behavior: HitTestBehavior.translucent, child: child);
+    },
     home: switch (_phase) {
       Phase.loading => const Scaffold(),
       Phase.ready => const Home(),
-      Phase.fresh || Phase.linking || Phase.signedOut => const Welcome(),
+      Phase.fresh || Phase.linking || Phase.signedOut => Welcome(invitedBy: _pending),
     },
   ));
 }

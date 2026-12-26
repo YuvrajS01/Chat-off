@@ -10,12 +10,15 @@ import 'theme.dart';
 
 /// Rebuilds from local data whenever the engine reports a change.
 class Live<T> extends StatefulWidget {
-  const Live({super.key, required this.query, required this.builder, this.id});
+  const Live({super.key, required this.query, required this.builder, this.id, this.empty = const SizedBox.shrink()});
   final Future<T> Function() query;
   final Widget Function(BuildContext, T) builder;
 
   /// A new value means a different question, so the query runs again.
   final Object? id;
+
+  /// Shown for the moment before the first answer.
+  final Widget empty;
   @override
   State<Live<T>> createState() => _LiveState<T>();
 }
@@ -68,7 +71,7 @@ class _LiveState<T> extends State<Live<T>> {
   }
 
   @override
-  Widget build(BuildContext context) => _has ? widget.builder(context, _data as T) : const SizedBox.shrink();
+  Widget build(BuildContext context) => _has ? widget.builder(context, _data as T) : widget.empty;
 }
 
 /// The mark: a T whose stem is cut like the tail of a speech bubble.
@@ -99,26 +102,27 @@ class _MarkPainter extends CustomPainter {
   bool shouldRepaint(_MarkPainter o) => o.color != color;
 }
 
-/// People are round and groups are square, both in plain grey.
+/// People are round and groups are square. [id] picks the tint.
 class Avatar extends StatelessWidget {
-  const Avatar(this.name, {super.key, this.size = 40, this.group = false});
-  final String name;
+  const Avatar(this.name, {super.key, this.id = '', this.size = 40, this.group = false});
+  final String name, id;
   final double size;
   final bool group;
   @override
   Widget build(BuildContext context) {
-    final t = Tone.of(context);
-    final words = name.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+    final tint = Tone.of(context).tint(id.isEmpty ? name : id);
+    // Brackets and other marks make poor initials.
+    final plain = name.replaceAll(RegExp(r'[()\[\]{}<>"“”‘’.,_\-]+'), ' ').trim();
+    final words = plain.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
     final letters = words.isEmpty ? '?' : (words.length == 1 ? words.first.characters.first : '${words.first.characters.first}${words.last.characters.first}').toUpperCase();
     return ExcludeSemantics(
       child: Container(
         width: size, height: size, alignment: Alignment.center, //
         decoration: BoxDecoration(
-          gradient: LinearGradient(begin: Alignment.topCenter, end: Alignment.bottomCenter, colors: t.dark ? const [Color(0xFF34363C), Color(0xFF232428)] : const [Color(0xFFF7F7F8), Color(0xFFE6E7EA)]),
-          border: Border.all(color: t.dark ? const Color(0xFF3E4047) : const Color(0xFFDBDCE0)),
+          color: tint.back,
           borderRadius: BorderRadius.circular(group ? size * .26 : size / 2),
         ),
-        child: Text(letters, textScaler: TextScaler.noScaling, style: TextStyle(fontFamily: 'Geist', fontSize: size * .35, height: 1, fontWeight: FontWeight.w600, letterSpacing: -.2, color: t.ink.withValues(alpha: .82))),
+        child: Text(letters, textScaler: TextScaler.noScaling, style: TextStyle(fontFamily: 'Geist', fontSize: size * .35, height: 1, fontWeight: FontWeight.w600, letterSpacing: -.2, color: tint.front)),
       ),
     );
   }
@@ -281,6 +285,37 @@ class Group extends StatelessWidget {
   }
 }
 
+/// The bar of a page. In a window it has a close button, and a back button
+/// only when there is a page to go back to.
+AppBar panelBar(BuildContext c, Widget title, {List<Widget>? actions, PreferredSizeWidget? bottom, Color? back, Color? front}) {
+  final route = ModalRoute.of(c), window = route is _WindowRoute && isWide(c), first = window && !route.inner;
+  return AppBar(
+    backgroundColor: back, foregroundColor: front, automaticallyImplyLeading: !first, titleSpacing: first ? 20 : 4, title: title, bottom: bottom, //
+    actions: [...?actions, if (window) Tool('Close', LucideIcons.x, () => _WindowRoute.closeAll(c), color: front), const SizedBox(width: 8)],
+  );
+}
+
+/// A short remark with an icon, for things worth noticing.
+class Notice extends StatelessWidget {
+  const Notice(this.icon, this.text, {super.key, this.children = const []});
+  final IconData icon;
+  final String text;
+  final List<Widget> children;
+  @override
+  Widget build(BuildContext context) {
+    final t = Tone.of(context), x = Theme.of(context).textTheme;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: t.raised, borderRadius: BorderRadius.circular(12), border: Border.all(color: t.line)),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Padding(padding: const EdgeInsets.only(top: 1), child: Icon(icon, size: 17, color: t.quiet)),
+        const SizedBox(width: 11),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(text, style: x.bodySmall!.copyWith(color: t.ink)), ...children])),
+      ]),
+    );
+  }
+}
+
 /// Keeps settings-style pages at a readable width on large screens.
 class Panel extends StatelessWidget {
   const Panel({super.key, required this.title, required this.children, this.actions});
@@ -289,7 +324,7 @@ class Panel extends StatelessWidget {
   final List<Widget>? actions;
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(titleSpacing: 4, title: Text(title), actions: actions, bottom: const PreferredSize(preferredSize: Size.fromHeight(1), child: Divider())),
+    appBar: panelBar(context, Text(title), actions: actions, bottom: const PreferredSize(preferredSize: Size.fromHeight(1), child: Divider())),
     body: SafeArea(
       child: Center(
         child: ConstrainedBox(
@@ -306,17 +341,84 @@ String explain(Object e) => switch (e) {
   RelayError r => switch (r.code) {
     'offline' || 'timeout' => 'You are offline. Try again when connected.',
     'gone' => 'This file is no longer available.',
-    'too_large' => 'That file is too large for the relay.',
-    'full' => 'The relay is out of space. Try again later.',
+    'too_large' => 'That file is too large to send.',
+    'full' => 'The server is out of space. Try again later.',
     'rate' => 'Too many requests. Wait a minute and try again.',
-    _ => 'The relay refused the request (${r.code}).',
+    _ => 'The server said no (${r.code}).',
   },
   _ => 'Something went wrong. Try again.',
 };
 
-void toast(BuildContext c, String text) => ScaffoldMessenger.of(c)
-  ..hideCurrentSnackBar()
-  ..showSnackBar(SnackBar(content: Text(text)));
+OverlayEntry? _toast;
+
+/// A short note near the bottom of the window, above whatever is open.
+void toast(BuildContext c, String text) {
+  _toast?.remove();
+  late final OverlayEntry e;
+  e = _toast = OverlayEntry(
+    builder: (_) => _Toast(text, key: UniqueKey(), done: () {
+      if (_toast != e) return;
+      _toast = null;
+      e.remove();
+    }),
+  );
+  // Works from the navigator's own context too, as used for failed calls.
+  Navigator.of(c, rootNavigator: true).overlay!.insert(e);
+}
+
+class _Toast extends StatefulWidget {
+  const _Toast(this.text, {super.key, required this.done});
+  final String text;
+  final VoidCallback done;
+  @override
+  State<_Toast> createState() => _ToastState();
+}
+
+class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
+  late final _a = AnimationController(vsync: this, duration: const Duration(milliseconds: 160))..forward();
+  late final Timer _t;
+
+  @override
+  void initState() {
+    super.initState();
+    // Longer notes stay long enough to read.
+    _t = Timer(Duration(milliseconds: 2200 + widget.text.length * 35), () => _a.reverse().whenCompleteOrCancel(() => mounted ? widget.done() : null));
+  }
+
+  @override
+  void dispose() {
+    _t.cancel();
+    _a.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tone.of(context), q = MediaQuery.of(context), move = CurvedAnimation(parent: _a, curve: Curves.easeOutCubic);
+    return Positioned(
+      left: 16, right: 16, bottom: q.viewInsets.bottom + q.padding.bottom + 84, //
+      child: IgnorePointer(
+        child: Center(
+          child: FadeTransition(
+            opacity: _a,
+            child: SlideTransition(
+              position: Tween(begin: q.disableAnimations ? Offset.zero : const Offset(0, .35), end: Offset.zero).animate(move),
+              child: Semantics(
+                liveRegion: true,
+                child: Container(
+                  constraints: const BoxConstraints(maxWidth: 400),
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+                  decoration: BoxDecoration(color: t.ink, borderRadius: BorderRadius.circular(12), boxShadow: t.shadow),
+                  child: Text(widget.text, textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodyMedium!.copyWith(color: t.paper, fontWeight: FontWeight.w500, decoration: TextDecoration.none)),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
 
 Future<void> copyText(BuildContext c, String text, String done) async {
   try {
@@ -356,7 +458,7 @@ Future<bool> confirm(BuildContext c, {required String title, required String bod
     ) ??
     false;
 
-Future<String?> askText(BuildContext c, {required String title, String initial = '', required String action, int max = 40, int lines = 1}) {
+Future<String?> askText(BuildContext c, {required String title, String initial = '', required String action, int max = 40, int lines = 1, String? note, String? hint}) {
   final t = TextEditingController(text: initial);
   return showDialog<String>(
     context: c,
@@ -364,7 +466,10 @@ Future<String?> askText(BuildContext c, {required String title, String initial =
       title: Text(title),
       content: SizedBox(
         width: 420,
-        child: TextField(controller: t, autofocus: true, maxLength: max, maxLines: lines, minLines: 1, decoration: const InputDecoration(counterText: ''), onSubmitted: lines == 1 ? (v) => Navigator.pop(c, v.trim()) : null),
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (note != null) Padding(padding: const EdgeInsets.only(bottom: 14), child: Text(note)),
+          TextField(controller: t, autofocus: true, maxLength: max, maxLines: lines, minLines: 1, decoration: InputDecoration(counterText: '', hintText: hint), onSubmitted: lines == 1 ? (v) => Navigator.pop(c, v.trim()) : null),
+        ]),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
@@ -374,11 +479,61 @@ Future<String?> askText(BuildContext c, {required String title, String initial =
   );
 }
 
-Future<T?> go<T>(BuildContext c, Widget w) => Navigator.of(c).push<T>(MaterialPageRoute(builder: (_) => w));
+/// Opens a page: the whole screen on a phone, a window over the chats on a
+/// large screen. [full] always takes the whole screen.
+Future<T?> go<T>(BuildContext c, Widget w, {bool full = false}) => Navigator.of(c).push<T>(
+  full || !isWide(c) ? MaterialPageRoute(builder: (_) => w) : _WindowRoute(w, inner: ModalRoute.of(c) is _WindowRoute),
+);
+
+class _WindowRoute<T> extends PopupRoute<T> {
+  _WindowRoute(this.page, {required this.inner});
+  final Widget page;
+
+  /// Opened from another window, which it covers exactly.
+  final bool inner;
+
+  @override
+  Color? get barrierColor => inner ? null : const Color(0x66101114);
+  @override
+  bool get barrierDismissible => true;
+  @override
+  String get barrierLabel => 'Close';
+  @override
+  Duration get transitionDuration => const Duration(milliseconds: 150);
+
+  static void closeAll(BuildContext c) => Navigator.of(c).popUntil((r) => r is! _WindowRoute);
+
+  @override
+  Widget buildPage(BuildContext c, Animation<double> a, Animation<double> b) => Builder(builder: (c) {
+    if (!isWide(c)) return page; // The window was made narrow.
+    final t = Tone.of(c), h = MediaQuery.sizeOf(c).height;
+    return Stack(alignment: Alignment.center, children: [
+      Positioned.fill(child: GestureDetector(excludeFromSemantics: true, behavior: HitTestBehavior.opaque, onTap: () => closeAll(c))),
+      Container(
+        width: 560, height: (h - 64).clamp(0, 700), clipBehavior: Clip.antiAlias, //
+        decoration: BoxDecoration(color: t.paper, borderRadius: BorderRadius.circular(18), boxShadow: inner ? null : t.shadow),
+        foregroundDecoration: BoxDecoration(borderRadius: BorderRadius.circular(18), border: Border.all(color: t.line)),
+        child: MediaQuery.removePadding(context: c, removeTop: true, removeBottom: true, child: page),
+      ),
+    ]);
+  });
+
+  @override
+  Widget buildTransitions(BuildContext c, Animation<double> a, Animation<double> b, Widget child) => FadeTransition(
+    opacity: a,
+    child: inner || MediaQuery.disableAnimationsOf(c)
+        ? child
+        : ScaleTransition(scale: Tween(begin: .975, end: 1.0).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic)), child: child),
+  );
+}
+
+/// Follows the device's own setting. Set when the app is built.
+bool use24 = true;
 
 String clock(int ts) {
-  final d = DateTime.fromMillisecondsSinceEpoch(ts);
-  return '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+  final d = DateTime.fromMillisecondsSinceEpoch(ts), m = d.minute.toString().padLeft(2, '0');
+  if (use24) return '${d.hour.toString().padLeft(2, '0')}:$m';
+  return '${d.hour % 12 == 0 ? 12 : d.hour % 12}:$m ${d.hour < 12 ? 'am' : 'pm'}';
 }
 
 const _days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];

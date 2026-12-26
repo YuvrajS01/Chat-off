@@ -175,7 +175,10 @@ class Engine {
       await db.set('entropy', b64(e));
       await db.set('uid', uid);
       await db.set('code', joinCode);
-      if (entropy != null) await db.set('recovering', '1');
+      if (entropy != null) {
+        await db.set('recovering', '1');
+        await db.set('phrase_saved', '1'); // They just typed it in.
+      }
       if (snapshot != null) {
         await _import(snapshot);
         if (name.isEmpty) name = snapshot['name'] as String? ?? '';

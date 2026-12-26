@@ -27,6 +27,8 @@ WebSocket `/ws`. The relay sends `challenge{nonce}`; the device answers with a s
 Requests carry an `id` that the reply repeats: `put_list`, `get_user`, `put_keys`, `claim`, `send`, `set_push`, `upload`, `ice`,
 `wait`, `delete_account`. The relay pushes `msgs`, and deletes them on `ack`.
 Files: `PUT /blob` with a single-use token, `GET /blob/{id}` with an unguessable id.
+`POST /join` with a join code as the body answers 204 (welcome), 403 (wrong or missing) or 429 (too many wrong guesses), so the
+sign-up form can check before an account exists. Ten wrong guesses an hour are allowed per address.
 
 ## Nearby mesh
 Packet: `version(1) hops(1) expiry-minute(4) destination(8) sealed-message`. At most 7 hops, 6 hours and 12 KB.

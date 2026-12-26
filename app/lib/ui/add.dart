@@ -6,17 +6,27 @@ import 'package:share_plus/share_plus.dart';
 import '../app.dart';
 import '../core/models.dart';
 import 'chat.dart';
+import 'details.dart';
 import 'onboarding.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-Future<void> offerContact(BuildContext c, Invite i) async {
+Future<void> offerContact(BuildContext from, Invite i) async {
+  // The page that asked is closed on the way to the chat; this context stays.
+  final c = Navigator.of(from).context;
   final n = i.name.isEmpty ? 'this person' : i.name;
-  if (!await confirm(c, title: 'Add $n?', body: 'They will see your name and can message you.', action: 'Add', danger: false)) return;
+  final twin = i.name.isEmpty ? null : await App.i.engine.namesake(i.uid, i.name);
+  if (!c.mounted) return;
+  final same = twin == null ? '' : 'You already have a contact called ${twin.label}. This is a different account, so make sure you know who it is.\n\n';
+  if (!await confirm(c, title: 'Add $n?', body: '${same}They will see your name and can message you.', action: 'Add', danger: false)) return;
   if (!c.mounted) return;
   await attempt(c, () async {
     final chat = await App.i.engine.addContact(i);
-    if (c.mounted) openChat(c, chat);
+    if (!c.mounted) return;
+    openChat(c, chat);
+    // Best done now, while it is clear who is who.
+    final p = await App.i.engine.peer(chat);
+    if (twin != null && p != null && p.nick.isEmpty && c.mounted) await editNick(c, p);
   });
 }
 
@@ -30,7 +40,7 @@ class AddPerson extends StatelessWidget {
 
   Future<void> _use(BuildContext c, String s) async {
     final i = Invite.parse(s);
-    if (i == null) return toast(c, 'That is not a Tacitly invite.');
+    if (i == null) return toast(c, 'That is not a Tacitly link or code.');
     await offerContact(c, i);
   }
 
@@ -43,10 +53,10 @@ class AddPerson extends StatelessWidget {
         child: Column(children: [
           QrCard(i.link),
           const SizedBox(height: 18),
-          Text('Let them scan this, or send your link.', textAlign: TextAlign.center, style: Theme.of(c).textTheme.bodyMedium!.copyWith(color: Tone.of(c).quiet)),
+          Text('If you are together, let them scan this from “Add someone” in Tacitly. If not, send them your link.', textAlign: TextAlign.center, style: Theme.of(c).textTheme.bodyMedium!.copyWith(color: Tone.of(c).quiet)),
           const SizedBox(height: 16),
           Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            OutlinedButton.icon(onPressed: () => copyText(c, i.link, 'Link copied'), icon: const Icon(LucideIcons.link, size: 16), label: const Text('Copy link')),
+            FilledButton.icon(onPressed: () => copyText(c, i.link, 'Link copied'), icon: const Icon(LucideIcons.link, size: 16), label: const Text('Copy link')),
             const SizedBox(width: 8),
             OutlinedButton.icon(onPressed: () => SharePlus.instance.share(ShareParams(text: i.link)), icon: const Icon(LucideIcons.share, size: 16), label: const Text('Share')),
           ]),
@@ -81,7 +91,7 @@ class _ScannerState extends State<Scanner> {
   @override
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: Colors.black,
-    appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white),
+    appBar: panelBar(context, const SizedBox.shrink(), back: Colors.black, front: Colors.white),
     body: Stack(alignment: Alignment.bottomCenter, children: [
       MobileScanner(
         onDetect: (b) {
@@ -159,8 +169,9 @@ class PeoplePicker extends StatelessWidget {
               v! ? picked.add(p.uid) : picked.remove(p.uid);
               onChanged();
             },
-            secondary: Avatar(p.label, size: 36),
+            secondary: Avatar(p.label, id: p.uid, size: 36),
             title: Text(p.label),
+            subtitle: p.nick.isEmpty || p.name.isEmpty ? null : Text('Calls themselves ${p.name}'),
           ),
       ]);
     },

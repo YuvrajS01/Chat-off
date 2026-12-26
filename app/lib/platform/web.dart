@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:js_interop';
 import 'dart:typed_data';
 
 import 'package:drift/wasm.dart';
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:http/http.dart' as http;
 import 'package:vodozemac/vodozemac.dart' as vod;
 import 'package:web/web.dart' as web;
@@ -55,6 +57,52 @@ Future<Uint8List> takeRecording(String path) async {
 String get defaultRelay {
   const set = String.fromEnvironment('RELAY');
   return set.isEmpty ? web.window.location.origin : set;
+}
+
+@JS('Date')
+extension type _Date._(JSObject _) implements JSObject {
+  external _Date(int y, int m, int d, int h);
+  external String toLocaleTimeString();
+}
+
+/// Whether this browser's language writes 21:00 rather than 9:00 PM.
+bool? get prefers24 => _Date(2020, 0, 1, 21).toLocaleTimeString().contains('21');
+
+/// True while files are being dragged over the page.
+final dragging = ValueNotifier(false);
+
+/// Files pasted or dropped onto the page.
+final Stream<List<({String name, String mime, int size, Future<Uint8List> Function() read})>> droppedFiles = _watchFiles();
+
+Stream<List<({String name, String mime, int size, Future<Uint8List> Function() read})>> _watchFiles() {
+  final out = StreamController<List<({String name, String mime, int size, Future<Uint8List> Function() read})>>.broadcast();
+  void take(web.Event e, web.DataTransfer? d) {
+    final all = d?.files;
+    if (all == null || all.length == 0) return;
+    e.preventDefault();
+    out.add([
+      for (var i = 0; i < all.length; i++)
+        if (all.item(i) case final f?) (name: f.name, mime: f.type, size: f.size, read: () async => (await f.arrayBuffer().toDart).toDart.asUint8List()),
+    ]);
+  }
+
+  Timer? gone;
+  final page = web.document;
+  page.addEventListener('paste', ((web.ClipboardEvent e) => take(e, e.clipboardData)).toJS);
+  page.addEventListener('dragover', ((web.DragEvent e) {
+    e.preventDefault(); // Otherwise the browser opens the file instead.
+    dragging.value = true;
+    // Browsers repeat this event while the pointer is over the page.
+    gone?.cancel();
+    gone = Timer(const Duration(milliseconds: 250), () => dragging.value = false);
+  }).toJS);
+  page.addEventListener('drop', ((web.DragEvent e) {
+    e.preventDefault();
+    gone?.cancel();
+    dragging.value = false;
+    take(e, e.dataTransfer);
+  }).toJS);
+  return out.stream;
 }
 
 Future<void> keepAlive({required bool mesh, required bool call}) async {}

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app.dart';
 import 'add.dart';
+import 'help.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -16,9 +17,10 @@ class Settings extends StatefulWidget {
 class _SettingsState extends State<Settings> {
   final e = App.i.engine;
 
-  Widget _toggle(String key, String title, String sub, {bool inverted = false, void Function(bool)? also}) => Live(
+  Widget _toggle(String key, IconData i, String title, String sub, {bool inverted = false, void Function(bool)? also}) => Live(
     query: () async => (await e.db.get(key) != null) != inverted,
     builder: (c, on) => SwitchListTile(
+      secondary: Icon(i, size: 18),
       title: Text(title),
       subtitle: Text(sub),
       value: on,
@@ -39,12 +41,12 @@ class _SettingsState extends State<Settings> {
         Live(
           query: () async => e.name,
           builder: (c, name) => ListTile(
-            leading: Avatar(name, size: 44),
+            leading: Avatar(name, id: e.uid, size: 44),
             title: Text(name, style: Theme.of(c).textTheme.titleMedium),
-            subtitle: Text(e.server.host),
+            subtitle: const Text('The name other people see'),
             trailing: icon(LucideIcons.pencil),
             onTap: () async {
-              final n = await askText(c, title: 'Your name', initial: name, action: 'Save');
+              final n = await askText(c, title: 'Your name', note: 'Everyone you chat with sees this name.', initial: name, action: 'Save');
               if (n != null && n.isNotEmpty) await e.rename(n);
             },
           ),
@@ -52,16 +54,16 @@ class _SettingsState extends State<Settings> {
       ]),
       const Group(title: 'Appearance', children: [_Appearance()]),
       Group(title: 'Privacy', children: [
-        _toggle('no_read', 'Read receipts', 'Let people see when you have read their messages', inverted: true),
-        _toggle('relay_only', 'Hide my IP address in calls', 'Send calls through the relay. May add a little delay', also: (v) => App.i.calls.relayOnly = v),
-        if (isAndroid) _toggle('hide_preview', 'Hide notification content', 'Show only that a message arrived'),
+        _toggle('no_read', LucideIcons.checkCheck, 'Read receipts', 'Let people see when you have read their messages', inverted: true),
+        _toggle('relay_only', LucideIcons.eyeOff, 'Hide my internet address in calls', 'Direct calls show it to the other person, and it hints at your rough location. This sends calls through the server instead, with a little delay', also: (v) => App.i.calls.relayOnly = v),
+        if (isAndroid) _toggle('hide_preview', LucideIcons.bell, 'Hide notification content', 'Show only that a message arrived'),
         ListTile(
-          title: const Text('Reset invite link'),
-          subtitle: const Text('People using an old link will need your approval'),
-          trailing: icon(LucideIcons.rotateCcw),
+          leading: icon(LucideIcons.rotateCcw),
+          title: const Text('Make a new invite link'),
+          subtitle: const Text('Do this if your link got around. Anyone using the old one will need your approval'),
           onTap: () async {
             await e.resetInvite();
-            if (context.mounted) toast(context, 'Your old link no longer adds people automatically');
+            if (context.mounted) toast(context, 'You have a new link. The old one now needs your approval');
           },
         ),
       ]),
@@ -70,8 +72,9 @@ class _SettingsState extends State<Settings> {
           ValueListenableBuilder(
             valueListenable: App.i.meshState,
             builder: (c, m, _) => SwitchListTile(
+              secondary: icon(LucideIcons.bluetooth),
               title: const Text('Nearby mode'),
-              subtitle: Text(m.problem ?? (m.on ? (m.near == 0 ? 'Looking for phones with Tacitly…' : 'Connected to ${m.near} nearby') : 'Send texts over Bluetooth, passed along by other Tacitly phones. Uses more battery')),
+              subtitle: Text(m.problem ?? (m.on ? (m.near == 0 ? 'Looking for phones with Tacitly…' : 'Connected to ${m.near} nearby') : 'Send texts over Bluetooth when there is no internet. Other phones with Tacitly pass them along. Uses more battery')),
               value: m.on,
               onChanged: App.i.setMesh,
             ),
@@ -79,11 +82,11 @@ class _SettingsState extends State<Settings> {
         ]),
       Group(title: 'Your account', children: [
         if (e.isPrimary) ...[
-          ListTile(leading: icon(LucideIcons.keyRound), title: const Text('Recovery phrase'), subtitle: const Text('The only way back in if you lose this phone'), trailing: more, onTap: () => go(context, const PhrasePage())),
+          ListTile(leading: icon(LucideIcons.keyRound), title: const Text('Recovery phrase'), subtitle: const Text('Twelve words that bring your account back if you lose this device'), trailing: more, onTap: () => go(context, const PhrasePage())),
           ListTile(
             leading: icon(LucideIcons.archive),
             title: const Text('Save a backup'),
-            subtitle: const Text('Messages and contacts, locked with your recovery phrase. Photos and files are not included'),
+            subtitle: const Text('A locked file with your messages and contacts, but not photos or files. It opens only with your recovery phrase'),
             onTap: () => attempt(context, () async {
               final d = await e.exportBackup();
               final n = DateTime.now();
@@ -91,8 +94,12 @@ class _SettingsState extends State<Settings> {
               if (u != null && context.mounted) toast(context, 'Backup saved');
             }),
           ),
-          ListTile(leading: icon(LucideIcons.monitorSmartphone), title: const Text('Linked devices'), subtitle: const Text('Use Tacitly in a browser'), trailing: more, onTap: () => go(context, const Devices())),
+          ListTile(leading: icon(LucideIcons.monitorSmartphone), title: const Text('Linked devices'), subtitle: const Text('Use this account on your computer'), trailing: more, onTap: () => go(context, const Devices())),
         ],
+      ]),
+      Group(title: 'About', children: [
+        ListTile(leading: icon(LucideIcons.circleQuestionMark), title: const Text('How Tacitly works'), subtitle: const Text('Codes, privacy and what to do if you lose your phone'), trailing: more, onTap: () => go(context, const Help())),
+        ListTile(leading: icon(LucideIcons.server), title: const Text('Your server'), trailing: Text(e.server.host, style: Theme.of(context).textTheme.bodyMedium!.copyWith(color: Tone.of(context).quiet))),
         ListTile(leading: icon(LucideIcons.scale), title: const Text('Open source licences'), trailing: more, onTap: () => showLicensePage(context: context, applicationName: 'Tacitly', applicationLegalese: 'AGPL-3.0')),
       ]),
       Group(children: [
@@ -103,7 +110,7 @@ class _SettingsState extends State<Settings> {
             final ok = await confirm(
               context,
               title: e.isPrimary ? 'Delete your account?' : 'Sign out?',
-              body: e.isPrimary ? 'This erases your messages here and your keys on the relay, and signs out linked devices. It cannot be undone.' : 'Messages on this device will be erased. Your phone keeps its copy.',
+              body: e.isPrimary ? 'This erases your messages on this device, removes your account from the server and signs out linked devices. It cannot be undone.' : 'Messages on this device will be erased. Your phone keeps its copy.',
               action: e.isPrimary ? 'Delete' : 'Sign out',
             );
             if (ok && context.mounted) await attempt(context, e.deleteAccount);
@@ -159,7 +166,7 @@ class PhrasePage extends StatelessWidget {
       Padding(
         padding: const EdgeInsets.symmetric(horizontal: 20),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Text('Write these twelve words on paper, in order. Anyone who has them can become you, and nobody can recover them for you.', style: x.bodyLarge),
+          Text('Write these twelve words on paper, in order, and keep them somewhere safe. If you lose this device, they are the only way to get your account back.\n\nNever share them. Anyone who has them can use your account.', style: x.bodyLarge),
           const SizedBox(height: 20),
           Container(
             padding: const EdgeInsets.all(20),
@@ -178,9 +185,20 @@ class PhrasePage extends StatelessWidget {
             ]),
           ),
           const SizedBox(height: 16),
+          FilledButton(
+            onPressed: () async {
+              await App.i.engine.db.set('phrase_saved', '1');
+              App.i.engine.refresh();
+              if (!context.mounted) return;
+              Navigator.pop(context);
+              toast(context, 'Good. Keep those words safe');
+            },
+            child: const Text('I have written them down'),
+          ),
+          const SizedBox(height: 8),
           OutlinedButton(
             onPressed: () => copyText(context, w.join(' '), 'Copied. Clear your clipboard after saving it'),
-            child: const Text('Copy'),
+            child: const Text('Copy instead'),
           ),
         ]),
       ),
@@ -200,7 +218,7 @@ class _DevicesState extends State<Devices> {
   Widget build(BuildContext context) => Panel(title: 'Linked devices', children: [
     Padding(
       padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-      child: Text('Open your relay’s address in a browser, choose “Link with your phone”, and scan the code it shows.', style: Theme.of(context).textTheme.bodyMedium),
+      child: Text('On your computer, open ${App.i.engine.server.host} in a browser and choose “Link with your phone”. Then scan the code it shows.', style: Theme.of(context).textTheme.bodyLarge),
     ),
     Live(
       query: App.i.engine.devices,

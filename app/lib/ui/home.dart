@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -7,6 +9,8 @@ import '../app.dart';
 import '../core/models.dart';
 import 'add.dart';
 import 'chat.dart';
+import 'details.dart';
+import 'help.dart';
 import 'settings.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -19,7 +23,8 @@ class Home extends StatefulWidget {
 
 class HomeState extends State<Home> {
   static HomeState? current;
-  String? _selected;
+  String? _selected, _at;
+  int _opened = 0;
 
   @override
   void initState() {
@@ -51,7 +56,12 @@ class HomeState extends State<Home> {
     return true;
   }
 
-  void select(String? id) => setState(() => _selected = id);
+  void select(String? id, {String? at}) => setState(() {
+    _selected = id;
+    _at = at;
+    // Going to a certain message starts the chat view afresh.
+    if (at != null) _opened++;
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -80,7 +90,7 @@ class HomeState extends State<Home> {
                     ]),
                   ]),
                 )
-              : ChatScreen(_selected!, key: ValueKey(_selected), pane: true),
+              : ChatScreen(_selected!, key: ValueKey((_selected, _opened)), at: _at, pane: true),
         ),
       ]),
     );
@@ -90,12 +100,13 @@ class HomeState extends State<Home> {
 String get _shortcut => defaultTargetPlatform == TargetPlatform.macOS || defaultTargetPlatform == TargetPlatform.iOS ? '⌘ K' : 'Ctrl K';
 
 /// Shows a chat beside the list on wide screens, or on top of it on phones.
-void openChat(BuildContext c, String id) {
+/// [at] is a message to go to.
+void openChat(BuildContext c, String id, {String? at}) {
   final h = HomeState.current;
   final nav = Navigator.of(c);
   nav.popUntil((r) => r.isFirst);
-  if (h != null && h.wide) return h.select(id);
-  nav.push(MaterialPageRoute<void>(builder: (_) => ChatScreen(id)));
+  if (h != null && h.wide) return h.select(id, at: at);
+  nav.push(MaterialPageRoute<void>(builder: (_) => ChatScreen(id, at: at)));
 }
 
 /// Finds a chat or runs an action, all from the keyboard.
@@ -109,6 +120,7 @@ Future<void> openCommands(BuildContext c) async {
     _Command('New group', () => go(c, const NewGroup()), icon: LucideIcons.users),
     _Command(dark ? 'Switch to light' : 'Switch to dark', () => App.i.setThemeMode(dark ? ThemeMode.light : ThemeMode.dark), icon: dark ? LucideIcons.sun : LucideIcons.moon),
     _Command('Settings', () => go(c, const Settings()), icon: LucideIcons.settings),
+    _Command('How Tacitly works', () => go(c, const Help()), icon: LucideIcons.circleQuestionMark),
   ];
   final pick = await showGeneralDialog<_Command>(
     context: c, barrierDismissible: true, barrierLabel: 'Close search', barrierColor: Color(dark ? 0x99000000 : 0x3318191B), transitionDuration: const Duration(milliseconds: 120), //
@@ -119,11 +131,14 @@ Future<void> openCommands(BuildContext c) async {
 }
 
 class _Command {
-  const _Command(this.label, this.run, {this.icon, this.chat});
+  const _Command(this.label, this.run, {this.icon, this.chat, this.msg});
   final String label;
   final VoidCallback run;
   final IconData? icon;
   final Chat? chat;
+
+  /// A message that matched, in [chat].
+  final Msg? msg;
 }
 
 class _Commands extends StatefulWidget {
@@ -136,13 +151,41 @@ class _Commands extends StatefulWidget {
 class _CommandsState extends State<_Commands> {
   String _text = '';
   int _at = 0;
+  List<_Command> _found = const [];
+  Timer? _wait;
+
+  void _type(String v) {
+    setState(() {
+      _text = v;
+      _at = 0;
+      if (v.trim().length < 2) _found = const [];
+    });
+    _wait?.cancel();
+    if (v.trim().length < 2) return;
+    // A pause in typing, so each letter does not start its own search.
+    _wait = Timer(const Duration(milliseconds: 160), () async {
+      final hits = await App.i.engine.search(v.trim());
+      final chats = {for (final k in widget.all) if (k.chat != null) k.chat!.id: k.chat!};
+      if (!mounted || v != _text) return;
+      setState(() => _found = [
+        for (final m in hits)
+          if (chats[m.chat] case final k?) _Command(k.title, () => openChat(context, k.id, at: m.id), chat: k, msg: m),
+      ]);
+    });
+  }
+
+  @override
+  void dispose() {
+    _wait?.cancel();
+    super.dispose();
+  }
 
   List<_Command> get _shown {
     final w = _text.trim().toLowerCase();
     if (w.isEmpty) return [...widget.all.where((k) => k.chat != null).take(6), ...widget.all.where((k) => k.chat == null)];
     // Names that start with the text come first.
     final hits = [for (final k in widget.all) if (k.label.toLowerCase().contains(w)) k];
-    return [...hits.where((k) => k.label.toLowerCase().startsWith(w)), ...hits.where((k) => !k.label.toLowerCase().startsWith(w))].take(9).toList();
+    return [...hits.where((k) => k.label.toLowerCase().startsWith(w)), ...hits.where((k) => !k.label.toLowerCase().startsWith(w))].take(6).followedBy(_found).toList();
   }
 
   KeyEventResult _key(FocusNode _, KeyEvent e) {
@@ -173,13 +216,10 @@ class _CommandsState extends State<_Commands> {
                 child: TextField(
                   autofocus: true,
                   style: x.bodyLarge!.copyWith(fontSize: 16),
-                  onChanged: (v) => setState(() {
-                    _text = v;
-                    _at = 0;
-                  }),
+                  onChanged: _type,
                   onSubmitted: (_) => shown.isEmpty ? null : Navigator.pop(context, shown[_at]),
                   decoration: const InputDecoration(
-                    hintText: 'Find a chat or an action', filled: false, border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none, //
+                    hintText: 'Search chats and messages', filled: false, border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none, //
                     contentPadding: EdgeInsets.symmetric(horizontal: 18, vertical: 18),
                   ),
                 ),
@@ -191,20 +231,27 @@ class _CommandsState extends State<_Commands> {
                   child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                     if (shown.isEmpty) Padding(padding: const EdgeInsets.all(18), child: Text('Nothing matches “${_text.trim()}”.', style: x.bodyMedium!.copyWith(color: t.quiet))),
                     for (final (i, k) in shown.indexed) ...[
-                      if (i > 0 && k.chat == null && shown[i - 1].chat != null) const Padding(padding: EdgeInsets.symmetric(vertical: 6), child: Divider()),
+                      if (i > 0 && k.msg == null && k.chat == null && shown[i - 1].chat != null) const Padding(padding: EdgeInsets.symmetric(vertical: 6), child: Divider()),
+                      if (k.msg != null && (i == 0 || shown[i - 1].msg == null)) Padding(padding: const EdgeInsets.fromLTRB(12, 12, 12, 6), child: Text('Messages', style: x.labelSmall!.copyWith(fontWeight: FontWeight.w500))),
                       MouseRegion(
                         onEnter: (_) => setState(() => _at = i),
                         child: InkWell(
                           onTap: () => Navigator.pop(context, k),
                           borderRadius: BorderRadius.circular(10),
                           child: Container(
-                            height: 46, padding: const EdgeInsets.symmetric(horizontal: 12), //
+                            height: k.msg == null ? 46 : 56, padding: const EdgeInsets.symmetric(horizontal: 12), //
                             decoration: BoxDecoration(color: i == _at ? t.fill : null, borderRadius: BorderRadius.circular(10)),
                             child: Row(children: [
-                              SizedBox(width: 28, child: Center(child: k.chat != null ? Avatar(k.label, size: 28, group: k.chat!.isGroup) : Icon(k.icon, size: 18, color: t.quiet))),
+                              SizedBox(width: 28, child: Center(child: k.chat != null ? Avatar(k.label, id: k.chat!.id, size: 28, group: k.chat!.isGroup) : Icon(k.icon, size: 18, color: t.quiet))),
                               const SizedBox(width: 12),
-                              Expanded(child: Text(k.label, overflow: TextOverflow.ellipsis, style: x.bodyMedium!.copyWith(fontWeight: FontWeight.w500))),
-                              if (i == _at) Icon(LucideIcons.cornerDownLeft, size: 15, color: t.quiet),
+                              Expanded(
+                                child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                  Text(k.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: x.bodyMedium!.copyWith(fontWeight: FontWeight.w500, height: 1.35)),
+                                  if (k.msg != null) _Match(k.msg!.text, _text.trim()),
+                                ]),
+                              ),
+                              if (k.msg != null) Padding(padding: const EdgeInsets.only(left: 8), child: Text(shortTime(k.msg!.ts), style: x.labelSmall)),
+                              if (i == _at && k.msg == null) Icon(LucideIcons.cornerDownLeft, size: 15, color: t.quiet),
                             ]),
                           ),
                         ),
@@ -217,6 +264,27 @@ class _CommandsState extends State<_Commands> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The part of a message around the words that were searched for.
+class _Match extends StatelessWidget {
+  const _Match(this.text, this.words);
+  final String text, words;
+  @override
+  Widget build(BuildContext context) {
+    final t = Tone.of(context), x = Theme.of(context).textTheme;
+    final flat = text.replaceAll('\n', ' '), at = flat.toLowerCase().indexOf(words.toLowerCase());
+    if (at < 0 || at + words.length > flat.length) return Text(flat, maxLines: 1, overflow: TextOverflow.ellipsis, style: x.bodySmall);
+    final from = at < 24 ? 0 : flat.indexOf(' ', at - 20).clamp(0, at);
+    return Text.rich(
+      TextSpan(children: [
+        TextSpan(text: '${from > 0 ? '…' : ''}${flat.substring(from, at)}'),
+        TextSpan(text: flat.substring(at, at + words.length), style: TextStyle(color: t.ink, fontWeight: FontWeight.w600)),
+        TextSpan(text: flat.substring(at + words.length)),
+      ]),
+      maxLines: 1, overflow: TextOverflow.ellipsis, style: x.bodySmall!.copyWith(height: 1.35), //
     );
   }
 }
@@ -246,7 +314,7 @@ class ChatList extends StatelessWidget {
             child: InkWell(
               customBorder: const CircleBorder(),
               onTap: () => go(context, const Settings()),
-              child: Padding(padding: const EdgeInsets.all(5), child: Live(query: () async => App.i.engine.name, builder: (_, n) => Avatar(n, size: 30))),
+              child: Padding(padding: const EdgeInsets.all(5), child: Live(query: () async => App.i.engine.name, builder: (_, n) => Avatar(n, id: App.i.engine.uid, size: 30))),
             ),
           ),
         ]),
@@ -277,6 +345,7 @@ class ChatList extends StatelessWidget {
         ),
       ),
       const _StatusLine(),
+      const _SavePhrase(),
       Expanded(
         child: Live(
           query: () async => (await App.i.engine.chats(), await App.i.engine.peers('in')),
@@ -295,8 +364,50 @@ class ChatList extends StatelessWidget {
   }
 }
 
-class _StatusLine extends StatelessWidget {
+/// Says so when something needs attention. Short drops in the connection are
+/// normal and pass by themselves, so those are not mentioned.
+class _StatusLine extends StatefulWidget {
   const _StatusLine();
+  @override
+  State<_StatusLine> createState() => _StatusLineState();
+}
+
+class _StatusLineState extends State<_StatusLine> {
+  late final StreamSubscription _sub;
+  Timer? _wait;
+  bool _long = false;
+
+  void _check() {
+    if (App.i.engine.online) {
+      _wait?.cancel();
+      _wait = null;
+      if (_long && mounted) setState(() => _long = false);
+    } else {
+      _wait ??= Timer(const Duration(seconds: 4), () => mounted ? setState(() => _long = true) : null);
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _sub = App.i.engine.changes.listen((_) => _check());
+    _check();
+  }
+
+  @override
+  void dispose() {
+    _wait?.cancel();
+    _sub.cancel();
+    super.dispose();
+  }
+
+  Future<void> _code(BuildContext c) async {
+    final v = await askText(c, title: 'Enter your join code', note: 'The person who invited you to Tacitly has it. You only need it once.', action: 'Continue', max: 100);
+    if (v == null || v.isEmpty) return;
+    await App.i.engine.db.set('code', v);
+    App.i.engine.reconnect();
+  }
+
   @override
   Widget build(BuildContext context) => Live(
     query: () async => (App.i.engine.online, App.i.engine.problem),
@@ -305,39 +416,68 @@ class _StatusLine extends StatelessWidget {
       builder: (c, mesh, _) {
         final (online, problem) = d;
         final near = mesh.near == 1 ? '1 phone nearby' : '${mesh.near} phones nearby';
-        final text = problem == 'join_code'
-            ? 'This relay needs a join code. Tap to enter it.'
+        final code = problem == 'join_code';
+        final text = code
+            ? 'Almost done. Enter the join code you were given to start chatting.'
             : problem == 'rate' || problem == 'internal' || problem == 'full' || problem == 'timeout'
-            ? 'The relay is busy. Trying again shortly.'
+            ? 'The server is busy. Trying again shortly.'
             : problem != null
-            ? 'The relay refused this account ($problem).'
+            ? 'The server did not accept this account ($problem).'
             : online
             ? (mesh.on && mesh.near > 0 ? near : null)
-            : (mesh.on ? 'Offline, $near' : 'Offline. Messages will send when you reconnect.');
+            : !_long
+            ? null
+            : (mesh.on ? 'No internet, $near' : 'No internet. Your messages will send when you are back online.');
         if (text == null) return const SizedBox.shrink();
-        return InkWell(
-          onTap: problem == 'join_code'
-              ? () async {
-                  final v = await askText(c, title: 'Join code', action: 'Continue', max: 100);
-                  if (v == null) return;
-                  await App.i.engine.db.set('code', v);
-                  App.i.engine.reconnect();
-                }
-              : null,
-          child: Container(
-            width: double.infinity,
-            margin: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(color: Tone.of(c).fill, borderRadius: BorderRadius.circular(10)),
-            child: Row(children: [
-              Icon(problem == 'join_code' ? LucideIcons.keyRound : (online && problem == null ? LucideIcons.bluetooth : LucideIcons.cloudOff), size: 16, color: Tone.of(c).quiet),
-              const SizedBox(width: 10),
-              Expanded(child: Text(text, style: Theme.of(c).textTheme.bodySmall!.copyWith(color: Tone.of(c).ink))),
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+          child: Semantics(
+            liveRegion: true,
+            child: Notice(code ? LucideIcons.keyRound : (online && problem == null ? LucideIcons.bluetooth : LucideIcons.cloudOff), text, children: [
+              if (code) Padding(padding: const EdgeInsets.only(top: 10), child: FilledButton(style: _small, onPressed: () => _code(c), child: const Text('Enter join code'))),
             ]),
           ),
         );
       },
     ),
+  );
+}
+
+const _small = ButtonStyle(minimumSize: WidgetStatePropertyAll(Size(0, 38)), padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 14)));
+
+/// Asks once there is something to lose, and again a week after "Later".
+class _SavePhrase extends StatelessWidget {
+  const _SavePhrase();
+  @override
+  Widget build(BuildContext context) => Live(
+    query: () async {
+      final e = App.i.engine;
+      if (!e.isPrimary || await e.db.get('phrase_saved') != null) return false;
+      final later = int.tryParse(await e.db.get('phrase_later') ?? '') ?? 0;
+      return DateTime.now().millisecondsSinceEpoch > later && await e.db.one('SELECT 1 AS x FROM chats LIMIT 1') != null;
+    },
+    builder: (c, ask) => !ask
+        ? const SizedBox.shrink()
+        : Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+            child: Notice(LucideIcons.lifeBuoy, 'Write down your recovery phrase. Without it, a lost device means a lost account.', children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Row(children: [
+                  FilledButton(style: _small, onPressed: () => go(c, const PhrasePage()), child: const Text('Show it')),
+                  const SizedBox(width: 6),
+                  TextButton(
+                    style: _small,
+                    onPressed: () async {
+                      await App.i.engine.db.set('phrase_later', '${DateTime.now().add(const Duration(days: 7)).millisecondsSinceEpoch}');
+                      App.i.engine.refresh();
+                    },
+                    child: const Text('Later'),
+                  ),
+                ]),
+              ),
+            ]),
+          ),
   );
 }
 
@@ -358,9 +498,11 @@ class _Empty extends StatelessWidget {
           const SizedBox(height: 20),
           Text('Add your first contact', textAlign: TextAlign.center, style: x.titleLarge),
           const SizedBox(height: 6),
-          Text('Let them scan your code, or send them your link.', textAlign: TextAlign.center, style: x.bodyMedium!.copyWith(color: t.quiet)),
+          Text('Send them your link, or let them scan your code if you are together.', textAlign: TextAlign.center, style: x.bodyMedium!.copyWith(color: t.quiet)),
           const SizedBox(height: 20),
           FilledButton(onPressed: () => go(context, const AddPerson()), child: const Text('Add someone')),
+          const SizedBox(height: 4),
+          TextButton(style: TextButton.styleFrom(foregroundColor: t.quiet), onPressed: () => go(context, const Help()), child: const Text('How Tacitly works')),
         ]),
       ),
     );
@@ -380,10 +522,11 @@ class _Request extends StatelessWidget {
       decoration: BoxDecoration(color: t.raised, borderRadius: BorderRadius.circular(12), border: Border.all(color: t.line)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
-          Avatar(p.label, size: 32),
+          Avatar(p.label, id: p.uid, size: 32),
           const SizedBox(width: 11),
           Expanded(child: Text('${p.label} wants to chat', style: x.labelLarge)),
         ]),
+        Namesake(p, padding: const EdgeInsets.only(top: 12)),
         const SizedBox(height: 13),
         Row(children: [
           Expanded(child: OutlinedButton(style: small, onPressed: () => attempt(context, () => App.i.engine.block(p.uid)), child: const Text('Block'))),
@@ -399,12 +542,50 @@ class _Row extends StatelessWidget {
   const _Row(this.c, {required this.selected, required this.wide});
   final Chat c;
   final bool selected, wide;
+
+  Future<void> _menu(BuildContext context) async {
+    final v = await pickOne(context, [
+      Pick(c.muted ? LucideIcons.bell : LucideIcons.bellOff, c.muted ? 'Unmute' : 'Mute', 0),
+      if (!c.isGroup) const Pick(LucideIcons.tag, 'Set a nickname', 1),
+      Pick(LucideIcons.info, c.isGroup ? 'Group details' : 'Contact details', 2),
+      if (c.unread > 0) const Pick(LucideIcons.checkCheck, 'Mark as read', 3),
+    ]);
+    if (v == null || !context.mounted) return;
+    switch (v) {
+      case 0:
+        await App.i.engine.setMuted(c.id, !c.muted);
+      case 1:
+        await editNick(context, c.peer!);
+      case 2:
+        await go(context, Details(c.id));
+      case 3:
+        await App.i.engine.markRead(c.id);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = Tone.of(context), x = Theme.of(context).textTheme;
-    final p = c.preview, unread = c.unread > 0;
+    // The open chat is being read already.
+    final p = c.preview, unread = c.unread > 0 && !selected;
     final mine = p != null && p.sender == App.i.engine.uid && p.kind != 'info' && p.kind != 'call';
-    final line = p == null ? (c.peer?.state == 'out' ? 'Waiting for them to accept' : 'No messages yet') : p.summary;
+    final draft = selected ? '' : (Composer.drafts[c.id] ?? '').trim();
+    final line = draft.isNotEmpty
+        ? draft
+        : p == null
+        ? (c.peer?.state == 'out' ? 'Waiting for them to accept' : 'Say hello')
+        : '${c.by.isEmpty || p.kind == 'info' ? '' : '${c.by}: '}${p.summary}';
+    final icon = draft.isNotEmpty || p == null
+        ? null
+        : p.kind == 'call'
+        ? (p.body['missed'] == 1 ? LucideIcons.phoneMissed : (p.body['video'] == 1 ? LucideIcons.video : LucideIcons.phone))
+        : p.isVoice
+        ? LucideIcons.mic
+        : p.isImage
+        ? LucideIcons.image
+        : p.kind == 'file'
+        ? LucideIcons.paperclip
+        : null;
     return Padding(
       padding: const EdgeInsets.only(bottom: 1),
       child: Material(
@@ -413,10 +594,12 @@ class _Row extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: () => openChat(context, c.id),
+          onLongPress: () => _menu(context),
+          onSecondaryTap: () => _menu(context),
           child: Padding(
             padding: EdgeInsets.symmetric(horizontal: wide ? 10 : 12, vertical: wide ? 9 : 12),
             child: Row(children: [
-              Avatar(c.title, size: wide ? 36 : 44, group: c.isGroup),
+              Avatar(c.title, id: c.id, size: wide ? 36 : 44, group: c.isGroup),
               SizedBox(width: wide ? 11 : 13),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -428,7 +611,9 @@ class _Row extends StatelessWidget {
                   ]),
                   const SizedBox(height: 2),
                   Row(children: [
-                    if (mine) Padding(padding: const EdgeInsets.only(right: 5), child: Tick(p.status)),
+                    if (draft.isNotEmpty) Text('Draft: ', style: (wide ? x.bodySmall! : x.bodyMedium!).copyWith(height: 1.4, color: t.signal)),
+                    if (mine && draft.isEmpty) Padding(padding: const EdgeInsets.only(right: 5), child: Tick(p.status)),
+                    if (icon != null) Padding(padding: const EdgeInsets.only(right: 5), child: Icon(icon, size: 13, color: t.quiet)),
                     Expanded(child: Text(line.replaceAll('\n', ' '), maxLines: 1, overflow: TextOverflow.ellipsis, style: (wide ? x.bodySmall! : x.bodyMedium!).copyWith(height: 1.4, color: unread ? t.ink : t.quiet))),
                     if (unread)
                       Semantics(
