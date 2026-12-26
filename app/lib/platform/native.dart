@@ -122,6 +122,9 @@ Future<void> secureScreen(bool on) async {
   if (Platform.isAndroid) await _system.invokeMethod('secureScreen', on).catchError((_) {});
 }
 
+/// Asks for the phone's own lock. Null when it has none.
+Future<bool?> screenLock() async => Platform.isAndroid ? await _system.invokeMethod<bool>('screenLock').catchError((_) => false) : null;
+
 /// Copies without a preview, and forgets it after a minute. False where only an
 /// ordinary copy is possible.
 Future<bool> copySecret(String s) async {

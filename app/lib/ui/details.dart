@@ -3,8 +3,11 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app.dart';
 import '../core/models.dart';
+import '../core/calls.dart';
 import 'add.dart';
+import 'chat.dart' show FileCard, Photo;
 import 'home.dart';
+import 'photo.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -76,23 +79,50 @@ class Details extends StatelessWidget {
         if (p?.verified ?? false) 'Safety code checked',
       ].join('\n');
 
-      return Panel(title: g == null ? 'Contact' : 'Group', children: [
-        Center(child: Avatar(chat.title, id: chat.id, size: 80, group: chat.isGroup)),
+      final canCall = g == null ? p!.state == 'contact' : inside && g.members.length > 1 && g.members.length <= Calls.maxPeople;
+      void call(bool video) => e.online ? App.i.calls.start(id, withVideo: video) : toast(c, 'Calls need a connection.');
+
+      return Panel(title: chat.isNotes ? 'Notes to self' : g == null ? 'Contact' : 'Group', children: [
+        Center(
+          child: Semantics(
+            button: admin || e.photo(id) != null, label: admin ? 'Change group photo' : 'View photo', //
+            child: InkWell(
+              customBorder: g == null ? const CircleBorder() : RoundedRectangleBorder(borderRadius: BorderRadius.circular(25)),
+              onTap: admin ? () => changePhoto(c, id, group: true) : (e.photo(id) == null ? null : () => viewPhoto(c, id, chat.title)),
+              child: Stack(clipBehavior: Clip.none, children: [
+                Avatar(chat.title, id: chat.id, size: 96, group: chat.isGroup),
+                if (admin) const Positioned(right: -4, bottom: -4, child: EditBadge()),
+              ]),
+            ),
+          ),
+        ),
         const SizedBox(height: 14),
         Text(chat.title, textAlign: TextAlign.center, style: x.headlineSmall),
         if (note.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(note, textAlign: TextAlign.center, style: x.bodySmall)),
-        const SizedBox(height: 26),
+        const SizedBox(height: 20),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+          child: Row(children: [
+            for (final (i, (icon, label, tap)) in [
+              if (canCall) (LucideIcons.phone, 'Call', () => call(false)),
+              if (canCall) (LucideIcons.video, 'Video', () => call(true)),
+              (LucideIcons.search, 'Search', () => openCommands(c, within: chat)),
+              (LucideIcons.images, 'Media', () => go(c, Media(chat))),
+            ].indexed) ...[if (i > 0) const SizedBox(width: 8), Expanded(child: _Quick(icon, label, tap))],
+          ]),
+        ),
         if (p != null) Namesake(p, padding: const EdgeInsets.fromLTRB(16, 0, 16, 16)),
         Group(children: [
-          if (p != null)
+          if (p != null && !p.isSelf)
             ListTile(
               leading: const Icon(LucideIcons.tag, size: 18), title: const Text('Nickname'), subtitle: const Text('Only you see it'), //
               trailing: Text(p.nick.isEmpty ? 'None' : p.nick, style: x.bodyMedium!.copyWith(color: t.quiet)), onTap: () => editNick(c, p),
             ),
-          SwitchListTile(secondary: const Icon(LucideIcons.bellOff, size: 18), title: const Text('Mute notifications'), value: chat.muted, onChanged: (v) => e.setMuted(id, v)),
+          SwitchListTile(secondary: const Icon(LucideIcons.pin, size: 18), title: const Text('Pin to top'), value: chat.pinned, onChanged: (v) => e.setPinned(id, v)),
+          if (!chat.isNotes) SwitchListTile(secondary: const Icon(LucideIcons.bellOff, size: 18), title: const Text('Mute notifications'), value: chat.muted, onChanged: (v) => e.setMuted(id, v)),
           if (inside)
             ListTile(leading: const Icon(LucideIcons.timer, size: 18), title: const Text('Disappearing messages'), trailing: Text(_timers[chat.timer] ?? '${chat.timer} s', style: x.bodyMedium!.copyWith(color: t.quiet)), onTap: () => _timer(c, chat.timer)),
-          if (p != null) ListTile(leading: const Icon(LucideIcons.shieldCheck, size: 18), title: const Text('Safety code'), subtitle: const Text('Make sure this really is them'), trailing: more, onTap: () => go(c, Safety(p))),
+          if (p != null && !p.isSelf) ListTile(leading: const Icon(LucideIcons.shieldCheck, size: 18), title: const Text('Safety code'), subtitle: const Text('Make sure this really is them'), trailing: more, onTap: () => go(c, Safety(p))),
           if (admin)
             ListTile(
               leading: const Icon(LucideIcons.pencil, size: 18),
@@ -114,12 +144,12 @@ class Details extends StatelessWidget {
               if (await confirm(c, title: 'Leave ${g.name}?', body: 'You will stop getting its messages.', action: 'Leave') && c.mounted) await attempt(c, () => e.leaveGroup(id));
             }),
           danger(LucideIcons.trash2, inside && g != null ? 'Clear messages' : 'Delete chat', () async {
-            if (!await confirm(c, title: 'Delete these messages?', body: 'They are erased from this device. Other people keep their copies.', action: 'Delete')) return;
+            if (!await confirm(c, title: 'Delete these messages?', body: chat.isNotes ? 'They are erased from this device. Linked devices keep their copies.' : 'They are erased from this device. Other people keep their copies.', action: 'Delete')) return;
             await e.deleteChat(id);
             HomeState.current?.select(null);
             leavePage();
           }),
-          if (p != null)
+          if (p != null && !p.isSelf)
             danger(LucideIcons.ban, p.state == 'blocked' ? 'Unblock' : 'Block', () async {
               final on = p.state != 'blocked';
               if (on && !await confirm(c, title: 'Block ${p.label}?', body: 'Their messages and calls will be ignored. They are not told.', action: 'Block')) return;
@@ -167,6 +197,89 @@ class Details extends StatelessWidget {
                 ),
         );
       },
+    );
+  }
+}
+
+/// A small pencil on a photo that can be changed.
+class EditBadge extends StatelessWidget {
+  const EditBadge({super.key, this.size = 30});
+  final double size;
+  @override
+  Widget build(BuildContext context) {
+    final t = Tone.of(context);
+    return Container(
+      width: size, height: size, //
+      decoration: BoxDecoration(color: t.ink, shape: BoxShape.circle, border: Border.all(color: t.paper, width: 2.5)),
+      child: Icon(LucideIcons.camera, size: size * .45, color: t.paper),
+    );
+  }
+}
+
+class _Quick extends StatelessWidget {
+  const _Quick(this.icon, this.label, this.onTap);
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) {
+    final t = Tone.of(context);
+    return Material(
+      color: t.raised,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: t.line)),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Column(children: [Icon(icon, size: 19, color: t.ink), const SizedBox(height: 7), Text(label, style: Theme.of(context).textTheme.labelMedium)]),
+        ),
+      ),
+    );
+  }
+}
+
+/// Every photo and file in a chat.
+class Media extends StatelessWidget {
+  const Media(this.chat, {super.key});
+  final Chat chat;
+  @override
+  Widget build(BuildContext context) {
+    final t = Tone.of(context), x = Theme.of(context).textTheme;
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: panelBar(
+          context, const Text('Photos and files'),
+          bottom: TabBar(
+            tabs: const [Tab(text: 'Photos', height: 42), Tab(text: 'Files', height: 42)], //
+            labelStyle: x.labelLarge, unselectedLabelStyle: x.labelLarge, labelColor: t.ink, unselectedLabelColor: t.quiet, indicatorColor: t.ink, indicatorSize: TabBarIndicatorSize.label, dividerColor: t.line,
+          ),
+        ),
+        body: Live(
+          query: () => App.i.engine.media(chat.id),
+          builder: (c, all) {
+            final photos = [for (final m in all) if (m.isImage) m], files = [for (final m in all) if (!m.isImage && !m.isVoice) m];
+            Widget none(IconData i, String s) => Center(child: Column(mainAxisSize: MainAxisSize.min, children: [Icon(i, size: 24, color: t.quiet), const SizedBox(height: 12), Text(s, style: x.bodyMedium!.copyWith(color: t.quiet))]));
+            return TabBarView(children: [
+              photos.isEmpty
+                  ? none(LucideIcons.image, 'No photos yet')
+                  : GridView.builder(
+                      padding: const EdgeInsets.all(3),
+                      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 150, mainAxisSpacing: 3, crossAxisSpacing: 3),
+                      itemCount: photos.length,
+                      itemBuilder: (_, i) => Photo(photos[i], key: ValueKey(photos[i].id), tile: true),
+                    ),
+              files.isEmpty
+                  ? none(LucideIcons.fileText, 'No files yet')
+                  : ListView.separated(
+                      padding: const EdgeInsets.all(16), itemCount: files.length, separatorBuilder: (_, _) => const SizedBox(height: 8), //
+                      itemBuilder: (_, i) => FileCard(files[i], note: dayLabel(files[i].ts)),
+                    ),
+            ]);
+          },
+        ),
+      ),
     );
   }
 }

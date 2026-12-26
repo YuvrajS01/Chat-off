@@ -43,6 +43,50 @@ class App with WidgetsBindingObserver {
     await engine.db.set('accent', a.name);
   }
 
+  /// True while the screen lock has to be passed first. Android only.
+  final locked = ValueNotifier(false);
+  bool _lock = false, _asking = false, _privateScreen = false;
+  int _covers = 0;
+  DateTime? _left;
+
+  /// Turning the lock on asks for it once, so nobody is locked out by surprise.
+  /// False when the phone has no screen lock to ask for.
+  Future<bool> setLock(bool on) async {
+    final passed = on ? await _ask() : false;
+    _lock = passed ?? false;
+    await engine.db.set('lock', _lock ? '1' : null);
+    engine.refresh();
+    return passed != null;
+  }
+
+  // Asking puts another screen in front, which must not count as leaving.
+  Future<bool?> _ask() async {
+    _asking = true;
+    try {
+      return await screenLock();
+    } finally {
+      _asking = false;
+      _left = null;
+    }
+  }
+
+  Future<void> unlock() async {
+    if (_asking) return;
+    // Without a screen lock on the phone there is nothing to wait for.
+    if (await _ask() ?? true) locked.value = false;
+  }
+
+  void setPrivateScreen(bool on) {
+    _privateScreen = on;
+    secureScreen(on || _covers > 0);
+  }
+
+  /// Keeps one page off screenshots, whatever the setting says.
+  void coverScreen(bool on) {
+    _covers += on ? 1 : -1;
+    secureScreen(_privateScreen || _covers > 0);
+  }
+
   bool _visible = true;
 
   /// The chat on screen, which should not also raise notifications.
@@ -81,6 +125,8 @@ class App with WidgetsBindingObserver {
     });
     a.themeMode.value = ThemeMode.values.asNameMap()[await a.engine.db.get('theme')] ?? ThemeMode.system;
     a.accent.value = Accent.values.asNameMap()[await a.engine.db.get('accent')] ?? Accent.blue;
+    a._lock = a.locked.value = isAndroid && await a.engine.db.get('lock') != null;
+    if (await a.engine.db.get('private_screen') != null) a.setPrivateScreen(true);
     await a.engine.open();
     if (await a.engine.db.get('mesh') != null) unawaited(a.setMesh(true));
     return a;
@@ -90,6 +136,11 @@ class App with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _visible = state == AppLifecycleState.resumed;
     if (_visible) engine.poke();
+    if (state == AppLifecycleState.paused && !_asking) _left ??= DateTime.now();
+    if (_visible && !_asking) {
+      if (_lock && _left != null && DateTime.now().difference(_left!).inSeconds >= 60) locked.value = true;
+      _left = null;
+    }
   }
 
   Future<void> _notify(Msg m) async {

@@ -1,7 +1,10 @@
 package io.github.yuvrajs01.tacitly
 
+import android.app.Activity
+import android.app.KeyguardManager
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Intent
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -13,6 +16,7 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private var mesh: BleMesh? = null
+    private var unlocking: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -40,6 +44,7 @@ class MainActivity : FlutterActivity() {
                     else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
                     result.success(null)
                 }
+                "screenLock" -> screenLock(result)
                 "copySecret" -> {
                     copySecret(call.arguments as String)
                     result.success(null)
@@ -47,6 +52,30 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+    }
+
+    /// The system's own screen, which takes a fingerprint, face, PIN or pattern.
+    @Suppress("DEPRECATION")
+    private fun screenLock(result: MethodChannel.Result) {
+        val ask = getSystemService(KeyguardManager::class.java).createConfirmDeviceCredentialIntent("Tacitly is locked", null)
+        if (ask == null) return result.success(null) // The phone has no screen lock.
+        unlocking?.success(false)
+        unlocking = result
+        startActivityForResult(ask, UNLOCK)
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == UNLOCK) {
+            unlocking?.success(resultCode == Activity.RESULT_OK)
+            unlocking = null
+            return
+        }
+        super.onActivityResult(requestCode, resultCode, data)
+    }
+
+    private companion object {
+        const val UNLOCK = 7301
     }
 
     private fun copySecret(text: String) {

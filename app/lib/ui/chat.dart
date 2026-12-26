@@ -1,27 +1,30 @@
 import 'dart:async';
-import 'dart:math' show min;
 import 'dart:ui' as ui;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart' show TapGestureRecognizer;
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:record/record.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../app.dart';
 import '../core/calls.dart';
+import '../core/emoji.dart';
 import '../core/models.dart';
 import '../core/photo.dart';
 import '../platform/platform.dart';
 import 'details.dart';
+import 'emoji.dart';
 import 'home.dart';
+import 'message.dart';
+import 'photo.dart';
 import 'theme.dart';
+import 'typing.dart';
 import 'widgets.dart';
+import 'words.dart';
 
 export 'home.dart' show openChat;
 
@@ -141,7 +144,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final t = Tone.of(context), x = Theme.of(context).textTheme;
+    final t = Tone.of(context), x = Theme.of(context).textTheme, wide = isWide(context);
     return Live(
       id: _limit,
       empty: const Scaffold(),
@@ -155,10 +158,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       builder: (c, d) {
         final (chat, msgs, twin, names, quotes) = d;
         if (chat == null) return const Scaffold();
+        final latest = msgs.where((k) => k.sender == App.i.engine.uid && k.kind != 'call' && k.kind != 'info').firstOrNull?.id;
+        final places = {for (final (i, m) in msgs.indexed) m.id: i};
         final g = chat.group;
         final canCall = g == null ? chat.peer!.state == 'contact' : g.has(App.i.engine.uid) && g.members.length <= Calls.maxPeople && g.members.length > 1;
         final sub = g != null
             ? '${g.members.length} ${g.members.length == 1 ? 'member' : 'members'}'
+            : chat.isNotes
+            ? 'Only on your own devices'
             : twin != null
             ? 'You have another ${twin.label}'
             : chat.peer!.verified
@@ -168,7 +175,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           appBar: AppBar(
             automaticallyImplyLeading: !widget.pane,
             titleSpacing: widget.pane ? 10 : 0,
-            title: InkWell(
+            title: Semantics(container: true, button: true, child: InkWell(
               borderRadius: BorderRadius.circular(10),
               onTap: () => go(c, Details(widget.id)),
               child: Padding(
@@ -179,18 +186,22 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   Flexible(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(chat.title, overflow: TextOverflow.ellipsis, style: x.titleMedium!.copyWith(height: 1.2)),
-                      if (sub != null || chat.timer > 0)
-                        Text([?sub, if (chat.timer > 0) 'disappearing messages'].join(', '), overflow: TextOverflow.ellipsis, style: x.labelSmall),
+                      Typing(chat.id, builder: (_, who) {
+                        if (who.isNotEmpty) return Text('${typingText(who, names, group: chat.isGroup)}…', overflow: TextOverflow.ellipsis, style: x.labelSmall!.copyWith(color: t.signal));
+                        if (sub == null && chat.timer == 0) return const SizedBox.shrink();
+                        return Text([?sub, if (chat.timer > 0) 'disappearing messages'].join(', '), overflow: TextOverflow.ellipsis, style: x.labelSmall);
+                      }),
                     ]),
                   ),
                 ]),
               ),
-            ),
+            )),
             actions: [
               if (canCall) ...[
                 Tool('Voice call', LucideIcons.phone, () => _call(false), color: t.ink),
                 Tool('Video call', LucideIcons.video, () => _call(true), color: t.ink),
               ],
+              if (wide && msgs.isNotEmpty) Tool('Search this chat', LucideIcons.search, () => openCommands(c, within: chat), color: t.ink),
               const SizedBox(width: 8),
             ],
             bottom: const PreferredSize(preferredSize: Size.fromHeight(1), child: Divider()),
@@ -209,11 +220,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                       padding: EdgeInsets.symmetric(vertical: 12, horizontal: _margin(c)),
                       itemCount: msgs.length,
                       // Keeps a playing voice message going when a new one arrives.
-                      findChildIndexCallback: (k) {
-                        final i = msgs.indexWhere((m) => m.id == (k as ValueKey<String>).value);
-                        return i < 0 ? null : i;
-                      },
-                      itemBuilder: (c, i) => _item(c, chat, msgs, names, quotes, i),
+                      findChildIndexCallback: (k) => places[(k as ValueKey<String>).value],
+                      itemBuilder: (c, i) => _item(c, chat, msgs, names, quotes, i, latest),
                     ),
                   Positioned(
                     right: _margin(c), bottom: 10, //
@@ -225,6 +233,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   ),
                 ]),
               ),
+              _TypingLine(chat, names, margin: _margin(c)),
               Padding(padding: EdgeInsets.symmetric(horizontal: _margin(c) - 16), child: _bottom(c, chat, t, x)),
             ])),
           ),
@@ -285,7 +294,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   static (String, String) _quoted(Map<String, String> names, Msg? q) =>
       q == null ? ('', 'Message not available') : (q.sender == App.i.engine.uid ? 'You' : names[q.sender] ?? '', q.summary);
 
-  Widget _item(BuildContext c, Chat chat, List<Msg> all, Map<String, String> names, Map<String, Msg> quotes, int i) {
+  Widget _item(BuildContext c, Chat chat, List<Msg> all, Map<String, String> names, Map<String, Msg> quotes, int i, String? latest) {
     final m = all[i];
     final older = i + 1 < all.length ? all[i + 1] : null, newer = i > 0 ? all[i - 1] : null;
     final newDay = older == null || dayLabel(older.ts) != dayLabel(m.ts);
@@ -310,18 +319,19 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           group: chat.isGroup,
           who: chat.isGroup ? names[m.sender] ?? '' : '',
           quote: m.reply == null ? null : (_quoted(names, quotes[m.reply])),
-          showStatus: mine && i == all.indexWhere((k) => k.sender == App.i.engine.uid && k.kind != 'call' && k.kind != 'info'),
-          onMenu: () => _menu(c, m, mine),
+          showStatus: mine && m.id == latest,
+          onMenu: () => _menu(c, chat, m, mine),
           onReply: () => setState(() {
             _reply = m;
             _editing = null;
           }),
           onQuote: _jump,
+          onReacts: () => go(c, MessageInfo(m.id, chat)),
         )),
     ]);
   }
 
-  Future<void> _menu(BuildContext c, Msg m, bool mine) async {
+  Future<void> _menu(BuildContext c, Chat chat, Msg m, bool mine) async {
     if (m.kind == 'deleted') {
       if (await confirm(c, title: 'Remove this?', body: 'It disappears from your devices only.', action: 'Remove')) await App.i.engine.deleteForMe(m.id);
       return;
@@ -335,8 +345,14 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         if (m.text.isNotEmpty) const Pick(LucideIcons.copy, 'Copy text', 'copy'),
         if (m.kind == 'file') const Pick(LucideIcons.download, 'Save to device', 'save'),
         if (mine && m.kind == 'text') const Pick(LucideIcons.pencil, 'Edit', 'edit'),
-        const Pick(LucideIcons.eyeOff, 'Delete for me', 'hide'),
-        if (mine) const Pick(LucideIcons.trash2, 'Delete for everyone', 'del', danger: true),
+        if (m.kind == 'text' || m.body['blob'] != null || mine && m.body['up'] == null) const Pick(LucideIcons.forward, 'Forward', 'fwd'),
+        if (!chat.isNotes) const Pick(LucideIcons.info, 'Info', 'info'),
+        if (chat.isNotes)
+          const Pick(LucideIcons.trash2, 'Delete', 'del', danger: true)
+        else ...[
+          const Pick(LucideIcons.eyeOff, 'Delete for me', 'hide'),
+          if (mine) const Pick(LucideIcons.trash2, 'Delete for everyone', 'del', danger: true),
+        ],
       ],
       header: (c) => Padding(
         padding: EdgeInsets.fromLTRB(isWide(c) ? 6 : 16, isWide(c) ? 2 : 0, isWide(c) ? 6 : 16, isWide(c) ? 6 : 12),
@@ -346,11 +362,16 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
               borderRadius: BorderRadius.circular(9),
               onTap: () => Navigator.pop(c, 'r$r'),
               child: Container(
-                width: isWide(c) ? 36 : 48, height: isWide(c) ? 36 : 48, alignment: Alignment.center, //
+                width: isWide(c) ? 33 : 44, height: isWide(c) ? 36 : 48, alignment: Alignment.center, //
                 decoration: BoxDecoration(borderRadius: BorderRadius.circular(9), color: m.reacts[e.uid] == r ? Tone.of(c).fill : null),
                 child: Text(r, style: TextStyle(fontSize: isWide(c) ? 19 : 25)),
               ),
             ),
+          IconButton(
+            tooltip: 'More reactions', onPressed: () => Navigator.pop(c, 'more'), //
+            icon: Icon(LucideIcons.plus, size: isWide(c) ? 16 : 20, color: Tone.of(c).quiet),
+            style: IconButton.styleFrom(fixedSize: Size.square(isWide(c) ? 30 : 40), minimumSize: Size.zero, padding: EdgeInsets.zero, backgroundColor: Tone.of(c).fill, shape: const CircleBorder()),
+          ),
         ]),
       ),
     );
@@ -375,6 +396,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           await e.deleteForEveryone(m.id);
         case 'hide':
           await e.deleteForMe(m.id);
+        case 'fwd':
+          await go(c, ForwardTo(m));
+        case 'info':
+          await go(c, MessageInfo(m.id, chat));
+        case 'more':
+          final s = await pickEmoji(c);
+          if (s != null) await e.react(m.id, s);
         default:
           await e.react(m.id, pick.substring(1));
       }
@@ -410,7 +438,7 @@ class Bubble extends StatelessWidget {
   const Bubble(
     this.m, {
     super.key, required this.mine, required this.first, required this.last, required this.group, required this.who, required this.quote, //
-    required this.showStatus, required this.onMenu, required this.onReply, required this.onQuote,
+    required this.showStatus, required this.onMenu, required this.onReply, required this.onQuote, required this.onReacts,
   });
   final Msg m;
   final bool mine, first, last, group, showStatus;
@@ -418,27 +446,8 @@ class Bubble extends StatelessWidget {
   /// The sender's name, and who and what this answers.
   final String who;
   final (String, String)? quote;
-  final VoidCallback onMenu, onReply;
+  final VoidCallback onMenu, onReply, onReacts;
   final void Function(String id) onQuote;
-
-  /// One to three emoji and nothing else are shown large.
-  /// Checked by code point, as the Dart VM's RegExp has no
-  /// \p{Extended_Pictographic}. The ranges cover Extended_Pictographic,
-  /// flags (U+1F1E6-1F1FF) and skin tones (U+1F3FB-1F3FF), with joiners,
-  /// variation selectors and spaces between them.
-  static bool _emoji(String s) => s.isNotEmpty && s.runes.every((r) => r == 0x200d || r == 0xfe0f || String.fromCharCode(r).trim().isEmpty || _pictographs.any((p) => r >= p.$1 && r <= p.$2));
-  static const _pictographs = [
-    (0x00a9, 0x00a9), (0x00ae, 0x00ae), (0x203c, 0x203c), (0x2049, 0x2049), (0x2122, 0x2122), (0x2139, 0x2139), (0x2194, 0x2199), (0x21a9, 0x21aa), //
-    (0x231a, 0x231b), (0x2328, 0x2328), (0x2388, 0x2388), (0x23cf, 0x23cf), (0x23e9, 0x23f3), (0x23f8, 0x23fa), (0x24c2, 0x24c2), (0x25aa, 0x25ab), //
-    (0x25b6, 0x25b6), (0x25c0, 0x25c0), (0x25fb, 0x25fe), (0x2600, 0x2605), (0x2607, 0x2612), (0x2614, 0x2685), (0x2690, 0x2705), (0x2708, 0x2712), //
-    (0x2714, 0x2714), (0x2716, 0x2716), (0x271d, 0x271d), (0x2721, 0x2721), (0x2728, 0x2728), (0x2733, 0x2734), (0x2744, 0x2744), (0x2747, 0x2747), //
-    (0x274c, 0x274c), (0x274e, 0x274e), (0x2753, 0x2755), (0x2757, 0x2757), (0x2763, 0x2767), (0x2795, 0x2797), (0x27a1, 0x27a1), (0x27b0, 0x27b0), //
-    (0x27bf, 0x27bf), (0x2934, 0x2935), (0x2b05, 0x2b07), (0x2b1b, 0x2b1c), (0x2b50, 0x2b50), (0x2b55, 0x2b55), (0x3030, 0x3030), (0x303d, 0x303d), //
-    (0x3297, 0x3297), (0x3299, 0x3299), (0x1f000, 0x1f0ff), (0x1f10d, 0x1f10f), (0x1f12f, 0x1f12f), (0x1f16c, 0x1f171), (0x1f17e, 0x1f17f), (0x1f18e, 0x1f18e), //
-    (0x1f191, 0x1f19a), (0x1f1ad, 0x1f1ff), (0x1f201, 0x1f20f), (0x1f21a, 0x1f21a), (0x1f22f, 0x1f22f), (0x1f232, 0x1f23a), (0x1f23c, 0x1f23f), (0x1f249, 0x1f53d), //
-    (0x1f546, 0x1f64f), (0x1f680, 0x1f6ff), (0x1f774, 0x1f77f), (0x1f7d5, 0x1f7ff), (0x1f80c, 0x1f80f), (0x1f848, 0x1f84f), (0x1f85a, 0x1f85f), (0x1f888, 0x1f88f), //
-    (0x1f8ae, 0x1f8ff), (0x1f90c, 0x1f93a), (0x1f93c, 0x1f945), (0x1f947, 0x1faff), (0x1fc00, 0x1fffd),
-  ];
 
   static const _gutter = 38.0;
 
@@ -447,10 +456,14 @@ class Bubble extends StatelessWidget {
     final t = Tone.of(context), x = Theme.of(context).textTheme, wide = isWide(context);
     final fg = mine ? t.onMine : t.ink;
     final deleted = m.kind == 'deleted', card = m.kind == 'file' && !m.isVoice, faces = group && !mine;
-    final large = m.kind == 'text' && m.reply == null && m.text.length <= 40 && m.text.trim().characters.length <= 3 && _emoji(m.text);
+    final large = m.kind == 'text' && m.reply == null && m.text.trim().characters.length <= 3 && onlyEmoji(m.text);
     final width = MediaQuery.sizeOf(context).width, side = mine ? CrossAxisAlignment.end : CrossAxisAlignment.start;
     final most = ((wide ? width - 320 : width) * .78 - (faces ? _gutter : 0)).clamp(180.0, 520.0);
     final kinds = m.reacts.values.toSet();
+
+    // Messages sent in a row sit closer together at the sender's side.
+    const wideR = Radius.circular(14), near = Radius.circular(5);
+    final corners = BorderRadius.only(topLeft: mine || first ? wideR : near, bottomLeft: mine || last ? wideR : near, topRight: !mine || first ? wideR : near, bottomRight: !mine || last ? wideR : near);
 
     Widget surface() => large
         ? Text(m.text, style: const TextStyle(fontSize: 38, height: 1.25))
@@ -458,7 +471,7 @@ class Bubble extends StatelessWidget {
             constraints: BoxConstraints(minWidth: kinds.isEmpty ? 0 : 26 + 30.0 * kinds.length),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(
-              color: deleted ? null : (mine ? t.mine : t.fill), borderRadius: BorderRadius.circular(14), //
+              color: deleted ? null : (mine ? t.mine : t.fill), borderRadius: corners, //
               border: deleted ? Border.all(color: t.line) : null,
             ),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
@@ -472,12 +485,18 @@ class Bubble extends StatelessWidget {
           );
 
     Widget body = GestureDetector(
+      excludeFromSemantics: true, // Said once, for the whole message, below.
       onLongPress: onMenu,
       onSecondaryTap: onMenu,
       child: ConstrainedBox(
         constraints: BoxConstraints(maxWidth: most),
         child: Column(crossAxisAlignment: side, mainAxisSize: MainAxisSize.min, children: [
-          if (card) m.isImage ? Photo(m) : _FileCard(m),
+          if (m.forwarded)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(2, 0, 2, 4),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(LucideIcons.forward, size: 12, color: t.quiet), const SizedBox(width: 5), Text('Forwarded', style: x.labelSmall)]),
+            ),
+          if (card) m.isImage ? Photo(m) : FileCard(m),
           if (card && (m.text.isNotEmpty || quote != null)) const SizedBox(height: 4),
           if (!card || m.text.isNotEmpty || quote != null) surface(),
         ]),
@@ -489,7 +508,7 @@ class Bubble extends StatelessWidget {
         Padding(padding: const EdgeInsets.only(bottom: 15), child: body),
         Positioned(
           bottom: 0, left: mine ? null : 10, right: mine ? 10 : null, //
-          child: Row(mainAxisSize: MainAxisSize.min, children: [for (final e in kinds) _Reaction(m, e)]),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [for (final e in kinds) _Reaction(m, e, onReacts)]),
         ),
       ]);
     }
@@ -504,8 +523,9 @@ class Bubble extends StatelessWidget {
         return false;
       },
       background: Align(alignment: Alignment.centerLeft, child: Icon(LucideIcons.reply, size: 20, color: t.quiet)),
-      // One item per message, or a screen reader joins neighbours together.
-      child: Semantics(container: true, child: Container(
+      // One item per message, or a screen reader joins neighbours together. It
+      // opens the menu with an ordinary press there: holding is not always possible.
+      child: Semantics(container: true, button: true, onTap: onMenu, onLongPress: onMenu, onTapHint: 'open options', child: Container(
         width: double.infinity,
         padding: EdgeInsets.only(top: first ? 14 : 4),
         child: Column(crossAxisAlignment: side, children: [
@@ -532,8 +552,11 @@ class Bubble extends StatelessWidget {
 }
 
 class _Reaction extends StatelessWidget {
-  const _Reaction(this.m, this.emoji);
+  const _Reaction(this.m, this.emoji, this.onHold);
   final Msg m;
+
+  /// Shows who reacted.
+  final VoidCallback onHold;
   final String emoji;
   @override
   Widget build(BuildContext context) {
@@ -543,6 +566,8 @@ class _Reaction extends StatelessWidget {
       button: true, label: '$emoji, $n${ours ? ', including you' : ''}', excludeSemantics: true, onTap: () => App.i.engine.react(m.id, emoji), //
       child: GestureDetector(
         onTap: () => App.i.engine.react(m.id, emoji),
+        onLongPress: onHold,
+        onSecondaryTap: onHold,
         child: Container(
           height: 26, padding: const EdgeInsets.symmetric(horizontal: 7), alignment: Alignment.center, //
           decoration: BoxDecoration(color: ours ? Color.alphaBlend(t.signal.withValues(alpha: .2), t.paper) : t.fill, borderRadius: BorderRadius.circular(13), border: Border.all(color: t.paper, width: 2.5, strokeAlign: BorderSide.strokeAlignOutside)),
@@ -661,8 +686,11 @@ Future<Uint8List> _load(Msg m) {
 }
 
 class Photo extends StatefulWidget {
-  const Photo(this.m, {super.key});
+  const Photo(this.m, {super.key, this.tile = false});
   final Msg m;
+
+  /// A square in a grid rather than a picture in a chat.
+  final bool tile;
   @override
   State<Photo> createState() => _PhotoState();
 }
@@ -673,27 +701,28 @@ class _PhotoState extends State<Photo> {
   Widget build(BuildContext context) {
     final b = widget.m.body, t = Tone.of(context);
     final w = (b['w'] as int? ?? 4).toDouble(), h = (b['h'] as int? ?? 3).toDouble();
+    final tile = widget.tile, round = BorderRadius.circular(tile ? 4 : 14);
     return Container(
       clipBehavior: Clip.antiAlias,
-      decoration: BoxDecoration(borderRadius: BorderRadius.circular(14)),
-      foregroundDecoration: BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border.all(color: t.ink.withValues(alpha: .1))),
+      decoration: BoxDecoration(borderRadius: round),
+      foregroundDecoration: BoxDecoration(borderRadius: round, border: Border.all(color: t.ink.withValues(alpha: .1))),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxHeight: 320, maxWidth: 380),
         child: AspectRatio(
-          aspectRatio: (w / h).clamp(.5, 2.4),
+          aspectRatio: tile ? 1 : (w / h).clamp(.5, 2.4),
           child: FutureBuilder(
             future: _f,
             builder: (c, s) {
               if (s.hasError) {
                 return InkWell(
                   onTap: () => setState(() => _f = _load(widget.m)),
-                  child: ColoredBox(color: t.line, child: Center(child: Padding(padding: const EdgeInsets.all(12), child: Text(explain(s.error!), textAlign: TextAlign.center, style: Theme.of(c).textTheme.bodySmall)))),
+                  child: ColoredBox(color: t.line, child: Center(child: Padding(padding: const EdgeInsets.all(12), child: Text(tile ? 'Not available' : explain(s.error!), textAlign: TextAlign.center, style: Theme.of(c).textTheme.bodySmall)))),
                 );
               }
               if (!s.hasData) return ColoredBox(color: t.line);
               return GestureDetector(
                 onTap: () => go(c, _Viewer(widget.m, s.data!), full: true),
-                child: Image.memory(s.data!, fit: BoxFit.cover, cacheWidth: 1000, gaplessPlayback: true, semanticLabel: 'Photo', errorBuilder: (_, _, _) => ColoredBox(color: t.line, child: const Icon(LucideIcons.imageOff))),
+                child: Image.memory(s.data!, fit: BoxFit.cover, cacheWidth: tile ? 400 : 1000, gaplessPlayback: true, semanticLabel: 'Photo', errorBuilder: (_, _, _) => ColoredBox(color: t.line, child: const Icon(LucideIcons.imageOff))),
               );
             },
           ),
@@ -776,63 +805,34 @@ class _SendPreviewState extends State<SendPreview> {
   }
 }
 
-/// Message text with web links that open.
-class Words extends StatefulWidget {
-  const Words(this.text, {super.key, required this.style});
-  final String text;
-  final TextStyle style;
+/// Says who is writing, just above the field where we would answer.
+class _TypingLine extends StatelessWidget {
+  const _TypingLine(this.chat, this.names, {required this.margin});
+  final Chat chat;
+  final Map<String, String> names;
+  final double margin;
   @override
-  State<Words> createState() => _WordsState();
-
-  static final link = RegExp(r'(?:https?://|www\.)[^\s<>"]*[^\s<>".,;:!?)\]}’”]', caseSensitive: false);
-}
-
-class _WordsState extends State<Words> {
-  final _taps = <TapGestureRecognizer>[];
-  late InlineSpan _span;
-
-  void _build() {
-    for (final r in _taps) {
-      r.dispose();
-    }
-    _taps.clear();
-    final parts = <InlineSpan>[];
-    var at = 0;
-    for (final m in Words.link.allMatches(widget.text)) {
-      final s = m[0]!, u = Uri.tryParse(s.toLowerCase().startsWith('www.') ? 'https://$s' : s);
-      if (u == null || u.host.isEmpty) continue;
-      final tap = TapGestureRecognizer()..onTap = () => attempt(context, () => launchUrl(u, mode: LaunchMode.externalApplication));
-      _taps.add(tap);
-      if (m.start > at) parts.add(TextSpan(text: widget.text.substring(at, m.start)));
-      parts.add(TextSpan(text: s, recognizer: tap, style: TextStyle(decoration: TextDecoration.underline, decorationColor: widget.style.color!.withValues(alpha: .45))));
-      at = m.end;
-    }
-    parts.add(TextSpan(text: widget.text.substring(at)));
-    _span = TextSpan(style: widget.style, children: parts);
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    _build();
-  }
-
-  @override
-  void didUpdateWidget(Words old) {
-    super.didUpdateWidget(old);
-    if (old.text != widget.text || old.style != widget.style) _build();
-  }
-
-  @override
-  void dispose() {
-    for (final r in _taps) {
-      r.dispose();
-    }
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => Text.rich(_span);
+  Widget build(BuildContext context) => Typing(chat.id, builder: (c, who) {
+    final t = Tone.of(c);
+    return AnimatedSize(
+      duration: MediaQuery.disableAnimationsOf(c) ? Duration.zero : const Duration(milliseconds: 140),
+      curve: Curves.easeOutCubic, alignment: Alignment.topCenter, //
+      child: who.isEmpty
+          ? const SizedBox(width: double.infinity)
+          : Padding(
+              padding: EdgeInsets.fromLTRB(margin, 2, margin, 8),
+              child: Row(children: [
+                if (chat.isGroup)
+                  for (final u in who.take(3)) Padding(padding: const EdgeInsets.only(right: 4), child: Avatar(names[u] ?? '', id: u, size: 24)),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10), //
+                  decoration: BoxDecoration(color: t.fill, borderRadius: BorderRadius.circular(14)),
+                  child: Dots(color: t.quiet, size: 5),
+                ),
+              ]),
+            ),
+    );
+  });
 }
 
 /// What a chat shows before anything has been said.
@@ -853,7 +853,7 @@ class _Fresh extends StatelessWidget {
             Text(chat.title, textAlign: TextAlign.center, style: x.titleLarge),
             const SizedBox(height: 6),
             Text(
-              waiting ? 'Waiting for them to accept. You can write now, and they will see it once they do.' : 'Messages and calls here are end-to-end encrypted. Only the people in this chat can read or hear them.',
+              chat.isNotes ? 'Lists, links, photos: anything you want to keep. Only your own devices can read what you write here.' : waiting ? 'Waiting for them to accept. You can write now, and they will see it once they do.' : 'Messages and calls here are end-to-end encrypted. Only the people in this chat can read or hear them.',
               textAlign: TextAlign.center, style: x.bodySmall!.copyWith(color: t.quiet), //
             ),
           ]),
@@ -969,9 +969,12 @@ class _ViewerState extends State<_Viewer> {
 }
 
 /// A file, as an outlined card whoever sent it.
-class _FileCard extends StatelessWidget {
-  const _FileCard(this.m);
+class FileCard extends StatelessWidget {
+  const FileCard(this.m, {super.key, this.note});
   final Msg m;
+
+  /// Said after the size.
+  final String? note;
   @override
   Widget build(BuildContext context) {
     final t = Tone.of(context), x = Theme.of(context).textTheme, up = m.body['up'] == 1;
@@ -994,7 +997,7 @@ class _FileCard extends StatelessWidget {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                 Text(m.fileName, maxLines: 1, overflow: TextOverflow.ellipsis, style: x.labelLarge),
                 const SizedBox(height: 4),
-                Text('${fileSize(m.body['size'] as int? ?? 0)}${up ? ', uploading' : ''}', style: x.labelSmall),
+                Text('${fileSize(m.body['size'] as int? ?? 0)}${up ? ', uploading' : ''}${note == null ? '' : ', $note'}', style: x.labelSmall),
               ]),
             ),
             const SizedBox(width: 16),
@@ -1016,10 +1019,18 @@ class VoiceNote extends StatefulWidget {
 
 class _VoiceNoteState extends State<VoiceNote> {
   static _VoiceNoteState? _playing;
+
+  /// Kept for the next message too.
+  static double _speed = 1;
   AudioPlayer? _p;
   Future<void> Function()? _done;
   Duration _pos = Duration.zero;
   bool _on = false;
+
+  void _seek(double part) {
+    final total = _p?.duration;
+    if (total != null) _p!.seek(total * part.clamp(0, 1));
+  }
 
   Future<void> _toggle() async {
     if (_on) return _p!.pause();
@@ -1042,6 +1053,7 @@ class _VoiceNoteState extends State<VoiceNote> {
       });
       await p.setAudioSource(AudioSource.uri(f.uri));
     }
+    await _p!.setSpeed(_speed);
     unawaited(_p!.play());
   }
 
@@ -1058,6 +1070,7 @@ class _VoiceNoteState extends State<VoiceNote> {
     final total = widget.m.body['secs'] as int? ?? 0;
     final bars = (widget.m.body['wave'] as List? ?? const []).cast<int>();
     final done = total == 0 ? 0.0 : _pos.inMilliseconds / (total * 1000);
+    final style = Theme.of(context).textTheme.labelMedium!.copyWith(color: widget.color, fontFeatures: const [ui.FontFeature.tabularFigures()]);
     return Row(mainAxisSize: MainAxisSize.min, children: [
       IconButton(
         tooltip: _on ? 'Pause' : 'Play',
@@ -1066,9 +1079,27 @@ class _VoiceNoteState extends State<VoiceNote> {
         icon: Icon(_on ? LucideIcons.pause : LucideIcons.play, color: widget.color, size: 17),
       ),
       const SizedBox(width: 10),
-      CustomPaint(size: const Size(132, 24), painter: _Wave(bars, done, widget.color)),
+      GestureDetector(
+        // Tap or drag to go to a point in the message.
+        onTapUp: (d) => _seek(d.localPosition.dx / 132),
+        onHorizontalDragUpdate: (d) => _seek(d.localPosition.dx / 132),
+        child: CustomPaint(size: const Size(132, 24), painter: _Wave(bars, done, widget.color)),
+      ),
       const SizedBox(width: 10),
-      Text(span(_on ? _pos.inSeconds : total), style: Theme.of(context).textTheme.labelMedium!.copyWith(color: widget.color, fontFeatures: const [ui.FontFeature.tabularFigures()])),
+      SizedBox(width: 34, child: Text(span(_on || _pos > Duration.zero ? _pos.inSeconds : total), style: style)),
+      if (_on || _pos > Duration.zero)
+        InkWell(
+          borderRadius: BorderRadius.circular(6),
+          onTap: () {
+            setState(() => _speed = switch (_speed) { 1.0 => 1.5, 1.5 => 2.0, _ => 1.0 });
+            _p?.setSpeed(_speed);
+          },
+          child: Container(
+            width: 34, padding: const EdgeInsets.symmetric(vertical: 4), alignment: Alignment.center, //
+            decoration: BoxDecoration(color: widget.color.withValues(alpha: .12), borderRadius: BorderRadius.circular(6)),
+            child: Text('${_speed == _speed.roundToDouble() ? _speed.round() : _speed}×', semanticsLabel: 'Speed $_speed', style: style),
+          ),
+        ),
     ]);
   }
 }
@@ -1102,14 +1133,13 @@ class Composer extends StatefulWidget {
   final Msg? reply, editing;
   final VoidCallback onClear, onSent;
 
-  /// Unsent text by chat, kept until the app closes.
-  static final drafts = <String, String>{};
   @override
   State<Composer> createState() => _ComposerState();
 }
 
 class _ComposerState extends State<Composer> {
-  late final _text = TextEditingController(text: Composer.drafts[widget.chat.id]);
+  late final _text = TextEditingController(text: App.i.engine.draft(widget.chat.id));
+  late String _was = _text.text;
   late final StreamSubscription _files;
   late final _focus = FocusNode(onKeyEvent: _key);
   final _rec = AudioRecorder();
@@ -1122,7 +1152,12 @@ class _ComposerState extends State<Composer> {
   void initState() {
     super.initState();
     _text.addListener(() {
-      if (widget.editing == null) Composer.drafts[widget.chat.id] = _text.text;
+      if (_text.text == _was) return; // Only the cursor moved.
+      _was = _text.text;
+      if (widget.editing == null) {
+        App.i.engine.setDraft(widget.chat.id, _was);
+        if (_was.trim().isNotEmpty && _focus.hasFocus) unawaited(App.i.engine.imTyping(widget.chat.id).catchError((_) {}));
+      }
       setState(() {});
     });
     _files = droppedFiles.listen((all) {
@@ -1138,7 +1173,7 @@ class _ComposerState extends State<Composer> {
   @override
   void didUpdateWidget(Composer old) {
     super.didUpdateWidget(old);
-    if (widget.editing != old.editing) _text.text = widget.editing?.text ?? Composer.drafts[widget.chat.id] ?? '';
+    if (widget.editing != old.editing) _text.text = widget.editing?.text ?? App.i.engine.draft(widget.chat.id);
     if (widget.editing != old.editing || (widget.reply != null && widget.reply != old.reply)) _focus.requestFocus();
   }
 
@@ -1175,7 +1210,7 @@ class _ComposerState extends State<Composer> {
       await attempt(context, () => App.i.engine.edit(ed.id, s));
       return;
     }
-    Composer.drafts.remove(widget.chat.id);
+    App.i.engine.setDraft(widget.chat.id, '');
     widget.onClear();
     await attempt(context, () => App.i.engine.sendText(widget.chat.id, s, reply: reply));
     widget.onSent();
@@ -1191,21 +1226,13 @@ class _ComposerState extends State<Composer> {
     }
   }
 
-  static Future<ui.Image> _shrunk(Uint8List raw) async {
-    final c = await ui.instantiateImageCodecWithSize(
-      await ui.ImmutableBuffer.fromUint8List(raw),
-      getTargetSize: (w, h) => w >= h ? ui.TargetImageSize(width: min(w, 2048)) : ui.TargetImageSize(height: min(h, 2048)),
-    );
-    return (await c.getNextFrame()).image;
-  }
-
   Future<void> _sendBytes(Uint8List raw, String name, String mime, {String caption = ''}) async {
     var data = raw;
     final extra = <String, dynamic>{};
     if (mime.startsWith('image/')) {
       try {
         final clean = stripPhotoMetadata(raw);
-        final img = clean == null ? await _shrunk(raw) : await decodeImageFromList(clean);
+        final img = clean == null ? await decodeWithin(raw, 2048) : await decodeImageFromList(clean);
         extra['w'] = img.width;
         extra['h'] = img.height;
         if (clean == null) {
@@ -1232,6 +1259,14 @@ class _ComposerState extends State<Composer> {
     await App.i.engine.sendFile(widget.chat.id, data, fileName: name, mime: mime, caption: caption, extra: extra, reply: widget.reply?.id);
     widget.onClear();
     widget.onSent();
+  }
+
+  Future<void> _emoji() async {
+    final s = await pickEmoji(context, lift: 36);
+    if (s == null || !mounted) return;
+    final v = _text.value, at = v.selection.isValid ? v.selection : TextSelection.collapsed(offset: v.text.length);
+    _text.value = TextEditingValue(text: v.text.replaceRange(at.start, at.end, s), selection: TextSelection.collapsed(offset: at.start + s.length));
+    _focus.requestFocus();
   }
 
   Future<void> _attach() async {
@@ -1363,6 +1398,7 @@ class _ComposerState extends State<Composer> {
                     ),
                   ),
                 ),
+                if (isWide(context)) Tool('Emoji', LucideIcons.smile, _emoji),
                 const SizedBox(width: 4),
                 has || widget.editing != null
                     ? Tool(widget.editing != null ? 'Save' : 'Send', widget.editing != null ? LucideIcons.check : LucideIcons.arrowUp, _send, solid: true)

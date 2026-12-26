@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'marks.dart';
+
 enum Phase { loading, fresh, linking, ready, signedOut }
 
 class Peer {
@@ -15,6 +17,7 @@ class Peer {
   final String name, nick;
   final bool verified;
   bool get isContact => state == 'contact' || state == 'out';
+
   /// Our own chat, for notes.
   bool get isSelf => state == 'self';
   String get label => isSelf ? 'Notes to self' : nick.isNotEmpty ? nick : (name.isEmpty ? 'Unknown ${uid.length < 4 ? uid : uid.substring(0, 4)}' : name);
@@ -108,12 +111,14 @@ class Msg {
     return n.isEmpty || n == '.' || n == '..' ? (isImage ? 'photo.jpg' : 'file') : n;
   }
 
+  /// One line about it, for lists, quotes and notifications.
   String get summary => switch (kind) {
-    'text' || 'info' => text,
+    'text' => plainOf(text.length > 400 ? text.substring(0, 400) : text),
+    'info' => text,
     'deleted' => 'Message deleted',
     'call' => body['missed'] == 1 ? 'Missed call' : 'Call',
     _ when isVoice => 'Voice message',
-    _ when isImage => text.isEmpty ? 'Photo' : text,
+    _ when isImage => text.isEmpty ? 'Photo' : plainOf(text),
     _ => fileName,
   };
 }

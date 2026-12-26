@@ -13,6 +13,7 @@ import 'details.dart';
 import 'help.dart';
 import 'settings.dart';
 import 'theme.dart';
+import 'typing.dart';
 import 'widgets.dart';
 
 class Home extends StatefulWidget {
@@ -109,15 +110,23 @@ void openChat(BuildContext c, String id, {String? at}) {
   nav.push(MaterialPageRoute<void>(builder: (_) => ChatScreen(id, at: at)));
 }
 
+/// Opens the chat with ourselves.
+Future<void> openNotes(BuildContext c) async {
+  final id = await App.i.engine.notes();
+  if (c.mounted) openChat(c, id);
+}
+
 /// Finds a chat or runs an action, all from the keyboard.
-Future<void> openCommands(BuildContext c) async {
-  final chats = [for (final k in await App.i.engine.chats()) if (k.peer?.state != 'in') k];
+/// Inside one chat with [within], it searches only the messages there.
+Future<void> openCommands(BuildContext c, {Chat? within}) async {
+  final chats = [for (final k in within != null ? [within] : await App.i.engine.chats()) if (k.peer?.state != 'in') k];
   if (!c.mounted) return;
   final dark = Theme.of(c).brightness == Brightness.dark;
-  final all = <_Command>[
+  final all = within != null ? [_Command(within.title, () {}, chat: within)] : <_Command>[
     for (final k in chats) _Command(k.title, () => openChat(c, k.id), chat: k),
     _Command('Add someone', () => go(c, const AddPerson()), icon: LucideIcons.userPlus),
     _Command('New group', () => go(c, const NewGroup()), icon: LucideIcons.users),
+    if (!chats.any((k) => k.isNotes)) _Command('Notes to self', () => openNotes(c), icon: LucideIcons.bookmark),
     _Command(dark ? 'Switch to light' : 'Switch to dark', () => App.i.setThemeMode(dark ? ThemeMode.light : ThemeMode.dark), icon: dark ? LucideIcons.sun : LucideIcons.moon),
     _Command('Settings', () => go(c, const Settings()), icon: LucideIcons.settings),
     _Command('How Tacitly works', () => go(c, const Help()), icon: LucideIcons.circleQuestionMark),
@@ -125,7 +134,7 @@ Future<void> openCommands(BuildContext c) async {
   final pick = await showGeneralDialog<_Command>(
     context: c, barrierDismissible: true, barrierLabel: 'Close search', barrierColor: Color(dark ? 0x99000000 : 0x3318191B), transitionDuration: const Duration(milliseconds: 120), //
     transitionBuilder: (_, a, _, child) => FadeTransition(opacity: a, child: child),
-    pageBuilder: (_, _, _) => _Commands(all),
+    pageBuilder: (_, _, _) => _Commands(all, within: within),
   );
   if (c.mounted) pick?.run();
 }
@@ -142,8 +151,9 @@ class _Command {
 }
 
 class _Commands extends StatefulWidget {
-  const _Commands(this.all);
+  const _Commands(this.all, {this.within});
   final List<_Command> all;
+  final Chat? within;
   @override
   State<_Commands> createState() => _CommandsState();
 }
@@ -164,7 +174,7 @@ class _CommandsState extends State<_Commands> {
     if (v.trim().length < 2) return;
     // A pause in typing, so each letter does not start its own search.
     _wait = Timer(const Duration(milliseconds: 160), () async {
-      final hits = await App.i.engine.search(v.trim());
+      final hits = await App.i.engine.search(v.trim(), chat: widget.within?.id, limit: widget.within == null ? 20 : 60);
       final chats = {for (final k in widget.all) if (k.chat != null) k.chat!.id: k.chat!};
       if (!mounted || v != _text) return;
       setState(() => _found = [
@@ -181,6 +191,7 @@ class _CommandsState extends State<_Commands> {
   }
 
   List<_Command> get _shown {
+    if (widget.within != null) return _found;
     final w = _text.trim().toLowerCase();
     if (w.isEmpty) return [...widget.all.where((k) => k.chat != null).take(6), ...widget.all.where((k) => k.chat == null)];
     // Names that start with the text come first.
@@ -218,9 +229,9 @@ class _CommandsState extends State<_Commands> {
                   style: x.bodyLarge!.copyWith(fontSize: 16),
                   onChanged: _type,
                   onSubmitted: (_) => shown.isEmpty ? null : Navigator.pop(context, shown[_at]),
-                  decoration: const InputDecoration(
-                    hintText: 'Search chats and messages', filled: false, border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none, //
-                    contentPadding: EdgeInsets.symmetric(horizontal: 18, vertical: 18),
+                  decoration: InputDecoration(
+                    hintText: widget.within == null ? 'Search chats and messages' : 'Search in ${widget.within!.title}', filled: false, border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none, //
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 18),
                   ),
                 ),
               ),
@@ -229,7 +240,7 @@ class _CommandsState extends State<_Commands> {
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.all(6),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    if (shown.isEmpty) Padding(padding: const EdgeInsets.all(18), child: Text('Nothing matches “${_text.trim()}”.', style: x.bodyMedium!.copyWith(color: t.quiet))),
+                    if (shown.isEmpty) Padding(padding: const EdgeInsets.all(18), child: Text(_text.trim().length < 2 ? 'Type at least two letters.' : 'Nothing matches “${_text.trim()}”.', style: x.bodyMedium!.copyWith(color: t.quiet))),
                     for (final (i, k) in shown.indexed) ...[
                       if (i > 0 && k.msg == null && k.chat == null && shown[i - 1].chat != null) const Padding(padding: EdgeInsets.symmetric(vertical: 6), child: Divider()),
                       if (k.msg != null && (i == 0 || shown[i - 1].msg == null)) Padding(padding: const EdgeInsets.fromLTRB(12, 12, 12, 6), child: Text('Messages', style: x.labelSmall!.copyWith(fontWeight: FontWeight.w500))),
@@ -295,8 +306,9 @@ class ChatList extends StatelessWidget {
   final bool wide;
 
   Future<void> _new(BuildContext c) async {
-    final v = await pickOne(c, const [Pick(LucideIcons.userPlus, 'Add someone', 0), Pick(LucideIcons.users, 'New group', 1)]);
-    if (v != null && c.mounted) await go(c, v == 0 ? const AddPerson() : const NewGroup());
+    final v = await pickOne(c, const [Pick(LucideIcons.userPlus, 'Add someone', 0), Pick(LucideIcons.users, 'New group', 1), Pick(LucideIcons.bookmark, 'Notes to self', 2)]);
+    if (v == null || !c.mounted) return;
+    await (v == 2 ? openNotes(c) : go(c, v == 0 ? const AddPerson() : const NewGroup()));
   }
 
   @override
@@ -353,10 +365,18 @@ class ChatList extends StatelessWidget {
             final (all, requests) = d;
             final chats = [for (final k in all) if (k.peer?.state != 'in') k];
             if (chats.isEmpty && requests.isEmpty) return const _Empty();
-            return ListView(padding: const EdgeInsets.fromLTRB(8, 0, 8, 24), children: [
-              for (final r in requests) _Request(r),
-              for (final k in chats) _Row(k, selected: k.id == selected, wide: wide),
-            ]);
+            final shown = [for (final k in chats) if (!k.archived) k], away = [for (final k in chats) if (k.archived) k];
+            // Built as they scroll into view, however many there are.
+            return ListView.builder(
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 24),
+              itemCount: requests.length + shown.length + (away.isEmpty ? 0 : 1),
+              itemBuilder: (c, i) {
+                if (i < requests.length) return _Request(requests[i]);
+                i -= requests.length;
+                if (i < shown.length) return _Row(shown[i], key: ValueKey(shown[i].id), selected: shown[i].id == selected, wide: wide);
+                return _Away(away, wide: wide);
+              },
+            );
           },
         ),
       ),
@@ -513,6 +533,45 @@ class _Empty extends StatelessWidget {
   }
 }
 
+/// The way to archived chats, below all others.
+class _Away extends StatelessWidget {
+  const _Away(this.all, {required this.wide});
+  final List<Chat> all;
+  final bool wide;
+  @override
+  Widget build(BuildContext context) {
+    final t = Tone.of(context), x = Theme.of(context).textTheme, n = all.fold(0, (a, k) => a + k.unread);
+    return InkWell(
+      borderRadius: BorderRadius.circular(8),
+      onTap: () => go(context, const Archived()),
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: wide ? 10 : 12, vertical: 14),
+        child: Row(children: [
+          SizedBox(width: wide ? 36 : 44, child: Icon(LucideIcons.archive, size: 17, color: t.quiet)),
+          SizedBox(width: wide ? 11 : 13),
+          Expanded(child: Text('Archived', style: x.bodyMedium!.copyWith(color: t.quiet))),
+          Text(n > 0 ? '$n unread' : '${all.length}', style: x.labelSmall),
+        ]),
+      ),
+    );
+  }
+}
+
+class Archived extends StatelessWidget {
+  const Archived({super.key});
+  @override
+  Widget build(BuildContext context) => Panel(title: 'Archived', children: [
+    Live(
+      query: App.i.engine.chats,
+      builder: (c, all) {
+        final away = [for (final k in all) if (k.archived) k];
+        final note = Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 14), child: Text(away.isEmpty ? 'Nothing here. Hold a chat, or right-click it, to put it away.' : 'A new message brings a chat back to your list, unless it is muted.', style: Theme.of(c).textTheme.bodySmall));
+        return Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [note, for (final k in away) _Row(k, selected: false, wide: false)]));
+      },
+    ),
+  ]);
+}
+
 class _Request extends StatelessWidget {
   const _Request(this.p);
   final Peer p;
@@ -543,15 +602,17 @@ class _Request extends StatelessWidget {
 }
 
 class _Row extends StatelessWidget {
-  const _Row(this.c, {required this.selected, required this.wide});
+  const _Row(this.c, {super.key, required this.selected, required this.wide});
   final Chat c;
   final bool selected, wide;
 
   Future<void> _menu(BuildContext context) async {
     final v = await pickOne(context, [
-      Pick(c.muted ? LucideIcons.bell : LucideIcons.bellOff, c.muted ? 'Unmute' : 'Mute', 0),
-      if (!c.isGroup) const Pick(LucideIcons.tag, 'Set a nickname', 1),
-      Pick(LucideIcons.info, c.isGroup ? 'Group details' : 'Contact details', 2),
+      if (!c.archived) Pick(c.pinned ? LucideIcons.pinOff : LucideIcons.pin, c.pinned ? 'Unpin' : 'Pin to top', 4),
+      if (!c.isNotes) Pick(c.muted ? LucideIcons.bell : LucideIcons.bellOff, c.muted ? 'Unmute' : 'Mute', 0),
+      Pick(c.archived ? LucideIcons.archiveRestore : LucideIcons.archive, c.archived ? 'Move back to chats' : 'Archive', 5),
+      if (!c.isGroup && !c.isNotes) const Pick(LucideIcons.tag, 'Set a nickname', 1),
+      Pick(LucideIcons.info, c.isGroup ? 'Group details' : c.isNotes ? 'Details' : 'Contact details', 2),
       if (c.unread > 0) const Pick(LucideIcons.checkCheck, 'Mark as read', 3),
     ]);
     if (v == null || !context.mounted) return;
@@ -564,6 +625,11 @@ class _Row extends StatelessWidget {
         await go(context, Details(c.id));
       case 3:
         await App.i.engine.markRead(c.id);
+      case 4:
+        await App.i.engine.setPinned(c.id, !c.pinned);
+      case 5:
+        await App.i.engine.setArchived(c.id, !c.archived);
+        if (context.mounted) toast(context, c.archived ? 'Moved back to your chats' : 'Archived');
     }
   }
 
@@ -573,11 +639,11 @@ class _Row extends StatelessWidget {
     // The open chat is being read already.
     final p = c.preview, unread = c.unread > 0 && !selected;
     final mine = p != null && p.sender == App.i.engine.uid && p.kind != 'info' && p.kind != 'call';
-    final draft = selected ? '' : (Composer.drafts[c.id] ?? '').trim();
+    final draft = selected ? '' : App.i.engine.draft(c.id).trim();
     final line = draft.isNotEmpty
         ? draft
         : p == null
-        ? (c.peer?.state == 'out' ? 'Waiting for them to accept' : 'Say hello')
+        ? (c.isNotes ? 'Write something down' : c.peer?.state == 'out' ? 'Waiting for them to accept' : 'Say hello')
         : '${c.by.isEmpty || p.kind == 'info' ? '' : '${c.by}: '}${p.summary}';
     final icon = draft.isNotEmpty || p == null
         ? null
@@ -610,15 +676,24 @@ class _Row extends StatelessWidget {
                   Row(children: [
                     Expanded(child: Text(c.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: (wide ? x.labelLarge! : x.titleMedium!).copyWith(height: 1.3, fontWeight: unread ? FontWeight.w600 : FontWeight.w500))),
                     if (c.muted) Padding(padding: const EdgeInsets.only(left: 6), child: Icon(LucideIcons.bellOff, size: 13, color: t.quiet, semanticLabel: 'Muted')),
+                    if (c.pinned) Padding(padding: const EdgeInsets.only(left: 6), child: Icon(LucideIcons.pin, size: 12, color: t.quiet, semanticLabel: 'Pinned')),
                     const SizedBox(width: 8),
                     Text(p == null ? '' : shortTime(p.ts), style: x.labelSmall),
                   ]),
                   const SizedBox(height: 2),
                   Row(children: [
-                    if (draft.isNotEmpty) Text('Draft: ', style: (wide ? x.bodySmall! : x.bodyMedium!).copyWith(height: 1.4, color: t.signal)),
-                    if (mine && draft.isEmpty) Padding(padding: const EdgeInsets.only(right: 5), child: Tick(p.status)),
-                    if (icon != null) Padding(padding: const EdgeInsets.only(right: 5), child: Icon(icon, size: 13, color: t.quiet)),
-                    Expanded(child: Text(line.replaceAll('\n', ' '), maxLines: 1, overflow: TextOverflow.ellipsis, style: (wide ? x.bodySmall! : x.bodyMedium!).copyWith(height: 1.4, color: unread ? t.ink : t.quiet))),
+                    Expanded(
+                      child: Typing(c.id, builder: (_, who) {
+                        final style = (wide ? x.bodySmall! : x.bodyMedium!).copyWith(height: 1.4, color: unread ? t.ink : t.quiet);
+                        if (who.isNotEmpty) return Text('typing…', style: style.copyWith(color: t.signal));
+                        return Row(children: [
+                          if (draft.isNotEmpty) Text('Draft: ', style: style.copyWith(color: t.signal)),
+                          if (mine && draft.isEmpty && !c.isNotes) Padding(padding: const EdgeInsets.only(right: 5), child: Tick(p.status)),
+                          if (icon != null && draft.isEmpty) Padding(padding: const EdgeInsets.only(right: 5), child: Icon(icon, size: 13, color: t.quiet)),
+                          Expanded(child: Text(line.replaceAll('\n', ' '), maxLines: 1, overflow: TextOverflow.ellipsis, style: style)),
+                        ]);
+                      }),
+                    ),
                     if (unread)
                       Semantics(
                         label: '${c.unread} unread',

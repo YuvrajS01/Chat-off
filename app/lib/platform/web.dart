@@ -111,6 +111,7 @@ Future<void> tidy() async {
 }
 
 Future<void> secureScreen(bool on) async {}
+Future<bool?> screenLock() async => null;
 Future<bool> copySecret(String s) async => false;
 Future<void> keepAlive({required bool mesh, required bool call}) async {}
 Future<void> overLockScreen(bool on) async {}

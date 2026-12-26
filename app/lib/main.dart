@@ -13,6 +13,7 @@ import 'platform/platform.dart';
 import 'ui/add.dart';
 import 'ui/call.dart';
 import 'ui/home.dart';
+import 'ui/lock.dart';
 import 'ui/onboarding.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
@@ -121,7 +122,7 @@ class _TacitlyAppState extends State<TacitlyApp> {
     // Menus open where the pointer last was.
     builder: (c, child) {
       use24 = prefers24 ?? MediaQuery.alwaysUse24HourFormatOf(c);
-      return Listener(onPointerDown: (e) => lastPointer = e.position, behavior: HitTestBehavior.translucent, child: child);
+      return Listener(onPointerDown: (e) => lastPointer = e.position, behavior: HitTestBehavior.translucent, child: LockGate(child: child!));
     },
     home: switch (_phase) {
       Phase.loading => const Scaffold(),

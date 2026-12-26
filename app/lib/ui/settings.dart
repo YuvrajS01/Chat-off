@@ -5,7 +5,9 @@ import 'package:material_ui/material_ui.dart';
 import '../app.dart';
 import '../platform/platform.dart';
 import 'add.dart';
+import 'details.dart' show EditBadge;
 import 'help.dart';
+import 'photo.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -41,23 +43,45 @@ class _SettingsState extends State<Settings> {
       Group(children: [
         Live(
           query: () async => e.name,
-          builder: (c, name) => ListTile(
-            leading: Avatar(name, id: e.uid, size: 44),
-            title: Text(name, style: Theme.of(c).textTheme.titleMedium),
-            subtitle: const Text('The name other people see'),
-            trailing: icon(LucideIcons.pencil),
-            onTap: () async {
-              final n = await askText(c, title: 'Your name', note: 'Everyone you chat with sees this name.', initial: name, action: 'Save');
-              if (n != null && n.isNotEmpty) await e.rename(n);
-            },
+          builder: (c, name) => Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 10, 16),
+            child: Row(children: [
+              Semantics(
+                button: true, label: 'Change your photo', //
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: () => changePhoto(c, e.uid),
+                  child: Stack(clipBehavior: Clip.none, children: [Avatar(name, id: e.uid, size: 64), const Positioned(right: -4, bottom: -4, child: EditBadge(size: 26))]),
+                ),
+              ),
+              const SizedBox(width: 18),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(c).textTheme.titleLarge),
+                  const SizedBox(height: 3),
+                  Text('Only people you add see your photo', style: Theme.of(c).textTheme.bodySmall),
+                ]),
+              ),
+              Tool('Change your name', LucideIcons.pencil, () async {
+                final n = await askText(c, title: 'Your name', note: 'Everyone you chat with sees this name.', initial: name, action: 'Save');
+                if (n != null && n.isNotEmpty) await e.rename(n);
+              }),
+            ]),
           ),
         ),
       ]),
       const Group(title: 'Appearance', children: [_Appearance()]),
       Group(title: 'Privacy', children: [
         _toggle('no_read', LucideIcons.checkCheck, 'Read receipts', 'Let people see when you have read their messages', inverted: true),
-        _toggle('relay_only', LucideIcons.eyeOff, 'Hide my internet address in calls', 'Direct calls show it to the other person, and it hints at your rough location. This sends calls through the server instead, with a little delay', also: (v) => App.i.calls.relayOnly = v),
+        _toggle('no_typing', LucideIcons.messageCircleMore, 'Typing indicator', 'Show when you are writing, and see when others are. Turning it off works both ways', inverted: true),
+        _toggle('relay_only', LucideIcons.globeLock, 'Hide my internet address in calls', 'Direct calls show it to the other person, and it hints at your rough location. This sends calls through the server instead, with a little delay', also: (v) => App.i.calls.relayOnly = v),
         if (isAndroid) _toggle('hide_preview', LucideIcons.bell, 'Hide notification content', 'Show only that a message arrived'),
+        if (isAndroid) ...[
+          _toggle('lock', LucideIcons.fingerprint, 'Lock Tacitly', 'Ask for your fingerprint, face or screen lock after a minute away', also: (v) async {
+            if (!await App.i.setLock(v) && context.mounted) toast(context, 'Set up a screen lock on this phone first');
+          }),
+          _toggle('private_screen', LucideIcons.eyeOff, 'Hide from recent apps', 'Blocks screenshots, and leaves the preview in the app switcher blank', also: App.i.setPrivateScreen),
+        ],
         ListTile(
           leading: icon(LucideIcons.rotateCcw),
           title: const Text('Make a new invite link'),
@@ -197,12 +221,12 @@ class _PhrasePageState extends State<PhrasePage> {
   @override
   void initState() {
     super.initState();
-    secureScreen(true);
+    App.i.coverScreen(true);
   }
 
   @override
   void dispose() {
-    secureScreen(false);
+    App.i.coverScreen(false);
     super.dispose();
   }
 

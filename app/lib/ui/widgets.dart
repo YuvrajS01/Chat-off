@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' show min;
 
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -111,6 +112,9 @@ class _MarkPainter extends CustomPainter {
   bool shouldRepaint(_MarkPainter o) => o.color != color;
 }
 
+/// What our own chat is called.
+const notesTitle = 'Notes to self';
+
 /// People are round and groups are square. [id] picks the tint.
 class Avatar extends StatelessWidget {
   const Avatar(this.name, {super.key, this.id = '', this.size = 40, this.group = false});
@@ -119,7 +123,29 @@ class Avatar extends StatelessWidget {
   final bool group;
   @override
   Widget build(BuildContext context) {
-    final tint = Tone.of(context).tint(id.isEmpty ? name : id);
+    final tint = Tone.of(context).tint(id.isEmpty ? name : id), notes = name == notesTitle && id == App.i.engine.uid, photo = notes ? null : App.i.engine.photo(id);
+    if (photo != null) {
+      return ExcludeSemantics(
+        child: Container(
+          width: size, height: size, clipBehavior: Clip.antiAlias, //
+          decoration: BoxDecoration(color: tint.back, borderRadius: BorderRadius.circular(group ? size * .26 : size / 2)),
+          // Lets a pale photo keep its shape on a pale page.
+          foregroundDecoration: BoxDecoration(borderRadius: BorderRadius.circular(group ? size * .26 : size / 2), border: Border.all(color: Tone.of(context).ink.withValues(alpha: .08))),
+          child: Image.memory(
+            photo, fit: BoxFit.cover, gaplessPlayback: true, filterQuality: FilterQuality.medium, //
+            cacheWidth: min(480, (size * MediaQuery.devicePixelRatioOf(context)).ceil()),
+            errorBuilder: (_, _, _) => const SizedBox.shrink(),
+          ),
+        ),
+      );
+    }
+    if (notes) {
+      return Container(
+        width: size, height: size, //
+        decoration: BoxDecoration(color: tint.back, shape: BoxShape.circle),
+        child: Icon(LucideIcons.bookmark, size: size * .44, color: tint.front),
+      );
+    }
     // Brackets and other marks make poor initials.
     final plain = name.replaceAll(RegExp(r'[()\[\]{}<>"“”‘’.,_\-]+'), ' ').trim();
     final words = plain.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
@@ -211,6 +237,29 @@ class Pick<T> {
   final bool danger;
 }
 
+/// Something small to choose from: beside the pointer on a large screen, at
+/// the bottom within thumb's reach on a phone. [lift] keeps it clear of what is
+/// under the pointer.
+Future<T?> popover<T>(BuildContext c, WidgetBuilder content, {double width = 252, EdgeInsets padding = const EdgeInsets.only(top: 4), double lift = 0}) {
+  if (!isWide(c)) return showModalBottomSheet<T>(context: c, isScrollControlled: true, builder: (c) => SafeArea(child: content(c)));
+  final at = lastPointer - Offset(0, lift);
+  return showGeneralDialog<T>(
+    context: c, barrierDismissible: true, barrierLabel: 'Close menu', barrierColor: Colors.transparent, transitionDuration: const Duration(milliseconds: 110), //
+    transitionBuilder: (_, a, _, child) => FadeTransition(opacity: a, child: child),
+    pageBuilder: (c, _, _) => CustomSingleChildLayout(
+      delegate: _Beside(at),
+      child: Material(
+        type: MaterialType.transparency,
+        child: Container(
+          width: width, padding: padding, //
+          decoration: BoxDecoration(color: Tone.of(c).raised, borderRadius: BorderRadius.circular(12), border: Border.all(color: Tone.of(c).line), boxShadow: Tone.of(c).shadow),
+          child: content(c),
+        ),
+      ),
+    ),
+  );
+}
+
 /// One menu for everything: beside the pointer on a large screen, at the
 /// bottom within thumb's reach on a phone.
 Future<T?> pickOne<T>(BuildContext c, List<Pick<T>> options, {Widget Function(BuildContext)? header}) {
@@ -235,23 +284,7 @@ Future<T?> pickOne<T>(BuildContext c, List<Pick<T>> options, {Widget Function(Bu
       ),
     SizedBox(height: wide ? 4 : 12),
   ]);
-  if (!wide) return showModalBottomSheet<T>(context: c, isScrollControlled: true, builder: (c) => SafeArea(child: list(c)));
-  final at = lastPointer;
-  return showGeneralDialog<T>(
-    context: c, barrierDismissible: true, barrierLabel: 'Close menu', barrierColor: Colors.transparent, transitionDuration: const Duration(milliseconds: 110), //
-    transitionBuilder: (_, a, _, child) => FadeTransition(opacity: a, child: child),
-    pageBuilder: (c, _, _) => CustomSingleChildLayout(
-      delegate: _Beside(at),
-      child: Material(
-        type: MaterialType.transparency,
-        child: Container(
-          width: 252, padding: const EdgeInsets.only(top: 4), //
-          decoration: BoxDecoration(color: Tone.of(c).raised, borderRadius: BorderRadius.circular(12), border: Border.all(color: Tone.of(c).line), boxShadow: Tone.of(c).shadow),
-          child: list(c),
-        ),
-      ),
-    ),
-  );
+  return popover<T>(c, list);
 }
 
 class _Beside extends SingleChildLayoutDelegate {
