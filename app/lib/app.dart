@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart' show ThemeMode;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -28,6 +29,13 @@ class App with WidgetsBindingObserver {
   final Calls calls;
   final meshState = ValueNotifier<({bool on, int near, String? problem})>((on: false, near: 0, problem: null));
   MeshRouter? _mesh;
+
+  final themeMode = ValueNotifier(ThemeMode.system);
+  Future<void> setThemeMode(ThemeMode m) async {
+    themeMode.value = m;
+    await engine.db.set('theme', m == ThemeMode.system ? null : m.name);
+  }
+
   bool _visible = true;
 
   /// The chat on screen, which should not also raise notifications.
@@ -63,6 +71,7 @@ class App with WidgetsBindingObserver {
         a._registerPush().catchError((Object e) => debugPrint('push: $e'));
       }
     });
+    a.themeMode.value = ThemeMode.values.asNameMap()[await a.engine.db.get('theme')] ?? ThemeMode.system;
     await a.engine.open();
     if (await a.engine.db.get('mesh') != null) unawaited(a.setMesh(true));
     return a;

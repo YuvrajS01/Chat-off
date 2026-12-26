@@ -87,6 +87,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         final (chat, msgs) = d;
         if (chat == null) return const Scaffold();
         final g = chat.group;
+        final hues = Hue.among([for (final m in g?.members ?? const []) if (m.uid != App.i.engine.uid) m.uid]);
         final canCall = g == null ? chat.peer!.state == 'contact' : g.has(App.i.engine.uid) && g.members.length <= Calls.maxPeople && g.members.length > 1;
         final sub = g != null
             ? '${g.members.length} ${g.members.length == 1 ? 'member' : 'members'}'
@@ -96,20 +97,21 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         return Scaffold(
           appBar: AppBar(
             automaticallyImplyLeading: !widget.pane,
-            titleSpacing: widget.pane ? 12 : 0,
+            toolbarHeight: 68,
+            titleSpacing: widget.pane ? 14 : 0,
             title: InkWell(
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(24),
               onTap: () => go(c, Details(widget.id)),
               child: Padding(
                 padding: const EdgeInsets.all(6),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  Avatar(chat.title, size: 34, group: chat.isGroup),
-                  const SizedBox(width: 10),
+                  Avatar(chat.title, id: chat.id, size: 42, group: chat.isGroup),
+                  const SizedBox(width: 12),
                   Flexible(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(chat.title, overflow: TextOverflow.ellipsis, style: x.titleMedium!.copyWith(height: 1.2)),
                       if (sub != null || chat.timer > 0)
-                        Text([?sub, if (chat.timer > 0) 'Disappearing'].join(' · '), overflow: TextOverflow.ellipsis, style: x.labelSmall),
+                        Text([?sub, if (chat.timer > 0) 'disappearing messages'].join(', '), overflow: TextOverflow.ellipsis, style: x.labelSmall),
                     ]),
                   ),
                 ]),
@@ -117,12 +119,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             ),
             actions: [
               if (canCall) ...[
-                IconButton(tooltip: 'Voice call', onPressed: () => _call(false), icon: const Icon(Icons.call_outlined)),
-                IconButton(tooltip: 'Video call', onPressed: () => _call(true), icon: const Icon(Icons.videocam_outlined)),
+                IconButton(tooltip: 'Voice call', onPressed: () => _call(false), icon: const Icon(Icons.call_rounded)),
+                IconButton(tooltip: 'Video call', onPressed: () => _call(true), icon: const Icon(Icons.videocam_rounded)),
               ],
-              const SizedBox(width: 4),
+              const SizedBox(width: 8),
             ],
-            bottom: const PreferredSize(preferredSize: Size.fromHeight(1), child: Divider()),
           ),
           body: SafeArea(
             child: Column(children: [
@@ -132,7 +133,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   reverse: true,
                   padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
                   itemCount: msgs.length,
-                  itemBuilder: (c, i) => _item(c, chat, msgs, i),
+                  itemBuilder: (c, i) => _item(c, chat, msgs, i, hues),
                 ),
               ),
               _bottom(c, chat, t, x),
@@ -145,16 +146,17 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
   Widget _bottom(BuildContext c, Chat chat, Tone t, TextTheme x) {
     Widget note(String s) => Container(
-      width: double.infinity, padding: const EdgeInsets.all(20), //
-      decoration: BoxDecoration(border: Border(top: BorderSide(color: t.line))),
+      width: double.infinity, margin: const EdgeInsets.all(12), padding: const EdgeInsets.all(18), //
+      decoration: BoxDecoration(color: t.surface, borderRadius: BorderRadius.circular(28)),
       child: Text(s, textAlign: TextAlign.center, style: x.bodyMedium!.copyWith(color: t.quiet)),
     );
     if (chat.group != null && !chat.group!.has(App.i.engine.uid)) return note('You are no longer in this group.');
     if (chat.peer?.state == 'blocked') return note('You blocked this person.');
     if (chat.peer?.state == 'in' || chat.peer?.state == 'known') {
       return Container(
+        margin: const EdgeInsets.all(12),
         padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(border: Border(top: BorderSide(color: t.line))),
+        decoration: BoxDecoration(color: t.surface, borderRadius: BorderRadius.circular(32)),
         child: Column(children: [
           Text('${chat.title} wants to chat. They will not know you have seen this until you accept.', textAlign: TextAlign.center, style: x.bodyMedium),
           const SizedBox(height: 14),
@@ -186,7 +188,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     );
   }
 
-  Widget _item(BuildContext c, Chat chat, List<Msg> all, int i) {
+  Widget _item(BuildContext c, Chat chat, List<Msg> all, int i, Map<String, Hue> hues) {
     final m = all[i];
     final older = i + 1 < all.length ? all[i + 1] : null, newer = i > 0 ? all[i - 1] : null;
     final newDay = older == null || dayLabel(older.ts) != dayLabel(m.ts);
@@ -195,7 +197,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     return Column(key: ValueKey(m.id), crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (newDay)
         Padding(
-          padding: const EdgeInsets.symmetric(vertical: 18),
+          padding: const EdgeInsets.symmetric(vertical: 22),
           child: Text(dayLabel(m.ts), textAlign: TextAlign.center, style: Theme.of(c).textTheme.labelSmall),
         ),
       if (m.kind == 'info' || m.kind == 'call')
@@ -208,6 +210,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           last: !joins(newer, m) || (newer != null && dayLabel(newer.ts) != dayLabel(m.ts)),
           group: chat.isGroup,
           showStatus: mine && i == all.indexWhere((k) => k.sender == App.i.engine.uid && k.kind != 'call' && k.kind != 'info'),
+          hue: hues[m.sender] ?? Hue.of(m.sender),
           onMenu: () => _menu(c, m, mine),
           onReply: () => setState(() {
             _reply = m;
@@ -231,7 +234,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       builder: (c) => SafeArea(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
             child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
               for (final r in const ['👍', '❤️', '😂', '😮', '😢', '🙏'])
                 InkWell(
@@ -239,19 +242,19 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                   onTap: () => Navigator.pop(c, 'r$r'),
                   child: Container(
                     width: 48, height: 48, alignment: Alignment.center, //
-                    decoration: BoxDecoration(shape: BoxShape.circle, color: m.reacts[e.uid] == r ? Tone.of(c).surface : null),
+                    decoration: BoxDecoration(borderRadius: leaf(48), color: m.reacts[e.uid] == r ? Tone.of(c).line : Tone.of(c).surface),
                     child: Text(r, style: const TextStyle(fontSize: 25)),
                   ),
                 ),
             ]),
           ),
           for (final (id, icon, label) in [
-            ('reply', Icons.reply, 'Reply'),
-            if (m.text.isNotEmpty) ('copy', Icons.copy, 'Copy text'),
-            if (m.kind == 'file') ('save', Icons.download, 'Save to device'),
-            if (mine && m.kind == 'text') ('edit', Icons.edit_outlined, 'Edit'),
-            if (mine) ('del', Icons.delete_outline, 'Delete for everyone'),
-            ('hide', Icons.remove_circle_outline, 'Delete for me'),
+            ('reply', Icons.reply_rounded, 'Reply'),
+            if (m.text.isNotEmpty) ('copy', Icons.copy_rounded, 'Copy text'),
+            if (m.kind == 'file') ('save', Icons.download_rounded, 'Save to device'),
+            if (mine && m.kind == 'text') ('edit', Icons.edit_rounded, 'Edit'),
+            if (mine) ('del', Icons.delete_rounded, 'Delete for everyone'),
+            ('hide', Icons.visibility_off_rounded, 'Delete for me'),
           ])
             ListTile(leading: Icon(icon, size: 22), title: Text(label), onTap: () => Navigator.pop(c, id)),
         ]),
@@ -293,8 +296,8 @@ class _Line extends StatelessWidget {
     var s = m.text;
     if (m.kind == 'call') {
       final video = m.body['video'] == 1, mine = m.sender == App.i.engine.uid, secs = m.body['secs'] as int? ?? 0;
-      s = m.body['missed'] == 1 ? (mine ? 'No answer' : 'Missed ${video ? 'video ' : ''}call') : '${video ? 'Video call' : 'Call'} · ${span(secs)}';
-      s = '$s · ${clock(m.ts)}';
+      s = m.body['missed'] == 1 ? (mine ? 'No answer' : 'Missed ${video ? 'video ' : ''}call') : '${video ? 'Video call' : 'Call'}, ${span(secs)}';
+      s = '$s at ${clock(m.ts)}';
     }
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 24),
@@ -304,17 +307,18 @@ class _Line extends StatelessWidget {
 }
 
 class Bubble extends StatelessWidget {
-  const Bubble(this.m, {super.key, required this.mine, required this.first, required this.last, required this.group, required this.showStatus, required this.onMenu, required this.onReply});
+  const Bubble(this.m, {super.key, required this.mine, required this.first, required this.last, required this.group, required this.showStatus, required this.hue, required this.onMenu, required this.onReply});
   final Msg m;
   final bool mine, first, last, group, showStatus;
+  final Hue hue;
   final VoidCallback onMenu, onReply;
 
   @override
   Widget build(BuildContext context) {
     final t = Tone.of(context), x = Theme.of(context).textTheme;
-    final fg = mine ? t.paper : t.ink;
+    final fg = mine ? t.onMine : hue.on(t);
     final deleted = m.kind == 'deleted';
-    const big = Radius.circular(18), small = Radius.circular(5);
+    const big = Radius.circular(22), tip = Radius.circular(5);
     final photo = m.isImage;
     final width = MediaQuery.sizeOf(context).width;
     final max = (width >= 840 ? width - 340 : width) * .76;
@@ -339,28 +343,28 @@ class Bubble extends StatelessWidget {
         onReply();
         return false;
       },
-      background: Align(alignment: Alignment.centerLeft, child: Icon(Icons.reply, color: t.quiet)),
+      background: Align(alignment: Alignment.centerLeft, child: Icon(Icons.reply_rounded, color: t.quiet)),
       child: Container(
         width: double.infinity,
-        padding: EdgeInsets.only(top: first ? 10 : 2),
+        padding: EdgeInsets.only(top: first ? 14 : 3),
         child: Column(crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, children: [
           if (group && !mine && first)
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 0, 0, 3),
-              child: Live(query: () => App.i.engine.peer(m.sender), builder: (_, p) => Text(p?.label ?? '', style: x.labelSmall)),
+              child: Live(query: () => App.i.engine.peer(m.sender), builder: (_, p) => Text(p?.label ?? '', style: x.labelMedium!.copyWith(color: t.dark ? hue.pale : hue.deep, fontWeight: FontWeight.w600))),
             ),
           GestureDetector(
             onLongPress: onMenu,
             onSecondaryTap: onMenu,
             child: Container(
               constraints: BoxConstraints(maxWidth: max.clamp(200, 560)),
-              padding: photo ? const EdgeInsets.all(4) : const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+              padding: photo ? const EdgeInsets.all(4) : const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
               decoration: BoxDecoration(
-                color: deleted ? null : (mine ? t.ink : t.surface),
+                color: deleted ? null : (mine ? t.mine : hue.fill(t)),
                 border: deleted ? Border.all(color: t.line) : null,
                 borderRadius: BorderRadius.only(
-                  topLeft: mine || first ? big : small, bottomLeft: mine || last ? big : small, //
-                  topRight: !mine || first ? big : small, bottomRight: !mine || last ? big : small,
+                  topLeft: big, topRight: big, // The square corner marks the end of a turn.
+                  bottomLeft: !mine && last ? tip : big, bottomRight: mine && last ? tip : big,
                 ),
               ),
               child: content,
@@ -377,9 +381,8 @@ class Bubble extends StatelessWidget {
                     child: Container(
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                       decoration: BoxDecoration(
-                        color: t.paper,
+                        color: m.reacts[App.i.engine.uid] == e ? t.line : t.surface,
                         borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: m.reacts[App.i.engine.uid] == e ? t.ink : t.line),
                       ),
                       child: Text(switch (m.reacts.values.where((v) => v == e).length) { 1 => e, final n => '$e $n' }, style: const TextStyle(fontSize: 14)),
                     ),
@@ -389,14 +392,7 @@ class Bubble extends StatelessWidget {
           if (last || showStatus)
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
-              child: Text(
-                [
-                  clock(m.ts),
-                  if (m.edited) 'edited',
-                  if (showStatus && !deleted) const ['Waiting', 'Sent', 'Delivered', 'Read'][m.status],
-                ].join(' · '),
-                style: x.labelSmall,
-              ),
+              child: Text('${showStatus && !deleted ? '${const ['Waiting', 'Sent', 'Delivered', 'Read'][m.status]} ' : ''}${clock(m.ts)}${m.edited ? ', edited' : ''}', style: x.labelSmall),
             ),
         ]),
       ),
@@ -453,7 +449,7 @@ class _PhotoState extends State<Photo> {
     final b = widget.m.body, t = Tone.of(context);
     final w = (b['w'] as int? ?? 4).toDouble(), h = (b['h'] as int? ?? 3).toDouble();
     return ClipRRect(
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(18),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxHeight: 360),
         child: AspectRatio(
@@ -470,7 +466,7 @@ class _PhotoState extends State<Photo> {
               if (!s.hasData) return ColoredBox(color: t.line);
               return GestureDetector(
                 onTap: () => go(c, _Viewer(s.data!)),
-                child: Image.memory(s.data!, fit: BoxFit.cover, cacheWidth: 1000, gaplessPlayback: true, semanticLabel: 'Photo', errorBuilder: (_, _, _) => ColoredBox(color: t.line, child: const Icon(Icons.broken_image_outlined))),
+                child: Image.memory(s.data!, fit: BoxFit.cover, cacheWidth: 1000, gaplessPlayback: true, semanticLabel: 'Photo', errorBuilder: (_, _, _) => ColoredBox(color: t.line, child: const Icon(Icons.broken_image_rounded))),
               );
             },
           ),
@@ -503,12 +499,12 @@ class _FileRow extends StatelessWidget {
         await FilePicker.saveFile(fileName: m.body['name'] as String? ?? 'file', bytes: await App.i.engine.fetchFile(m));
       }),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Icon(Icons.insert_drive_file_outlined, color: color),
+        Icon(Icons.description_rounded, color: color, size: 28),
         const SizedBox(width: 10),
         Flexible(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(m.body['name'] as String? ?? 'File', maxLines: 2, overflow: TextOverflow.ellipsis, style: x.bodyMedium!.copyWith(color: color, fontWeight: FontWeight.w500)),
-            Text('${fileSize(m.body['size'] as int? ?? 0)}${m.body['up'] == 1 ? ' · Uploading' : ''}', style: x.labelSmall!.copyWith(color: color.withValues(alpha: .7))),
+            Text('${fileSize(m.body['size'] as int? ?? 0)}${m.body['up'] == 1 ? ', uploading' : ''}', style: x.labelSmall!.copyWith(color: color.withValues(alpha: .7))),
           ]),
         ),
       ]),
@@ -573,9 +569,9 @@ class _VoiceNoteState extends State<VoiceNote> {
         tooltip: _on ? 'Pause' : 'Play',
         visualDensity: VisualDensity.compact,
         onPressed: () => attempt(context, _toggle),
-        icon: Icon(_on ? Icons.pause : Icons.play_arrow, color: widget.color, size: 28),
+        icon: Icon(_on ? Icons.pause_rounded : Icons.play_arrow_rounded, color: widget.color, size: 32),
       ),
-      CustomPaint(size: const Size(120, 26), painter: _Wave(bars, done, widget.color)),
+      CustomPaint(size: const Size(132, 30), painter: _Wave(bars, done, widget.color)),
       const SizedBox(width: 10),
       Text(span(_on ? _pos.inSeconds : total), style: Theme.of(context).textTheme.labelMedium!.copyWith(color: widget.color, fontFeatures: const [ui.FontFeature.tabularFigures()])),
     ]);
@@ -595,7 +591,7 @@ class _Wave extends CustomPainter {
       final v = bars.isEmpty ? 30 : bars[(i * bars.length ~/ n)];
       final h = 3 + (s.height - 3) * v.clamp(0, 100) / 100;
       c.drawRRect(
-        RRect.fromRectAndRadius(Rect.fromCenter(center: Offset((i + .5) * w, s.height / 2), width: 2, height: h), const Radius.circular(1)),
+        RRect.fromRectAndRadius(Rect.fromCenter(center: Offset((i + .5) * w, s.height / 2), width: 2.6, height: h), const Radius.circular(1.3)),
         Paint()..color = i / n < done ? color : color.withValues(alpha: .4),
       );
     }
@@ -698,17 +694,11 @@ class _ComposerState extends State<Composer> {
   }
 
   Future<void> _attach() async {
-    final pick = await showModalBottomSheet<int>(
-      context: context,
-      constraints: const BoxConstraints(maxWidth: 480),
-      builder: (c) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          ListTile(leading: const Icon(Icons.photo_outlined), title: const Text('Photo'), onTap: () => Navigator.pop(c, 0)),
-          if (!kIsWeb) ListTile(leading: const Icon(Icons.photo_camera_outlined), title: const Text('Take a photo'), onTap: () => Navigator.pop(c, 1)),
-          ListTile(leading: const Icon(Icons.insert_drive_file_outlined), title: const Text('File'), onTap: () => Navigator.pop(c, 2)),
-        ]),
-      ),
-    );
+    final pick = await chooseOne(context, [
+      (Icons.image_rounded, 'Photo', 0),
+      if (!kIsWeb) (Icons.photo_camera_rounded, 'Take a photo', 1),
+      (Icons.description_rounded, 'File', 2),
+    ]);
     if (pick == null || !mounted) return;
     await attempt(context, () async {
       if (pick == 2) {
@@ -769,50 +759,70 @@ class _ComposerState extends State<Composer> {
     final t = Tone.of(context), x = Theme.of(context).textTheme;
     final ctx = widget.editing ?? widget.reply;
     final has = _text.text.trim().isNotEmpty;
-    Widget action(String tip, IconData i, VoidCallback f) => IconButton.filled(
-      tooltip: tip,
-      style: IconButton.styleFrom(backgroundColor: Tone.accent, foregroundColor: Tone.onAccent, minimumSize: const Size(48, 48)),
-      onPressed: f,
-      icon: Icon(i, size: 22),
+    Widget round(String tip, IconData i, VoidCallback f, {bool solid = false}) => Tooltip(
+      message: tip,
+      child: Material(
+        color: solid ? t.brand : Colors.transparent,
+        borderRadius: leaf(48, square: const {Corner.bottomRight}),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(onTap: f, child: SizedBox.square(dimension: 48, child: Icon(i, size: 24, color: solid ? t.onBrand : t.quiet))),
+      ),
     );
-    return Container(
-      decoration: BoxDecoration(border: Border(top: BorderSide(color: t.line))),
-      padding: const EdgeInsets.fromLTRB(8, 8, 10, 8),
-      child: Column(mainAxisSize: MainAxisSize.min, children: [
-        if (ctx != null)
-          Padding(
-            padding: const EdgeInsets.only(left: 14, bottom: 4),
-            child: Row(children: [
-              Expanded(child: Text('${widget.editing != null ? 'Editing' : 'Replying to'}: ${ctx.summary}', maxLines: 1, overflow: TextOverflow.ellipsis, style: x.bodySmall)),
-              IconButton(tooltip: 'Cancel', visualDensity: VisualDensity.compact, onPressed: widget.onClear, icon: const Icon(Icons.close, size: 18)),
-            ]),
-          ),
-        if (_recStart != null)
-          Row(children: [
-            IconButton(tooltip: 'Discard recording', onPressed: () => _stopRecording(send: false), icon: const Icon(Icons.delete_outline)),
-            Expanded(child: Text('Recording  ${span(DateTime.now().difference(_recStart!).inSeconds)}', style: x.bodyLarge)),
-            action('Send voice message', Icons.arrow_upward, () => _stopRecording(send: true)),
-          ])
-        else
-          Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            IconButton(tooltip: 'Attach', constraints: const BoxConstraints(minWidth: 48, minHeight: 48), onPressed: _attach, icon: const Icon(Icons.add)),
-            Expanded(
-              child: TextField(
-                controller: _text,
-                focusNode: _focus,
-                minLines: 1,
-                maxLines: 6,
-                maxLength: 16000,
-                textCapitalization: TextCapitalization.sentences,
-                decoration: const InputDecoration(hintText: 'Message', counterText: '', isDense: true, constraints: BoxConstraints(minHeight: 48), contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 13)),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+      child: AnimatedSize(
+        duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 160),
+        curve: Curves.easeOutCubic,
+        alignment: Alignment.bottomCenter,
+        child: Container(
+          padding: const EdgeInsets.all(6),
+          decoration: BoxDecoration(color: t.surface, borderRadius: BorderRadius.circular(30)),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            if (ctx != null)
+              Padding(
+                padding: const EdgeInsets.only(left: 14),
+                child: Row(children: [
+                  Icon(widget.editing != null ? Icons.edit_rounded : Icons.reply_rounded, size: 18, color: t.brand),
+                  const SizedBox(width: 10),
+                  Expanded(child: Text(ctx.summary, maxLines: 1, overflow: TextOverflow.ellipsis, style: x.bodyMedium)),
+                  IconButton(tooltip: 'Cancel', visualDensity: VisualDensity.compact, onPressed: widget.onClear, icon: Icon(Icons.close_rounded, size: 20, color: t.quiet)),
+                ]),
               ),
-            ),
-            const SizedBox(width: 8),
-            has || widget.editing != null
-                ? action(widget.editing != null ? 'Save' : 'Send', widget.editing != null ? Icons.check : Icons.arrow_upward, _send)
-                : IconButton(tooltip: 'Record voice message', constraints: const BoxConstraints(minWidth: 48, minHeight: 48), onPressed: _record, icon: const Icon(Icons.mic_none)),
+            if (_recStart != null)
+              Row(children: [
+                round('Discard recording', Icons.delete_rounded, () => _stopRecording(send: false)),
+                Text(span(DateTime.now().difference(_recStart!).inSeconds), semanticsLabel: 'Recording', style: x.labelLarge!.copyWith(fontFeatures: const [ui.FontFeature.tabularFigures()])),
+                const SizedBox(width: 14),
+                Expanded(child: SizedBox(height: 30, child: CustomPaint(painter: _Wave(_wave.length < 30 ? [...List.filled(30 - _wave.length, 0), ..._wave] : _wave.sublist(_wave.length - 30), 1, t.brand)))),
+                const SizedBox(width: 14),
+                round('Send voice message', Icons.arrow_upward_rounded, () => _stopRecording(send: true), solid: true),
+              ])
+            else
+              Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                round('Attach', Icons.add_rounded, _attach),
+                Expanded(
+                  child: TextField(
+                    controller: _text,
+                    focusNode: _focus,
+                    minLines: 1,
+                    maxLines: 6,
+                    maxLength: 16000,
+                    textCapitalization: TextCapitalization.sentences,
+                    // The whole bar is the field, so it carries no outline of its own.
+                    decoration: const InputDecoration(
+                      hintText: 'Message', counterText: '', isDense: true, filled: false, border: InputBorder.none, focusedBorder: InputBorder.none, //
+                      constraints: BoxConstraints(minHeight: 48), contentPadding: EdgeInsets.fromLTRB(6, 13, 6, 13),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                has || widget.editing != null
+                    ? round(widget.editing != null ? 'Save' : 'Send', widget.editing != null ? Icons.check_rounded : Icons.arrow_upward_rounded, _send, solid: true)
+                    : round('Record voice message', Icons.mic_rounded, _record),
+              ]),
           ]),
-      ]),
+        ),
+      ),
     );
   }
 }

@@ -35,16 +35,20 @@ class _SettingsState extends State<Settings> {
     Live(
       query: () async => e.name,
       builder: (c, name) => ListTile(
-        leading: Avatar(name),
-        title: Text(name, style: Theme.of(c).textTheme.titleLarge),
+        contentPadding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+        leading: Avatar(name, size: 64),
+        minLeadingWidth: 64,
+        title: Text(name, style: Theme.of(c).textTheme.headlineSmall),
         subtitle: Text(e.server.host),
-        trailing: const Icon(Icons.edit_outlined, size: 20),
+        trailing: const Icon(Icons.edit_rounded, size: 22),
         onTap: () async {
           final n = await askText(c, title: 'Your name', initial: name, action: 'Save');
           if (n != null && n.isNotEmpty) await e.rename(n);
         },
       ),
     ),
+    const SectionTitle('Appearance'),
+    const _Appearance(),
     const SectionTitle('Privacy'),
     _toggle('no_read', 'Read receipts', 'Let people see when you have read their messages', inverted: true),
     _toggle('relay_only', 'Hide my IP address in calls', 'Send calls through the relay. May add a little delay', also: (v) => App.i.calls.relayOnly = v),
@@ -72,7 +76,7 @@ class _SettingsState extends State<Settings> {
     ],
     const SectionTitle('Your account'),
     if (e.isPrimary) ...[
-      ListTile(title: const Text('Recovery phrase'), subtitle: const Text('The only way back in if you lose this phone'), trailing: const Icon(Icons.chevron_right), onTap: () => go(context, const PhrasePage())),
+      ListTile(title: const Text('Recovery phrase'), subtitle: const Text('The only way back in if you lose this phone'), trailing: const Icon(Icons.chevron_right_rounded), onTap: () => go(context, const PhrasePage())),
       ListTile(
         title: const Text('Save a backup'),
         subtitle: const Text('Messages and contacts, locked with your recovery phrase. Photos and files are not included'),
@@ -83,7 +87,7 @@ class _SettingsState extends State<Settings> {
           if (u != null && context.mounted) toast(context, 'Backup saved');
         }),
       ),
-      ListTile(title: const Text('Linked devices'), subtitle: const Text('Use Tacitly in a browser'), trailing: const Icon(Icons.chevron_right), onTap: () => go(context, const Devices())),
+      ListTile(title: const Text('Linked devices'), subtitle: const Text('Use Tacitly in a browser'), trailing: const Icon(Icons.chevron_right_rounded), onTap: () => go(context, const Devices())),
     ],
     ListTile(title: const Text('Open source licences'), onTap: () => showLicensePage(context: context, applicationName: 'Tacitly', applicationLegalese: 'AGPL-3.0')),
     ListTile(
@@ -101,6 +105,70 @@ class _SettingsState extends State<Settings> {
   ]);
 }
 
+/// Three small previews of a chat, so the choice shows what it does.
+class _Appearance extends StatelessWidget {
+  const _Appearance();
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: App.i.themeMode,
+    builder: (c, mode, _) => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      child: Row(children: [
+        for (final (m, label) in const [(ThemeMode.system, 'Match device'), (ThemeMode.light, 'Light'), (ThemeMode.dark, 'Dark')])
+          Expanded(
+            child: Semantics(
+              button: true, selected: mode == m, label: label, excludeSemantics: true, onTap: () => App.i.setThemeMode(m), //
+              child: InkWell(
+                borderRadius: BorderRadius.circular(28),
+                onTap: () => App.i.setThemeMode(m),
+                child: Padding(
+                  padding: const EdgeInsets.all(6),
+                  child: Column(children: [
+                    AnimatedContainer(
+                      duration: const Duration(milliseconds: 160),
+                      height: 96, padding: const EdgeInsets.all(3), //
+                      decoration: BoxDecoration(borderRadius: BorderRadius.circular(24), border: Border.all(color: mode == m ? Tone.of(c).brand : Tone.of(c).line, width: mode == m ? 2.5 : 1.5)),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(18),
+                        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                          if (m != ThemeMode.dark) const Expanded(child: _Preview(Tone.light)),
+                          if (m != ThemeMode.light) const Expanded(child: _Preview(Tone.night)),
+                        ]),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(label, textAlign: TextAlign.center, style: Theme.of(c).textTheme.labelMedium!.copyWith(fontWeight: mode == m ? FontWeight.w700 : null)),
+                  ]),
+                ),
+              ),
+            ),
+          ),
+      ]),
+    ),
+  );
+}
+
+class _Preview extends StatelessWidget {
+  const _Preview(this.t);
+  final Tone t;
+  @override
+  Widget build(BuildContext context) {
+    Widget line(double w, Color c, Corner tip, Alignment a) => Align(
+      alignment: a,
+      child: FractionallySizedBox(widthFactor: w, child: Container(height: 18, decoration: BoxDecoration(color: c, borderRadius: leaf(18, square: {tip}, tip: 2)))),
+    );
+    return Container(
+      color: t.paper,
+      padding: const EdgeInsets.all(9),
+      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+        line(.7, Hue.of('b').fill(t), Corner.bottomLeft, Alignment.centerLeft),
+        const SizedBox(height: 6),
+        line(.55, t.mine, Corner.bottomRight, Alignment.centerRight),
+      ]),
+    );
+  }
+}
+
 class PhrasePage extends StatelessWidget {
   const PhrasePage({super.key});
   @override
@@ -114,7 +182,7 @@ class PhrasePage extends StatelessWidget {
           const SizedBox(height: 20),
           Container(
             padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(color: t.surface, borderRadius: BorderRadius.circular(18)),
+            decoration: BoxDecoration(color: t.surface, borderRadius: BorderRadius.circular(32)),
             child: Row(children: [
               for (var col = 0; col < 2; col++)
                 Expanded(
@@ -158,7 +226,7 @@ class _DevicesState extends State<Devices> {
       builder: (c, all) => Column(children: [
         for (final d in all)
           ListTile(
-            leading: Icon(d.current ? Icons.smartphone : Icons.laptop),
+            leading: Icon(d.current ? Icons.smartphone_rounded : Icons.laptop_rounded),
             title: Text(d.name),
             trailing: d.current
                 ? null
@@ -187,7 +255,7 @@ class _DevicesState extends State<Devices> {
                 setState(() => _busy = false);
                 if (ok) toast(context, 'Device linked');
               },
-        icon: const Icon(Icons.qr_code_scanner),
+        icon: const Icon(Icons.qr_code_scanner_rounded),
         label: Text(_busy ? 'Linking…' : 'Link a device'),
       ),
     ),

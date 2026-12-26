@@ -20,7 +20,7 @@ class Details extends StatelessWidget {
         for (final e in _timers.entries)
           SimpleDialogOption(
             onPressed: () => Navigator.pop(c, e.key),
-            child: Row(children: [Expanded(child: Text(e.value)), if (e.key == now) const Icon(Icons.check, size: 18)]),
+            child: Row(children: [Expanded(child: Text(e.value)), if (e.key == now) const Icon(Icons.check_rounded, size: 20)]),
           ),
         Padding(
           padding: const EdgeInsets.fromLTRB(24, 8, 24, 8),
@@ -43,18 +43,19 @@ class Details extends StatelessWidget {
       void leavePage() => Navigator.of(c).popUntil((r) => r.isFirst);
 
       return Panel(title: '', children: [
-        Center(child: Avatar(chat.title, size: 84, group: chat.isGroup)),
-        const SizedBox(height: 14),
-        Text(chat.title, textAlign: TextAlign.center, style: x.headlineSmall),
+        Center(child: Avatar(chat.title, id: chat.id, size: 112, group: chat.isGroup)),
+        const SizedBox(height: 20),
+        Text(chat.title, textAlign: TextAlign.center, style: x.displaySmall),
         if (p != null) Text(p.verified ? 'Verified' : (p.state == 'out' ? 'Has not accepted yet' : ''), textAlign: TextAlign.center, style: x.bodySmall),
-        const SizedBox(height: 16),
-        SwitchListTile(title: const Text('Mute notifications'), contentPadding: const EdgeInsets.symmetric(horizontal: 20), value: chat.muted, onChanged: (v) => e.setMuted(id, v)),
+        const SizedBox(height: 24),
+        SwitchListTile(secondary: const Icon(Icons.notifications_off_rounded), title: const Text('Mute notifications'), contentPadding: const EdgeInsets.symmetric(horizontal: 20), value: chat.muted, onChanged: (v) => e.setMuted(id, v)),
         if (inside)
-          ListTile(title: const Text('Disappearing messages'), trailing: Text(_timers[chat.timer] ?? '${chat.timer} s', style: x.bodyMedium!.copyWith(color: t.quiet)), onTap: () => _timer(c, chat.timer)),
-        if (p != null) ListTile(title: const Text('Safety code'), subtitle: const Text('Check that nobody is in between'), trailing: const Icon(Icons.chevron_right), onTap: () => go(c, Safety(p))),
+          ListTile(leading: const Icon(Icons.timer_rounded), title: const Text('Disappearing messages'), trailing: Text(_timers[chat.timer] ?? '${chat.timer} s', style: x.bodyMedium!.copyWith(color: t.quiet)), onTap: () => _timer(c, chat.timer)),
+        if (p != null) ListTile(leading: const Icon(Icons.verified_user_rounded), title: const Text('Safety code'), subtitle: const Text('Check that nobody is in between'), trailing: const Icon(Icons.chevron_right_rounded), onTap: () => go(c, Safety(p))),
         if (g != null) ...[
           if (admin)
             ListTile(
+              leading: const Icon(Icons.edit_rounded),
               title: const Text('Rename group'),
               onTap: () async {
                 final n = await askText(c, title: 'Group name', initial: g.name, action: 'Save');
@@ -62,7 +63,7 @@ class Details extends StatelessWidget {
               },
             ),
           SectionTitle('${g.members.length} ${g.members.length == 1 ? 'member' : 'members'}'),
-          if (admin) ListTile(leading: const Icon(Icons.person_add_alt), title: const Text('Add people'), onTap: () => go(c, _AddMembers(g))),
+          if (admin) ListTile(leading: const Icon(Icons.person_add_alt_1_rounded), title: const Text('Add people'), onTap: () => go(c, _AddMembers(g))),
           for (final m in g.members) _member(c, g, m, admin),
         ],
         const SizedBox(height: 20),
@@ -95,7 +96,7 @@ class Details extends StatelessWidget {
       builder: (c, p) {
         final name = me ? 'You' : (p?.label ?? m.name);
         return ListTile(
-          leading: Avatar(me ? e.name : name, size: 38),
+          leading: Avatar(me ? e.name : name, id: me ? null : m.uid, size: 44),
           title: Text(name),
           subtitle: m.admin ? const Text('Admin') : null,
           trailing: me
@@ -173,7 +174,7 @@ class _SafetyState extends State<Safety> {
           const SizedBox(height: 24),
           Container(
             padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 12),
-            decoration: BoxDecoration(color: Tone.of(context).surface, borderRadius: BorderRadius.circular(18)),
+            decoration: BoxDecoration(color: Tone.of(context).surface, borderRadius: BorderRadius.circular(32)),
             child: Column(children: [
               for (var r = 0; r < 4; r++)
                 Padding(

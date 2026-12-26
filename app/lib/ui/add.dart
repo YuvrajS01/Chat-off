@@ -40,16 +40,16 @@ class AddPerson extends StatelessWidget {
       builder: (c, i) => Column(children: [
         const SizedBox(height: 12),
         QrCard(i.link),
-        const SizedBox(height: 14),
-        Text('Let them scan this, or send your link.', style: Theme.of(c).textTheme.bodySmall),
+        const SizedBox(height: 22),
+        Text('Let them scan this, or send your link.', style: Theme.of(c).textTheme.bodyLarge),
         const SizedBox(height: 14),
         Row(mainAxisAlignment: MainAxisAlignment.center, children: [
           TextButton.icon(
             onPressed: () => copyText(c, i.link, 'Link copied'),
-            icon: const Icon(Icons.copy, size: 18),
+            icon: const Icon(Icons.link_rounded, size: 20),
             label: const Text('Copy link'),
           ),
-          TextButton.icon(onPressed: () => SharePlus.instance.share(ShareParams(text: i.link)), icon: const Icon(Icons.ios_share, size: 18), label: const Text('Share')),
+          TextButton.icon(onPressed: () => SharePlus.instance.share(ShareParams(text: i.link)), icon: const Icon(Icons.ios_share_rounded, size: 20), label: const Text('Share')),
         ]),
       ]),
     ),
@@ -57,7 +57,7 @@ class AddPerson extends StatelessWidget {
     Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        FilledButton.icon(onPressed: () => _scan(context), icon: const Icon(Icons.qr_code_scanner), label: const Text('Scan their code')),
+        FilledButton.icon(onPressed: () => _scan(context), icon: const Icon(Icons.qr_code_scanner_rounded), label: const Text('Scan their code')),
         const SizedBox(height: 10),
         OutlinedButton(
           onPressed: () async {
@@ -158,13 +158,14 @@ class PeoplePicker extends StatelessWidget {
         for (final p in people)
           CheckboxListTile(
             value: picked.contains(p.uid),
-            activeColor: Tone.of(c).ink,
-            checkColor: Tone.of(c).paper,
+            activeColor: Tone.of(c).brand,
+            checkColor: Tone.of(c).onBrand,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
             onChanged: (v) {
               v! ? picked.add(p.uid) : picked.remove(p.uid);
               onChanged();
             },
-            secondary: Avatar(p.label, size: 40),
+            secondary: Avatar(p.label, id: p.uid, size: 46),
             title: Text(p.label),
           ),
       ]);

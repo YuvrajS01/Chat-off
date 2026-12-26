@@ -70,64 +70,115 @@ class _LiveState<T> extends State<Live<T>> {
   Widget build(BuildContext context) => _has ? widget.builder(context, _data as T) : const SizedBox.shrink();
 }
 
-/// The mark: a speech bubble holding a closed mouth. Said without saying it.
+/// The mark: two people's bubbles, and what they share lit up between them.
+/// [apart] slides them away from each other, from 0 (together) to 1.
 class Mark extends StatelessWidget {
-  const Mark({super.key, this.size = 48});
-  final double size;
+  const Mark({super.key, this.size = 48, this.apart = 0, this.first, this.second = Tone.accent, this.shared});
+  final double size, apart;
+  final Color? first, shared;
+  final Color second;
   @override
   Widget build(BuildContext context) => Semantics(
     label: 'Tacitly',
-    child: CustomPaint(size: Size.square(size), painter: _MarkPainter(Tone.of(context).ink)),
+    child: CustomPaint(size: Size(size, size * 58 / 70), painter: _MarkPainter(first ?? Tone.of(context).brand, second, shared ?? Tone.of(context).paper, apart)),
   );
 }
 
 class _MarkPainter extends CustomPainter {
-  _MarkPainter(this.ink);
-  final Color ink;
+  _MarkPainter(this.a, this.b, this.shared, this.apart);
+  final Color a, b, shared;
+  final double apart;
   @override
   void paint(Canvas c, Size s) {
-    final k = s.width / 24;
-    final p = Path()
-      ..moveTo(12 * k, 2 * k)
-      ..arcToPoint(Offset(17.1 * k, 20.6 * k), radius: Radius.circular(10 * k), largeArc: true, clockwise: false)
-      ..lineTo(22 * k, 22 * k)
-      ..lineTo(20.6 * k, 17.1 * k)
-      ..arcToPoint(Offset(12 * k, 2 * k), radius: Radius.circular(10 * k), clockwise: false)
-      ..close();
-    c.drawPath(p, Paint()..color = ink);
-    c.drawRRect(RRect.fromRectAndRadius(Rect.fromLTRB(7 * k, 10.7 * k, 17 * k, 13.3 * k), Radius.circular(1.3 * k)), Paint()..color = Tone.accent);
+    final k = s.width / 70, d = 42 * k, move = apart * 26 * k;
+    Path part(Offset o, Corner q) => Path()..addRRect(leaf(d, square: {q}, tip: 3 * k).toRRect(o & Size.square(d)));
+    final p = part(Offset(-move, -move * .3), Corner.bottomLeft), q = part(Offset(28 * k + move, 16 * k + move * .3), Corner.bottomRight);
+    c
+      ..drawPath(p, Paint()..color = a)
+      ..drawPath(q, Paint()..color = b)
+      ..drawPath(Path.combine(PathOperation.intersect, p, q), Paint()..color = shared);
   }
 
   @override
-  bool shouldRepaint(_MarkPainter o) => o.ink != ink;
+  bool shouldRepaint(_MarkPainter o) => o.a != a || o.b != b || o.shared != shared || o.apart != apart;
 }
 
+/// [id] decides the colour. Without one it is the person using the app.
 class Avatar extends StatelessWidget {
-  const Avatar(this.name, {super.key, this.size = 46, this.group = false});
+  const Avatar(this.name, {super.key, this.id, this.size = 52, this.group = false});
   final String name;
+  final String? id;
   final double size;
   final bool group;
   @override
   Widget build(BuildContext context) {
-    final t = Tone.of(context);
+    final t = Tone.of(context), hue = id == null ? null : Hue.of(id!);
     final letter = name.trim().isEmpty ? '?' : name.trim().characters.first.toUpperCase();
     return ExcludeSemantics(
-      child: Container(
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 200),
         width: size, height: size, alignment: Alignment.center, //
-        decoration: BoxDecoration(color: t.surface, borderRadius: BorderRadius.circular(group ? size * .32 : size)),
-        child: Text(letter, textScaler: TextScaler.noScaling, style: TextStyle(fontFamily: 'Instrument Sans', fontSize: size * .4, fontWeight: FontWeight.w600, color: t.ink)),
+        decoration: BoxDecoration(
+          color: hue?.fill(t) ?? t.mine,
+          borderRadius: leaf(size, tip: size * .08, square: hue == null ? const {Corner.bottomRight} : (group ? const {Corner.bottomLeft, Corner.topRight} : const {Corner.bottomLeft})),
+        ),
+        child: Text(letter, textScaler: TextScaler.noScaling, style: TextStyle(fontFamily: 'Gabarito', fontSize: size * .44, height: 1, fontWeight: FontWeight.w600, color: hue?.on(t) ?? t.onMine)),
       ),
     );
   }
 }
+
+/// A round-cornered choice with an icon, for sheets.
+class Choice extends StatelessWidget {
+  const Choice({super.key, required this.icon, required this.label, required this.onTap});
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) {
+    final t = Tone.of(context);
+    return Expanded(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 5),
+        child: Material(
+          color: t.surface,
+          borderRadius: BorderRadius.circular(24),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 22, horizontal: 6),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Icon(icon, size: 28, color: t.brand),
+                const SizedBox(height: 10),
+                Text(label, textAlign: TextAlign.center, style: Theme.of(context).textTheme.labelLarge),
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+Future<int?> chooseOne(BuildContext c, List<(IconData, String, int)> options) => showModalBottomSheet<int>(
+  context: c,
+  constraints: const BoxConstraints(maxWidth: 480),
+  builder: (c) => SafeArea(
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(15, 0, 15, 20),
+      child: Row(children: [for (final (icon, label, id) in options) Choice(icon: icon, label: label, onTap: () => Navigator.pop(c, id))]),
+    ),
+  ),
+);
 
 class SectionTitle extends StatelessWidget {
   const SectionTitle(this.text, {super.key});
   final String text;
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(20, 28, 20, 6),
-    child: Semantics(header: true, child: Text(text, style: Theme.of(context).textTheme.labelMedium!.copyWith(color: Tone.of(context).quiet))),
+    padding: const EdgeInsets.fromLTRB(20, 32, 20, 8),
+    child: Semantics(header: true, child: Text(text, style: Theme.of(context).textTheme.titleLarge)),
   );
 }
 

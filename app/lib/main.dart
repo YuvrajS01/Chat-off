@@ -22,6 +22,7 @@ Future<void> main(List<String> args) async {
   if (args.contains('--unifiedpush-bg')) return App.background();
   LicenseRegistry.addLicense(() async* {
     yield LicenseEntryWithLineBreaks(['Instrument Sans'], await rootBundle.loadString('assets/fonts/OFL.txt'));
+    yield LicenseEntryWithLineBreaks(['Gabarito'], await rootBundle.loadString('assets/fonts/OFL-Gabarito.txt'));
   });
   // Right-click opens our own message menu instead of the browser's.
   if (kIsWeb) {
@@ -109,15 +110,17 @@ class _TacitlyAppState extends State<TacitlyApp> {
   }
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
-    title: 'Tacitly', navigatorKey: navigator, debugShowCheckedModeBanner: false, //
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: App.i.themeMode,
+    builder: (_, mode, _) => MaterialApp(
+    themeMode: mode, title: 'Tacitly', navigatorKey: navigator, debugShowCheckedModeBanner: false, //
     theme: buildTheme(Brightness.light), darkTheme: buildTheme(Brightness.dark),
     home: switch (_phase) {
       Phase.loading => const Scaffold(),
       Phase.ready => const Home(),
       Phase.fresh || Phase.linking || Phase.signedOut => const Welcome(),
     },
-  );
+  ));
 }
 
 class _Failed extends StatelessWidget {
