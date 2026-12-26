@@ -65,15 +65,17 @@ class _ForwardToState extends State<ForwardTo> {
   bool _busy = false;
 
   Future<void> _send() async {
+    final count = _to.length;
     setState(() => _busy = true);
     final ok = await attempt(context, () async {
       for (final id in _to.toList()) {
         await App.i.engine.forward(widget.m, id);
+        _to.remove(id); // Trying again must not send it twice.
       }
     });
     if (!mounted) return;
     if (!ok) return setState(() => _busy = false);
-    toast(context, _to.length == 1 ? 'Forwarded' : 'Forwarded to ${_to.length} chats');
+    toast(context, count == 1 ? 'Forwarded' : 'Forwarded to $count chats');
     Navigator.pop(context);
   }
 
@@ -91,16 +93,16 @@ class _ForwardToState extends State<ForwardTo> {
             ),
             Expanded(
               child: Live(
-                query: () async => (await App.i.engine.chats(), await App.i.engine.peers('self')),
+                query: () => App.i.engine.chats(),
                 builder: (c, d) {
                   final me = App.i.engine.uid;
                   final chats = [
-                    for (final k in d.$1)
-                      if ((k.group?.has(me) ?? (k.isNotes || k.peer!.isContact)) && k.title.toLowerCase().contains(_find)) k,
+                    for (final k in d)
+                      if (!k.isNotes && (k.group?.has(me) ?? k.peer!.isContact) && k.title.toLowerCase().contains(_find)) k,
                   ];
                   return ListView(children: [
-                    // Offered even before it was first used.
-                    if (!d.$1.any((k) => k.isNotes) && notesTitle.toLowerCase().contains(_find)) _row(me, notesTitle, false),
+                    // Always first, and offered even before it was first used.
+                    if (notesTitle.toLowerCase().contains(_find)) _row(me, notesTitle, false),
                     for (final k in chats) _row(k.id, k.title, k.isGroup),
                   ]);
                 },

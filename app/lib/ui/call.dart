@@ -13,7 +13,10 @@ import 'widgets.dart';
 
 /// Always dark, so faces and controls stand out in any light.
 class CallScreen extends StatefulWidget {
-  const CallScreen({super.key});
+  const CallScreen({super.key, this.overLock = false});
+
+  /// Shown above the lock, where there is no page to go back to.
+  final bool overLock;
   @override
   State<CallScreen> createState() => _CallScreenState();
 }
@@ -46,7 +49,7 @@ class _CallScreenState extends State<CallScreen> {
     if (!mounted) return;
     if (c.phase == CallPhase.idle) {
       c.removeListener(_update);
-      Navigator.of(context).pop(); // Not maybePop, which our PopScope would refuse.
+      if (!widget.overLock) Navigator.of(context).pop(); // Not maybePop, which our PopScope would refuse.
       return;
     }
     for (final o in c.others) {

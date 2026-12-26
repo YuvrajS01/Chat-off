@@ -48,6 +48,8 @@ class App with WidgetsBindingObserver {
   bool _lock = false, _asking = false, _privateScreen = false;
   int _covers = 0;
   DateTime? _left;
+  Future<int>? _leftAt;
+  VoidCallback? _next;
 
   /// Turning the lock on asks for it once, so nobody is locked out by surprise.
   /// False when the phone has no screen lock to ask for.
@@ -68,6 +70,21 @@ class App with WidgetsBindingObserver {
       _asking = false;
       _left = null;
     }
+  }
+
+  bool get _free => !locked.value && calls.phase == CallPhase.idle;
+
+  /// Runs [f] once the app is unlocked and no call covers the screen. Only the
+  /// last one waiting counts.
+  void whenFree(VoidCallback f) => _free ? f() : _next = f;
+
+  void _goOn() {
+    if (_next == null || !_free) return;
+    final f = _next!;
+    _next = null;
+    // The call page closes first.
+    WidgetsBinding.instance.addPostFrameCallback((_) => f());
+    WidgetsBinding.instance.scheduleFrame();
   }
 
   Future<void> unlock() async {
@@ -115,7 +132,9 @@ class App with WidgetsBindingObserver {
         Notices.cancelCall();
         overLockScreen(false);
       }
-      ..addListener(a._keepAlive);
+      ..addListener(a._keepAlive)
+      ..addListener(a._goOn);
+    a.locked.addListener(a._goOn);
     var pushed = false;
     a.engine.changes.listen((_) {
       if (!pushed && a.engine.online && a.engine.phase == Phase.ready && a.engine.vapid.isNotEmpty) {
@@ -136,11 +155,23 @@ class App with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _visible = state == AppLifecycleState.resumed;
     if (_visible) engine.poke();
-    if (state == AppLifecycleState.paused && !_asking) _left ??= DateTime.now();
+    if (state == AppLifecycleState.paused && !_asking && _left == null) {
+      _left = DateTime.now();
+      _leftAt = uptime();
+    }
     if (_visible && !_asking) {
-      if (_lock && _left != null && DateTime.now().difference(_left!).inSeconds >= 60) locked.value = true;
+      if (_lock && _left != null) {
+        final away = DateTime.now().difference(_left!).inSeconds;
+        if (away < 0 || away >= 60) locked.value = true;
+        unawaited(_checkAway(_leftAt!));
+      }
       _left = null;
     }
+  }
+
+  /// The clock on the wall can be set back. The time since the phone started cannot.
+  Future<void> _checkAway(Future<int> left) async {
+    if (await uptime() - await left >= 60000) locked.value = true;
   }
 
   Future<void> _notify(Msg m) async {
@@ -337,7 +368,7 @@ class App with WidgetsBindingObserver {
     final j = await engine.db.getJson('ringing');
     if (j.isEmpty) return;
     await engine.db.set('ringing', null);
-    calls.receive(CallSignal(j['u'] as String, j['d'] as String, j['m'] as Map<String, dynamic>, DateTime.fromMillisecondsSinceEpoch(j['at'] as int)));
+    await calls.receive(CallSignal(j['u'] as String, j['d'] as String, j['m'] as Map<String, dynamic>, DateTime.fromMillisecondsSinceEpoch(j['at'] as int)));
   }
 }
 

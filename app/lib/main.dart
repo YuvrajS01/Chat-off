@@ -67,7 +67,6 @@ class _TacitlyAppState extends State<TacitlyApp> {
       _useInvite();
     });
     App.i.calls.addListener(_call);
-    App.i.resumeRinging();
     if (kIsWeb) {
       _link(Uri.base);
     } else {
@@ -88,8 +87,10 @@ class _TacitlyAppState extends State<TacitlyApp> {
     final i = _pending;
     if (i == null || App.i.engine.phase != Phase.ready) return;
     _pending = null;
-    final c = navigator.currentContext;
-    if (c != null) offerContact(c, i);
+    App.i.whenFree(() {
+      final c = navigator.currentContext;
+      if (c != null) offerContact(c, i);
+    });
   }
 
   void _call() {

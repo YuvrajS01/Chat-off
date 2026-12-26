@@ -153,6 +153,11 @@ void main() {
     await eventually(() async => (await texts(b, a.uid)).contains('oat milk'), 'edit synced');
     await a.deleteForEveryone(id);
     await eventually(() async => (await b.message(id))?.kind == 'deleted', 'delete synced');
+    // A device that lost its session still gets what it could not read.
+    await b.db.run('DELETE FROM sessions');
+    await a.sendText(a.uid, 'bread');
+    await eventually(() async => (await texts(b, a.uid)).contains('bread'), 'sent again after a lost session');
+    await eventually(() async => (await a.db.all('SELECT * FROM jobs')).isEmpty, 'nothing left over');
     expect(await a.db.all('SELECT * FROM jobs'), isEmpty);
   });
 
@@ -185,6 +190,40 @@ void main() {
     await a.sendText(b.uid, 'still you?');
     await eventually(() async => (await infos(a, b.uid)).any((m) => m.text == 'B started using a new device'), 'notice');
     expect((await infos(a, b.uid)).where((m) => m.text.contains('new device')).length, 1);
+  });
+
+  test('nobody can pass for our own notes', () async {
+    final a = await join(s, 'A'), b = await join(s, 'Notes  to-self');
+    await befriend(a, b);
+    expect((await a.chat(b.uid))!.title, 'Notes  to-self (someone else)');
+    final g = await b.createGroup('notes to self', [a.uid]);
+    await eventually(() async => await a.group(g) != null, 'group');
+    expect((await a.chat(g))!.title, 'notes to self (someone else)');
+    expect((await a.chat(await a.notes()))!.title, notesTitle);
+  });
+
+  test('someone unblocked learns that our photo is gone', () async {
+    final a = await join(s, 'A'), b = await join(s, 'B');
+    await befriend(a, b);
+    await a.setPhoto(a.uid, jpeg(100, 100));
+    await eventually(() async => b.photo(a.uid) != null, 'photo');
+    await a.block(b.uid);
+    await a.setPhoto(a.uid, null);
+    await a.rename('Asha');
+    await a.block(b.uid, on: false);
+    await eventually(() async => b.photo(a.uid) == null && (await b.peer(a.uid))!.name == 'Asha', 'caught up');
+  });
+
+  test('deleting a chat takes its draft and photo along', () async {
+    final a = await join(s, 'A');
+    final g = await a.createGroup('Trip', []);
+    await a.setPhoto(g, jpeg(100, 100));
+    a.setDraft(g, 'half a thought');
+    await a.leaveGroup(g);
+    await a.deleteChat(g);
+    expect(a.photo(g), isNull);
+    expect(a.draft(g), isEmpty);
+    expect(await a.db.all('SELECT * FROM photos WHERE id=?', [g]), isEmpty);
   });
 
   test('drafts survive a restart', () async {

@@ -30,8 +30,15 @@ int photoPixels(Uint8List d) {
   if (d[0] != 0xff) return 0;
   for (var i = 2; i + 9 < d.length && d[i] == 0xff;) {
     final m = d[i + 1];
+    if (m == 0xff) {
+      i++;
+      continue;
+    }
+    // Marks without a length, or pixels before a size. No camera writes these
+    // here, but they could make a decoder read another size than we do.
+    if (m < 0xc0 || m >= 0xd0 && m <= 0xda || b.getUint16(i + 2) < 2) return 0;
     if (m >= 0xc0 && m <= 0xcf && m != 0xc4 && m != 0xc8 && m != 0xcc) return b.getUint16(i + 5) * b.getUint16(i + 7);
-    i += m == 0xff ? 1 : 2 + b.getUint16(i + 2);
+    i += 2 + b.getUint16(i + 2);
   }
   return 0;
 }

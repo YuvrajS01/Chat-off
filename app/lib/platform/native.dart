@@ -122,6 +122,9 @@ Future<void> secureScreen(bool on) async {
   if (Platform.isAndroid) await _system.invokeMethod('secureScreen', on).catchError((_) {});
 }
 
+/// Milliseconds since the phone started, asleep or not. Android only.
+Future<int> uptime() async => Platform.isAndroid ? await _system.invokeMethod<int>('uptime') ?? 0 : 0;
+
 /// Asks for the phone's own lock. Null when it has none.
 Future<bool?> screenLock() async => Platform.isAndroid ? await _system.invokeMethod<bool>('screenLock').catchError((_) => false) : null;
 

@@ -51,5 +51,11 @@ void main() {
     final jpg = Uint8List(60)..setAll(0, [0xff, 0xd8, 0xff, 0xe0, 0, 4, 1, 1, 0xff, 0xc2, 0, 11, 8, 0x0f, 0xa0, 0x17, 0x70]);
     expect(photoPixels(jpg), 4000 * 6000);
     expect(photoPixels(Uint8List(3)), 0);
+    // A mark that has no length makes some readers skip ahead and others not.
+    final small = [0xff, 0xc0, 0, 17, 8, 0, 16, 0, 16, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1];
+    for (final odd in [0x01, 0xd0, 0xd7, 0xd8, 0xd9, 0xda]) {
+      expect(photoPixels(Uint8List.fromList([0xff, 0xd8, 0xff, odd, 0, 4, 1, 1, ...small, ...List.filled(20, 0)])), 0, reason: '$odd');
+    }
+    expect(photoPixels(Uint8List.fromList([0xff, 0xd8, 0xff, 0xff, ...small, ...List.filled(20, 0)])), 256);
   });
 }

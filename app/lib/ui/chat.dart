@@ -671,7 +671,8 @@ final _cache = <String, Future<Uint8List>>{};
 Future<Uint8List> _open(Msg m) async {
   final d = await App.i.engine.fetchFile(m);
   // A tiny file can unpack into a picture that fills the memory of a phone.
-  if (m.isImage && photoPixels(d) > 64000000) throw const FormatException('This picture is too large to show.');
+  final n = m.isImage ? photoPixels(d) : 0;
+  if (n > 64000000 || m.isImage && n == 0 && d.length > 1 && d[0] == 0xff && d[1] == 0xd8) throw const FormatException('This picture is too large to show.');
   return d;
 }
 

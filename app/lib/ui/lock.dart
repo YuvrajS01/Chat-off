@@ -2,11 +2,13 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app.dart';
 import '../core/calls.dart';
+import 'call.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
 /// Covers everything until the phone's own lock is passed. A call may still be
-/// answered, as with any phone, but shows nothing else.
+/// answered, as with any phone, but it is drawn above the cover, so nothing
+/// that happens underneath can show.
 class LockGate extends StatefulWidget {
   const LockGate({super.key, required this.child});
   final Widget child;
@@ -15,20 +17,29 @@ class LockGate extends StatefulWidget {
 }
 
 class _LockGateState extends State<LockGate> {
+  // Never in front of a call. It is asked for when the call ends.
   void _ask() {
-    if (App.i.locked.value) WidgetsBinding.instance.addPostFrameCallback((_) => App.i.unlock());
+    final want = App.i.locked.value && App.i.calls.phase == CallPhase.idle;
+    if (want == _wanted) return;
+    _wanted = want;
+    if (want) WidgetsBinding.instance.addPostFrameCallback((_) => App.i.unlock());
   }
+
+  bool _wanted = false;
 
   @override
   void initState() {
     super.initState();
     App.i.locked.addListener(_ask);
-    _ask();
+    App.i.calls.addListener(_ask);
+    // A call that woke the app comes before the lock.
+    App.i.resumeRinging().catchError((_) {}).whenComplete(_ask);
   }
 
   @override
   void dispose() {
     App.i.locked.removeListener(_ask);
+    App.i.calls.removeListener(_ask);
     super.dispose();
   }
 
@@ -36,7 +47,7 @@ class _LockGateState extends State<LockGate> {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([App.i.locked, App.i.calls]),
     builder: (c, _) {
-      final shut = App.i.locked.value && App.i.calls.phase == CallPhase.idle;
+      final shut = App.i.locked.value, call = App.i.calls.phase != CallPhase.idle;
       final x = Theme.of(c).textTheme, t = Tone.of(c);
       return Stack(children: [
         // Kept in place underneath, so nothing is lost by locking.
@@ -56,6 +67,8 @@ class _LockGateState extends State<LockGate> {
               ),
             ),
           ),
+        // Its buttons need a layer of their own for their labels.
+        if (shut && call) Positioned.fill(child: Overlay(initialEntries: [OverlayEntry(builder: (_) => const CallScreen(overLock: true))])),
       ]);
     },
   );

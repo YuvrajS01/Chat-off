@@ -28,9 +28,9 @@ class Calls extends ChangeNotifier {
 
   /// One person's signals are handled strictly in order. Otherwise a network
   /// candidate could overtake the offer it belongs to and be lost.
-  void receive(CallSignal s) {
+  Future<void> receive(CallSignal s) {
     final last = _queue[s.uid] ?? Future<void>.value();
-    _queue[s.uid] = last.then((_) => _signal(s)).catchError((Object e) => debugPrint('call: $e'));
+    return _queue[s.uid] = last.then((_) => _signal(s)).catchError((Object e) => debugPrint('call: $e'));
   }
 
   final _queue = <String, Future<void>>{};

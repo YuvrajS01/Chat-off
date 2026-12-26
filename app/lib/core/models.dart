@@ -2,6 +2,9 @@ import 'dart:convert';
 
 import 'marks.dart';
 
+/// What our own chat is called.
+const notesTitle = 'Notes to self';
+
 enum Phase { loading, fresh, linking, ready, signedOut }
 
 class Peer {
@@ -20,7 +23,10 @@ class Peer {
 
   /// Our own chat, for notes.
   bool get isSelf => state == 'self';
-  String get label => isSelf ? 'Notes to self' : nick.isNotEmpty ? nick : (name.isEmpty ? 'Unknown ${uid.length < 4 ? uid : uid.substring(0, 4)}' : name);
+  String get label => isSelf ? notesTitle : notOurs(nick.isNotEmpty ? nick : (name.isEmpty ? 'Unknown ${uid.length < 4 ? uid : uid.substring(0, 4)}' : name));
+
+  /// Nobody else may pass for our own notes, or we would write them to a stranger.
+  static String notOurs(String n) => sameName(n, notesTitle) ? '$n (someone else)' : n;
 
   /// Whether two names would look the same to a person reading them.
   static bool sameName(String a, String b) {

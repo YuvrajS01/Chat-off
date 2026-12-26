@@ -79,14 +79,17 @@ const maxPhoto = 32 << 10;
 
 /// A profile photo as other people may send it: a small JPEG of a sensible
 /// size, or empty for none. Null when it is anything else.
+bool isPhoto(Uint8List d) {
+  if (d.length > maxPhoto || d.length < 30 || d[0] != 0xff || d[1] != 0xd8) return false;
+  final n = photoPixels(d);
+  return n > 0 && n <= 1 << 20;
+}
+
 Uint8List? cleanPhoto(Object? s) {
   if (s is! String || s.length > maxPhoto * 4 ~/ 3 + 4) return null;
   try {
     final d = unb64(s);
-    if (d.isEmpty) return d;
-    if (d.length > maxPhoto || d.length < 30 || d[0] != 0xff || d[1] != 0xd8) return null;
-    final n = photoPixels(d);
-    return n < 1 || n > 1 << 20 ? null : d;
+    return d.isEmpty || isPhoto(d) ? d : null;
   } catch (_) {
     return null;
   }

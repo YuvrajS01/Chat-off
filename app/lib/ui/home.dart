@@ -34,10 +34,10 @@ class HomeState extends State<Home> {
     current = this;
     HardwareKeyboard.instance.addHandler(_key);
     App.i.onOpenChat = (c) {
-      if (mounted) openChat(context, c);
+      App.i.whenFree(() => mounted ? openChat(context, c) : null);
     };
     Notices.launchChat().then((c) {
-      if (c != null && c.isNotEmpty && mounted) openChat(context, c);
+      if (c != null && c.isNotEmpty) App.i.whenFree(() => mounted ? openChat(context, c) : null);
     });
   }
 

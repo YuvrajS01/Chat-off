@@ -6,6 +6,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app.dart';
+import '../core/models.dart' show notesTitle;
 import '../core/relay.dart';
 import 'theme.dart';
 
@@ -111,9 +112,6 @@ class _MarkPainter extends CustomPainter {
   @override
   bool shouldRepaint(_MarkPainter o) => o.color != color;
 }
-
-/// What our own chat is called.
-const notesTitle = 'Notes to self';
 
 /// People are round and groups are square. [id] picks the tint.
 class Avatar extends StatelessWidget {

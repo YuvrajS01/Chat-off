@@ -63,7 +63,7 @@ Future<void> viewPhoto(BuildContext c, String id, String name) async {
           padding: const EdgeInsets.all(24),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 400, maxHeight: 400),
-            child: ClipRRect(borderRadius: BorderRadius.circular(20), child: AspectRatio(aspectRatio: 1, child: Image.memory(data, fit: BoxFit.cover, filterQuality: FilterQuality.medium, semanticLabel: name.isEmpty ? 'Photo' : 'Photo of $name'))),
+            child: ClipRRect(borderRadius: BorderRadius.circular(20), child: AspectRatio(aspectRatio: 1, child: Image.memory(data, fit: BoxFit.cover, cacheWidth: 640, filterQuality: FilterQuality.medium, semanticLabel: name.isEmpty ? 'Photo' : 'Photo of $name'))),
           ),
         ),
       ),

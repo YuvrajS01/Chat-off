@@ -130,7 +130,7 @@ class Engine {
     _tick?.cancel();
     _telling?.cancel();
     _again?.cancel();
-    for (final t in _draftTimers.values) {
+    for (final t in [..._draftTimers.values, ..._liveTimers.values]) {
       t.cancel();
     }
     if (_drafts.isNotEmpty) await _saveDrafts().catchError((_) {});
@@ -933,6 +933,7 @@ class Engine {
         after.add(() => _calls.add(CallSignal(from, dev, call, DateTime.fromMillisecondsSinceEpoch(sent))));
       case 'resync':
         await _resend(from, dev);
+        if (state == 'contact') await _givePhoto(from, uid);
     }
     return after..add(_changed);
   }
@@ -1028,7 +1029,8 @@ class Engine {
     for (final r in rows) {
       final chat = r['chat'] as String;
       if (chat != to && !((await group(chat))?.has(to) ?? false)) continue;
-      await _job(to, _content(r), dev: dev);
+      // Between our own devices, messages travel as what we wrote, not received.
+      await _job(to, to == uid ? {'t': 'sync', 'k': 'msg', 'chat': chat, 'm': _content(r)} : _content(r), dev: dev);
     }
   }
 
@@ -1101,7 +1103,7 @@ class Engine {
   Future<void> _loadPhotos() async {
     _photos.clear();
     for (final r in await db.all('SELECT id,data FROM photos WHERE length(data)>0')) {
-      _photos[r['id'] as String] = r['data'] as Uint8List;
+      if (isPhoto(r['data'] as Uint8List)) _photos[r['id'] as String] = r['data'] as Uint8List;
     }
   }
 
@@ -1114,15 +1116,19 @@ class Engine {
     return true;
   }
 
+  final _gave = <String, int>{};
   Future<Json?> _photoMessage(String id) async {
     final r = await db.one('SELECT data,ts FROM photos WHERE id=?', [id]);
     return r == null ? null : {'p': b64(r['data'] as Uint8List), 'at': r['ts']};
   }
 
   /// Our own photo, or that of a group, for someone who has not had it yet.
-  Future<void> _givePhoto(String to, String id) async {
+  Future<void> _givePhoto(String to, String id, {bool asked = true}) async {
+    // Asking again and again must not keep us busy sending it.
+    if (asked && now - (_gave['$to|$id'] ?? 0) < 3600000) return;
+    _gave['$to|$id'] = now;
     final m = await _photoMessage(id);
-    if (m != null && m['p'] != '') await _job(to, {'t': 'photo', ...m, if (id != uid) 'g': id});
+    if (m != null) await _job(to, {'t': 'photo', ...m, if (id != uid) 'g': id});
   }
 
   /// Sets our own photo, or a group's when [id] is one. Null takes it away.
@@ -1151,7 +1157,8 @@ class Engine {
   static const _live = 9;
   final _typing = StreamController<String>.broadcast();
   final _writing = <String, Map<String, int>>{};
-  final _toldTyping = <String, int>{};
+  final _toldTyping = <String, int>{}, _lastLive = <String, int>{};
+  final _liveTimers = <String, Timer>{};
   bool _noLive = false;
 
   /// Emits a chat id whenever someone starts or stops writing there.
@@ -1200,12 +1207,16 @@ class Engine {
     if (!verifySig(dev, 'tacitly-live-v1|$say', o['s'] as String)) return;
     final m = jsonDecode(say) as Json, at = m['at'];
     if (m['r'] != uid || m['to'] != device || at is! int || (at - now).abs() > 300000) return;
+    if (at <= (_lastLive[dev] ?? 0)) return; // Seen before.
     final g = m['g'];
     if (g == null ? state != 'contact' : !((await group('$g'))?.has(from) ?? false)) return;
     final chat = g == null ? from : g as String;
+    _lastLive[dev] = at;
     (_writing[chat] ??= {})[from] = now + 6000;
     if (!_typing.isClosed) _typing.add(chat);
-    Timer(const Duration(milliseconds: 6100), () {
+    _liveTimers['$chat|$from']?.cancel();
+    _liveTimers['$chat|$from'] = Timer(const Duration(milliseconds: 6100), () {
+      _liveTimers.remove('$chat|$from');
       if (typingIn(chat).contains(from) || _typing.isClosed) return;
       _writing[chat]?.remove(from);
       _typing.add(chat);
@@ -1269,6 +1280,12 @@ class Engine {
     if (on && was != 'blocked') await db.set('was:$u', was);
     await _setPeer(u, state: on ? 'blocked' : await db.get('was:$u') ?? 'contact');
     if (on) await db.run('DELETE FROM jobs WHERE uid=?', [u]);
+    // They missed whatever we changed meanwhile, such as taking our photo away.
+    if (!on && (await peer(u))?.state == 'contact') {
+      final m = await _photoMessage(uid);
+      await _job(u, {'t': 'profile', 'n': name});
+      if (m != null) await _job(u, {'t': 'photo', ...m});
+    }
     await _syncPeer(u);
   });
 
@@ -1625,7 +1642,7 @@ class Engine {
     await _storeGroup(n);
     await _announce(n, [...n.members, for (final m in g.members) if (!n.has(m.uid)) m]);
     for (final u in add) {
-      if (!g.has(u)) await _givePhoto(u, id);
+      if (!g.has(u)) await _givePhoto(u, id, asked: false);
     }
   });
 
@@ -1694,8 +1711,12 @@ class Engine {
   Future<void> deleteChat(String id) => _act(() async {
     final rows = await db.all('SELECT id FROM msgs WHERE chat=?', [id]);
     await _erase([for (final r in rows) r['id'] as String]);
+    setDraft(id, '');
     if ((await group(id))?.has(uid) ?? false) return;
     await db.run('DELETE FROM chats WHERE id=?', [id]);
+    if (!isGroupId(id)) return;
+    await db.run('DELETE FROM photos WHERE id=?', [id]);
+    _photos.remove(id);
   });
 
   /// New messages bring a chat back from the archive, unless it is muted.
@@ -1790,7 +1811,7 @@ class Engine {
     final g = r['kind'] == 'group' ? GroupState.of(jsonDecode(r['state'] as String) as Map) : null;
     final p = g == null ? Peer({'uid': r['id'], 'name': r['pname'] ?? '', 'nick': r['pnick'], 'state': r['pstate'] ?? 'known', 'verified': r['pver'] ?? 0}) : null;
     return Chat(
-      r['id'] as String, g?.name ?? p!.label, group: g, peer: p, timer: r['timer'] as int, //
+      r['id'] as String, g == null ? p!.label : Peer.notOurs(g.name), group: g, peer: p, timer: r['timer'] as int, //
       last: r['last'] as int, unread: r['unread'] as int, muted: r['muted'] == 1, pinned: r['pinned'] == 1, archived: r['archived'] == 1, preview: last,
       by: g == null || last == null || last.sender.isEmpty || last.sender == uid ? '' : names[last.sender] ?? '',
     );
