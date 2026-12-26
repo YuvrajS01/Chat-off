@@ -11,12 +11,18 @@ class Db extends GeneratedDatabase {
   Iterable<TableInfo<Table, dynamic>> get allTables => const [];
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   /// Keeps counting unread messages quick however long the history gets.
   static const _unread = 'CREATE INDEX msgs_unread ON msgs(chat, sender) WHERE status=0';
 
   static const _seenAt = 'CREATE INDEX seen_ts ON seen(ts)';
+
+  /// Finding files that still have to be uploaded, without reading every message.
+  static const _up = "CREATE INDEX msgs_up ON msgs(ts) WHERE kind='file' AND json_extract(body,'\$.up')=1";
+
+  /// Profile and group photos, by person or group. Empty once taken away.
+  static const _photos = 'CREATE TABLE photos(id TEXT PRIMARY KEY, data BLOB NOT NULL, ts INTEGER NOT NULL) WITHOUT ROWID';
 
   static const _schema = [
     'CREATE TABLE kv(k TEXT PRIMARY KEY, v TEXT NOT NULL) WITHOUT ROWID',
@@ -26,13 +32,16 @@ class Db extends GeneratedDatabase {
        nick TEXT NOT NULL DEFAULT '') WITHOUT ROWID''',
     'CREATE TABLE sessions(device TEXT NOT NULL, sid TEXT NOT NULL, pickle TEXT NOT NULL, used INTEGER NOT NULL, PRIMARY KEY(device,sid)) WITHOUT ROWID',
     '''CREATE TABLE chats(id TEXT PRIMARY KEY, kind TEXT NOT NULL, state TEXT NOT NULL DEFAULT '{}',
-       timer INTEGER NOT NULL DEFAULT 0, last INTEGER NOT NULL DEFAULT 0, muted INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID''',
+       timer INTEGER NOT NULL DEFAULT 0, last INTEGER NOT NULL DEFAULT 0, muted INTEGER NOT NULL DEFAULT 0,
+       pinned INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID''',
     // status: 0 queued, 1 sent, 2 delivered, 3 read (outgoing); 0 unread, 3 read (incoming)
     '''CREATE TABLE msgs(id TEXT PRIMARY KEY, chat TEXT NOT NULL, sender TEXT NOT NULL, ts INTEGER NOT NULL,
        kind TEXT NOT NULL, body TEXT NOT NULL, reply TEXT, status INTEGER NOT NULL DEFAULT 0,
        ttl INTEGER NOT NULL DEFAULT 0, expires INTEGER, edited INTEGER NOT NULL DEFAULT 0)''',
     'CREATE INDEX msgs_chat ON msgs(chat, ts)',
     _unread,
+    _up,
+    _photos,
     'CREATE INDEX msgs_expires ON msgs(expires) WHERE expires IS NOT NULL',
     'CREATE TABLE receipts(msg TEXT NOT NULL, uid TEXT NOT NULL, state INTEGER NOT NULL, PRIMARY KEY(msg,uid)) WITHOUT ROWID',
     'CREATE TABLE reacts(msg TEXT NOT NULL, uid TEXT NOT NULL, emoji TEXT NOT NULL, PRIMARY KEY(msg,uid)) WITHOUT ROWID',
@@ -62,6 +71,12 @@ class Db extends GeneratedDatabase {
         await customStatement("UPDATE msgs SET ttl=0, expires=NULL WHERE typeof(expires)='real' OR ttl<0 OR ttl>31536000");
         await customStatement("UPDATE msgs SET body='{}' WHERE NOT json_valid(body)");
       }
+      if (from < 4) {
+        await customStatement('ALTER TABLE chats ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0');
+        await customStatement('ALTER TABLE chats ADD COLUMN archived INTEGER NOT NULL DEFAULT 0');
+        await customStatement(_up);
+        await customStatement(_photos);
+      }
     },
   );
 
@@ -86,7 +101,7 @@ class Db extends GeneratedDatabase {
     return v == null ? {} : jsonDecode(v) as Map<String, dynamic>;
   }
 
-  static const _wipe = ['kv', 'peers', 'sessions', 'chats', 'msgs', 'receipts', 'reacts', 'jobs', 'seen', 'stash', 'files'];
+  static const _wipe = ['kv', 'peers', 'sessions', 'chats', 'msgs', 'receipts', 'reacts', 'jobs', 'seen', 'stash', 'files', 'photos'];
 
   Future<void> wipe() async {
     await transaction(() async {

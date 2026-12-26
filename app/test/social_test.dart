@@ -1,0 +1,216 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tacitly/core/checks.dart';
+import 'package:tacitly/core/crypto.dart';
+import 'package:tacitly/core/db.dart';
+import 'package:tacitly/core/engine.dart';
+import 'package:tacitly/core/models.dart';
+
+import 'harness.dart';
+
+/// The start of a JPEG of [w] by [h], with [fill] bytes after it.
+Uint8List jpeg(int w, int h, {int fill = 40, int seed = 0}) => Uint8List.fromList([
+  0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, h >> 8, h & 255, w >> 8, w & 255, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1, //
+  ...List.filled(fill, seed),
+]);
+
+void main() {
+  late TestServer s;
+  setUpAll(initCrypto);
+  setUp(() async {
+    skew = Duration.zero;
+    s = await TestServer.start();
+  });
+  tearDown(() => s.stop());
+
+  test('profile photos reach contacts, now and later', () async {
+    final a = await join(s, 'A'), b = await join(s, 'B'), c = await join(s, 'C');
+    await befriend(a, b);
+    final one = jpeg(320, 320, fill: maxPhoto - 21, seed: 1);
+    await a.setPhoto(a.uid, one);
+    await eventually(() async => b.photo(a.uid) != null, 'largest photo fits an envelope');
+    expect(b.photo(a.uid), one);
+    // Someone added afterwards gets it too.
+    await befriend(c, a);
+    await eventually(() async => c.photo(a.uid) != null, 'photo for a new contact');
+    await a.setPhoto(a.uid, null);
+    await eventually(() async => b.photo(a.uid) == null && c.photo(a.uid) == null, 'taken away');
+  });
+
+  test('photos are kept across a restart and in backups', () async {
+    final db = Db(NativeDatabase.memory());
+    final a = Engine(db: db, files: MemFiles(), phrase: phrase);
+    addTearDown(a.close);
+    await a.open();
+    await a.createAccount(displayName: 'A', srv: s.uri);
+    await until(() => a.online && a.problem == null, 'online');
+    await a.setPhoto(a.uid, jpeg(300, 300));
+    final file = await a.exportBackup();
+    final again = newUser().e;
+    await again.open();
+    await again.createAccount(displayName: '', srv: s.uri, entropy: phrase.decode(a.recoveryPhrase), backup: file);
+    expect(again.photo(again.uid), jpeg(300, 300));
+  });
+
+  test('only a small JPEG passes for a photo', () {
+    expect(cleanPhoto(b64(jpeg(320, 320))), isNotNull);
+    expect(cleanPhoto(''), isEmpty);
+    expect(cleanPhoto(null), isNull);
+    expect(cleanPhoto(7), isNull);
+    expect(cleanPhoto(b64(utf8.encode('<svg onload=alert(1)>${' ' * 40}'))), isNull);
+    expect(cleanPhoto(b64(jpeg(20000, 20000))), isNull, reason: 'unpacks into gigabytes');
+    expect(cleanPhoto(b64(jpeg(320, 320, fill: maxPhoto))), isNull);
+  });
+
+  test('group photos: admins only, and people added later get it', () async {
+    final a = await join(s, 'A'), b = await join(s, 'B'), c = await join(s, 'C');
+    await befriend(a, b);
+    await befriend(a, c);
+    final g = await a.createGroup('Trip', [b.uid]);
+    await eventually(() async => await b.group(g) != null, 'group arrives');
+    await a.setPhoto(g, jpeg(200, 200, seed: 3));
+    await eventually(() async => b.photo(g) != null, 'group photo');
+    await expectLater(b.setPhoto(g, jpeg(200, 200)), throwsFormatException);
+    expect((await infos(b, g)).first.text, 'A changed the group photo');
+    await a.updateGroup(g, add: [c.uid]);
+    await eventually(() async => c.photo(g) != null, 'photo for a new member');
+    expect((await infos(c, g)).where((m) => m.text.contains('photo')), isEmpty);
+  });
+
+  test('typing is shown, then stops when the message arrives, and leaves no trace', () async {
+    final a = await join(s, 'A'), b = await join(s, 'B');
+    await befriend(a, b);
+    await a.imTyping(b.uid);
+    await until(() => b.typingIn(a.uid).contains(a.uid), 'typing');
+    await a.sendText(b.uid, 'done');
+    await until(() => b.typingIn(a.uid).isEmpty, 'stopped');
+    // Turned off, it works in neither direction.
+    await b.db.set('no_typing', '1');
+    skew = const Duration(seconds: 10);
+    await a.imTyping(b.uid);
+    await b.imTyping(a.uid);
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(b.typingIn(a.uid), isEmpty);
+    expect(a.typingIn(b.uid), isEmpty);
+  });
+
+  test('strangers and blocked people cannot show as typing', () async {
+    final a = await join(s, 'A'), b = await join(s, 'B');
+    await befriend(a, b);
+    await b.block(a.uid);
+    await a.imTyping(b.uid);
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(b.typingIn(a.uid), isEmpty);
+  });
+
+  test('pinned first, archived until something new arrives', () async {
+    final a = await join(s, 'A'), b = await join(s, 'B'), c = await join(s, 'C');
+    await befriend(a, b);
+    await befriend(a, c);
+    await a.sendText(b.uid, '1');
+    await a.sendText(c.uid, '2');
+    expect((await a.chats()).first.id, c.uid);
+    await a.setPinned(b.uid, true);
+    expect((await a.chats()).first.id, b.uid);
+    await a.setArchived(c.uid, true);
+    expect((await a.chat(c.uid))!.archived, true);
+    await c.sendText(a.uid, 'hey');
+    await eventually(() async => !(await a.chat(c.uid))!.archived, 'back from the archive');
+    // A muted chat stays put away.
+    await a.setMuted(c.uid, true);
+    await a.setArchived(c.uid, true);
+    await c.sendText(a.uid, 'hey again');
+    await eventually(() async => (await texts(a, c.uid)).contains('hey again'), 'arrives');
+    expect((await a.chat(c.uid))!.archived, true);
+  });
+
+  test('notes to self stay on our own devices', () async {
+    final a = await join(s, 'A');
+    final chat = await a.notes();
+    final id = await a.sendText(chat, 'milk');
+    expect(await status(a, id), 3);
+    expect((await a.chats()).single.title, 'Notes to self');
+    expect((await a.chats()).single.unread, 0);
+    // Our other device gets them as well.
+    final b = newUser().e;
+    await b.open();
+    final code = await b.startLinking(s.uri);
+    await until(() => b.online, 'waiting');
+    await eventually(() async => await b.db.get('fallback_at') != null, 'keys');
+    await a.linkDevice(code);
+    await until(() => b.phase == Phase.ready && b.online, 'linked');
+    expect(await texts(b, a.uid), ['milk']);
+    await b.sendText(b.uid, 'eggs');
+    await eventually(() async => (await texts(a, a.uid)).length == 2, 'synced');
+    await b.setPinned(b.uid, true);
+    await eventually(() async => (await a.chats()).single.pinned, 'flags synced');
+    await a.setPhoto(a.uid, jpeg(100, 100));
+    await eventually(() async => b.photo(a.uid) != null, 'photo synced');
+    await a.edit(id, 'oat milk');
+    await eventually(() async => (await texts(b, a.uid)).contains('oat milk'), 'edit synced');
+    await a.deleteForEveryone(id);
+    await eventually(() async => (await b.message(id))?.kind == 'deleted', 'delete synced');
+    expect(await a.db.all('SELECT * FROM jobs'), isEmpty);
+  });
+
+  test('forwarding copies text and files under a new key', () async {
+    final a = await join(s, 'A'), b = await join(s, 'B'), c = await join(s, 'C');
+    await befriend(a, b);
+    await befriend(b, c);
+    await a.sendText(b.uid, 'pass it on');
+    final data = Uint8List.fromList(List.generate(5000, (i) => i & 255));
+    await a.sendFile(b.uid, data, fileName: 'x.bin', mime: 'application/octet-stream');
+    await eventually(() async => (await b.media(a.uid)).length == 1 && (await texts(b, a.uid)).length == 1, 'arrive');
+    for (final m in (await b.messages(a.uid)).reversed.where((m) => m.kind != 'info')) {
+      await b.forward(m, c.uid);
+    }
+    await eventually(() async => (await c.media(b.uid)).length == 1 && (await texts(c, b.uid)).length == 1, 'forwarded');
+    final f = (await c.media(b.uid)).single;
+    expect(f.forwarded, true);
+    expect(await c.fetchFile(f), data);
+    expect(f.body['blob'], isNot((await b.media(a.uid)).single.body['blob']));
+    expect((f.body['key'] as Map)['k'], isNot(((await b.media(a.uid)).single.body['key'] as Map)['k']));
+  });
+
+  test('a contact with a new device is pointed out', () async {
+    final a = await join(s, 'A'), b = await join(s, 'B');
+    await befriend(a, b);
+    final moved = newUser().e;
+    await moved.open();
+    await moved.createAccount(displayName: 'B', srv: s.uri, entropy: phrase.decode(b.recoveryPhrase));
+    await until(() => moved.online && moved.problem == null, 'restored');
+    await a.sendText(b.uid, 'still you?');
+    await eventually(() async => (await infos(a, b.uid)).any((m) => m.text == 'B started using a new device'), 'notice');
+    expect((await infos(a, b.uid)).where((m) => m.text.contains('new device')).length, 1);
+  });
+
+  test('drafts survive a restart', () async {
+    final db = Db(NativeDatabase.memory());
+    final a = Engine(db: db, files: MemFiles(), phrase: phrase);
+    addTearDown(a.close);
+    await a.open();
+    await a.createAccount(displayName: 'A', srv: s.uri);
+    a.setDraft(a.uid, 'unfinished');
+    await eventually(() async => (await a.db.getJson('drafts'))[a.uid] == 'unfinished', 'written down');
+    a.setDraft(a.uid, '');
+    await eventually(() async => await a.db.get('drafts') == null, 'gone');
+  });
+
+  test('message progress and search in one chat', () async {
+    final a = await join(s, 'A'), b = await join(s, 'B'), c = await join(s, 'C');
+    await befriend(a, b);
+    await befriend(a, c);
+    final g = await a.createGroup('G', [b.uid, c.uid]);
+    await eventually(() async => await b.group(g) != null && await c.group(g) != null, 'group');
+    final id = await a.sendText(g, 'dinner at eight');
+    await a.sendText(b.uid, 'dinner?');
+    await eventually(() async => (await texts(b, g)).isNotEmpty, 'arrives');
+    await b.markRead(g);
+    await eventually(() async => (await a.progress(id))[b.uid] == 3 && (await a.progress(id))[c.uid] == 2, 'progress');
+    expect((await a.search('dinner')).length, 2);
+    expect((await a.search('dinner', chat: g)).single.id, id);
+  });
+}

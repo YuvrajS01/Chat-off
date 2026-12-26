@@ -1,7 +1,9 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'crypto.dart';
 import 'models.dart';
+import 'photo.dart';
 
 // Everything here looks at data other people wrote. A modified app can send any
 // JSON it likes, so messages are rebuilt from the fields we know, with the types
@@ -53,7 +55,7 @@ String cleanName(Object? s) => cut(cut(s, 400).replaceAll(RegExp(r'[\x00-\x1f\u2
 Map<String, dynamic>? cleanBody(Object? kind, Object? body, int maxText) {
   if (body is! Map) return null;
   final text = cut(body['text'], maxText);
-  if (kind == 'text') return {'text': text};
+  if (kind == 'text') return {'text': text, if (body['fwd'] == 1) 'fwd': 1};
   if (kind != 'file') return null;
   final k = body['key'];
   if (body['blob'] is! String || !_blob.hasMatch(body['blob'] as String) || k is! Map) return null;
@@ -68,7 +70,26 @@ Map<String, dynamic>? cleanBody(Object? kind, Object? body, int maxText) {
       'wave': [if (wave is List) for (final v in wave.take(100)) intIn(v, 0, 255)],
     },
     if (text.isNotEmpty) 'text': text,
+    if (body['fwd'] == 1) 'fwd': 1,
   };
+}
+
+/// The largest profile photo that still fits in one envelope after encryption.
+const maxPhoto = 32 << 10;
+
+/// A profile photo as other people may send it: a small JPEG of a sensible
+/// size, or empty for none. Null when it is anything else.
+Uint8List? cleanPhoto(Object? s) {
+  if (s is! String || s.length > maxPhoto * 4 ~/ 3 + 4) return null;
+  try {
+    final d = unb64(s);
+    if (d.isEmpty) return d;
+    if (d.length > maxPhoto || d.length < 30 || d[0] != 0xff || d[1] != 0xd8) return null;
+    final n = photoPixels(d);
+    return n < 1 || n > 1 << 20 ? null : d;
+  } catch (_) {
+    return null;
+  }
 }
 
 GroupState? cleanGroup(Object? g, int maxGroup) {

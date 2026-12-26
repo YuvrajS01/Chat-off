@@ -33,6 +33,8 @@ const (
 	maxFanout   = 400 // 50 people, each with a few devices
 	maxEnvelope = 96 << 10
 	batchSize   = 100
+	maxLive     = 2 << 10
+	maxLiveTo   = 120 // 20 people, each with every device
 )
 
 var b64 = base64.RawURLEncoding
@@ -56,6 +58,7 @@ type frame struct {
 
 	To      []envelope `json:"to,omitempty"`
 	Msgs    []Queued   `json:"msgs,omitempty"`
+	Body    string     `json:"b,omitempty"` // of a live frame
 	Seqs    []int64    `json:"seqs,omitempty"`
 	Unknown []string   `json:"unknown,omitempty"`
 	Full    []string   `json:"full,omitempty"` // try these devices again later
@@ -485,6 +488,9 @@ func (s *Server) handle(c *client, ip string, f frame) frame {
 	case "send":
 		return s.send(c, f)
 
+	case "live":
+		return s.live(c, f)
+
 	case "set_push":
 		if f.Push != "" {
 			if err := checkSubscription(f.Push); err != nil {
@@ -636,6 +642,37 @@ func (s *Server) send(c *client, f frame) frame {
 		}
 	}
 	return frame{Unknown: unknown, Full: full}
+}
+
+// live hands something of the moment, such as "is typing", to devices connected
+// right now. Nothing is stored and nobody is woken. The answer is the same
+// whether or not anyone was there, so it cannot be used to see who is online.
+func (s *Server) live(c *client, f frame) frame {
+	if c.uid == "" {
+		return fail("not_linked")
+	}
+	if len(f.To) == 0 || len(f.To) > maxLiveTo {
+		return fail("too_many")
+	}
+	for _, e := range f.To {
+		if e.Body == "" || len(e.Body) > maxLive || len(e.Device) > 64 {
+			return fail("too_large")
+		}
+	}
+	if !s.limits.allowN("live:"+c.uid, len(f.To), 2400, time.Minute) {
+		return fail("rate")
+	}
+	for _, e := range f.To {
+		// Within reach of one sender, a device gets few of these: they share a
+		// channel with things that matter more.
+		if o := s.hub.get(e.Device); o != nil && o.linked.Load() && s.limits.allow("liveto:"+c.uid+e.Device, 40, time.Minute) {
+			select {
+			case o.out <- frame{T: "live", Body: e.Body}:
+			default:
+			}
+		}
+	}
+	return frame{}
 }
 
 // iceServers mints short-lived TURN credentials (coturn's shared-secret scheme).

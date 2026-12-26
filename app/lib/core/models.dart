@@ -15,7 +15,9 @@ class Peer {
   final String name, nick;
   final bool verified;
   bool get isContact => state == 'contact' || state == 'out';
-  String get label => nick.isNotEmpty ? nick : (name.isEmpty ? 'Unknown ${uid.length < 4 ? uid : uid.substring(0, 4)}' : name);
+  /// Our own chat, for notes.
+  bool get isSelf => state == 'self';
+  String get label => isSelf ? 'Notes to self' : nick.isNotEmpty ? nick : (name.isEmpty ? 'Unknown ${uid.length < 4 ? uid : uid.substring(0, 4)}' : name);
 
   /// Whether two names would look the same to a person reading them.
   static bool sameName(String a, String b) {
@@ -51,17 +53,18 @@ class GroupState {
 }
 
 class Chat {
-  Chat(this.id, this.title, {this.group, this.peer, this.timer = 0, this.last = 0, this.unread = 0, this.muted = false, this.preview, this.by = ''});
+  Chat(this.id, this.title, {this.group, this.peer, this.timer = 0, this.last = 0, this.unread = 0, this.muted = false, this.pinned = false, this.archived = false, this.preview, this.by = ''});
   final String id, title;
   final GroupState? group;
   final Peer? peer;
   final int timer, last, unread;
-  final bool muted;
+  final bool muted, pinned, archived;
   final Msg? preview;
 
   /// Who sent [preview], in groups.
   final String by;
   bool get isGroup => group != null;
+  bool get isNotes => peer?.isSelf ?? false;
 }
 
 class Msg {
@@ -97,6 +100,7 @@ class Msg {
   String get text => body['text'] as String? ?? '';
   bool get isImage => kind == 'file' && (body['mime'] as String? ?? '').startsWith('image/');
   bool get isVoice => kind == 'file' && body['voice'] == 1;
+  bool get forwarded => body['fwd'] == 1;
 
   /// Safe to offer as a name to save under: never a path.
   String get fileName {

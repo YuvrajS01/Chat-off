@@ -120,6 +120,8 @@ class Engine {
       await db.wipe();
       return _setPhase(Phase.fresh);
     }
+    await _loadPhotos();
+    _drafts.addAll((await db.getJson('drafts')).cast());
     _setPhase(Phase.ready);
     if (connect) _connect();
   }
@@ -128,11 +130,16 @@ class Engine {
     _tick?.cancel();
     _telling?.cancel();
     _again?.cancel();
+    for (final t in _draftTimers.values) {
+      t.cancel();
+    }
+    if (_drafts.isNotEmpty) await _saveDrafts().catchError((_) {});
     await relay?.stop();
     await _lock.run(() async {});
     await _changes.close();
     await _calls.close();
     await _incoming.close();
+    await _typing.close();
     await db.close();
   }
 
@@ -258,6 +265,8 @@ class Engine {
       ..onMessages = _onMessages
       ..onEvent = (f) {
         if (f['t'] == 'low_keys') _lock.run(() => _publishKeys(r)).catchError((_) {});
+        // Never kept anywhere, so there is nothing to acknowledge.
+        if (f['t'] == 'live' && f['b'] is String) _take(f['b'] as String, stash: false);
       };
     return r;
   }
@@ -368,6 +377,8 @@ class Engine {
     await db.wipe();
     await files.wipe();
     _entropy = null;
+    _photos.clear();
+    _drafts.clear();
     uid = name = '';
     _setPhase(Phase.signedOut);
   }
@@ -408,7 +419,17 @@ class Engine {
     final ver = parseList(f.list)!.ver;
     if (row != null && ver < (row['ver'] as int)) return known;
     await _storeList(u, f.list, f.sig, ver);
+    if (known != null && u != uid) await _noteDevices(u, known, f.list);
     return f.list;
+  }
+
+  /// A new device can be a new phone, or somebody else with a stolen recovery
+  /// phrase. Only the people in the chat can tell, so they get to see it.
+  Future<void> _noteDevices(String u, String before, String after) async {
+    final had = {for (final d in _devices(before)) d['id']};
+    if (_devices(after).every((d) => had.contains(d['id']))) return;
+    if ((await peer(u))?.state != 'contact' || await db.one('SELECT 1 AS x FROM chats WHERE id=?', [u]) == null) return;
+    await _info(u, '${await _nameOf(u)} started using a new device');
   }
 
   Future<List<Json>> _devicesOf(String u, {bool refresh = false}) async {
@@ -712,6 +733,7 @@ class Engine {
     if (!isKey(from) || !isKey(dev)) return;
     if (phase == Phase.linking) return _openLink(o);
     if (phase != Phase.ready) return;
+    if (o['y'] == _live) return _openLive(from, dev, curve, o);
 
     final p = await db.one('SELECT state FROM peers WHERE uid=?', [from]);
     if (p?['state'] == 'blocked') return;
@@ -829,15 +851,24 @@ class Engine {
         if (trusted) {
           await _ensureChat(from);
           await _job(from, {'t': 'hello_ok', 'n': name});
+          await _givePhoto(from, uid);
           await _syncPeer(from);
         }
       case 'hello_ok':
         if (state != 'out' && state != 'contact') return after;
         await _setPeer(from, state: 'contact');
         await _callsThemselves(from, m['n']);
+        await _givePhoto(from, uid);
         await _syncPeer(from);
       case 'profile':
         await _callsThemselves(from, m['n']);
+      case 'photo':
+        final g = m['g'] == null ? null : await group('${m['g']}');
+        if (m['g'] == null) {
+          if (state == 'contact' || state == 'out') await _storePhoto(from, m);
+        } else if (g != null && g.isAdmin(from) && g.has(uid) && await _storePhoto(g.id, m) && m['new'] == 1) {
+          await _info(g.id, '${await _nameOf(from)} changed the group photo');
+        }
       case 'msg':
         final chat = await _chatFor(from, m);
         if (chat == null) return after;
@@ -850,6 +881,7 @@ class Engine {
           await _job(from, {'t': 'rcpt', 's': 2, 'ids': [id]});
         }
         if (msg != null && msg.sender == from) {
+          after.add(() => _stopTyping(chat, from));
           after.add(() => _incoming.add(msg));
           // Someone we have not accepted cannot make us download anything.
           final known = state == 'contact' || state == 'out' || chat != from;
@@ -938,7 +970,7 @@ class Engine {
       'INSERT OR IGNORE INTO msgs(id,chat,sender,ts,kind,body,reply,status,ttl) VALUES(?,?,?,?,?,?,?,?,?)',
       [id, chat, sender, ts, kind, jsonEncode(body), isId(m['reply']) ? m['reply'] : null, status, intIn(m['ttl'], 0, 31536000)],
     );
-    await db.run('UPDATE chats SET last=max(last,?) WHERE id=?', [ts, chat]);
+    await db.run('UPDATE chats SET last=max(last,?)$_wakeUp WHERE id=?', [ts, chat]);
     return id;
   }
 
@@ -1058,6 +1090,144 @@ class Engine {
     await _syncPeer(u);
   });
 
+  // ------------------------------------------------------------------- photos
+
+  /// Everyone's photo, kept ready because lists draw many at once.
+  final _photos = <String, Uint8List>{};
+
+  /// The photo of a person or group, if there is one.
+  Uint8List? photo(String id) => _photos[id];
+
+  Future<void> _loadPhotos() async {
+    _photos.clear();
+    for (final r in await db.all('SELECT id,data FROM photos WHERE length(data)>0')) {
+      _photos[r['id'] as String] = r['data'] as Uint8List;
+    }
+  }
+
+  /// False when it is not a photo, or older than the one we have.
+  Future<bool> _storePhoto(String id, Json m) async {
+    final data = cleanPhoto(m['p']), at = intIn(m['at'], 0, now + 1000, now);
+    if (data == null || await db.one('SELECT 1 AS x FROM photos WHERE id=? AND ts>=?', [id, at]) != null) return false;
+    await db.run('INSERT OR REPLACE INTO photos VALUES(?,?,?)', [id, data, at]);
+    data.isEmpty ? _photos.remove(id) : _photos[id] = data;
+    return true;
+  }
+
+  Future<Json?> _photoMessage(String id) async {
+    final r = await db.one('SELECT data,ts FROM photos WHERE id=?', [id]);
+    return r == null ? null : {'p': b64(r['data'] as Uint8List), 'at': r['ts']};
+  }
+
+  /// Our own photo, or that of a group, for someone who has not had it yet.
+  Future<void> _givePhoto(String to, String id) async {
+    final m = await _photoMessage(id);
+    if (m != null && m['p'] != '') await _job(to, {'t': 'photo', ...m, if (id != uid) 'g': id});
+  }
+
+  /// Sets our own photo, or a group's when [id] is one. Null takes it away.
+  Future<void> setPhoto(String id, Uint8List? jpeg) => _act(() async {
+    final m = {'p': b64(jpeg ?? const []), 'at': now};
+    final g = await group(id);
+    if (g != null && !g.isAdmin(uid)) throw const FormatException('Only admins can change the group.');
+    if (!await _storePhoto(id, m)) throw const FormatException('That picture cannot be used.');
+    if (g == null) {
+      for (final p in await peers('contact')) {
+        await _job(p.uid, {'t': 'photo', ...m});
+      }
+    } else {
+      await _broadcast(id, {'t': 'photo', 'new': 1, ...m});
+      await _info(id, 'You changed the group photo');
+    }
+    await _sync({'k': 'photo', 'u': id, ...m});
+  });
+
+  // ------------------------------------------------------------------- typing
+
+  // Who is writing is told only to devices connected at that moment and stored
+  // nowhere. It stays out of the ratchet: most of these are never delivered, and
+  // each gap would cost the session a key. The device's own signature takes the
+  // place of the ratchet's proof of who sent it.
+  static const _live = 9;
+  final _typing = StreamController<String>.broadcast();
+  final _writing = <String, Map<String, int>>{};
+  final _toldTyping = <String, int>{};
+  bool _noLive = false;
+
+  /// Emits a chat id whenever someone starts or stops writing there.
+  Stream<String> get typing => _typing.stream;
+
+  /// Who is writing in [chat] right now.
+  List<String> typingIn(String chat) => [for (final e in (_writing[chat] ?? const <String, int>{}).entries) if (e.value > now) e.key];
+
+  Future<bool> get typingShown async => await db.get('no_typing') == null;
+
+  void _stopTyping(String chat, String who) {
+    if (_writing[chat]?.remove(who) != null && !_typing.isClosed) _typing.add(chat);
+  }
+
+  /// Call on every keystroke. It tells the others at most every four seconds.
+  Future<void> imTyping(String chat) async {
+    if (!online || _noLive || now - (_toldTyping[chat] ?? 0) < 4000) return;
+    _toldTyping[chat] = now;
+    if (!await typingShown) return;
+    final g = await group(chat);
+    if (g == null ? (await peer(chat))?.state != 'contact' : !g.has(uid) || g.members.length > 20) return;
+    final to = <Json>[];
+    for (final u in await _audience(chat)) {
+      final p = await db.one('SELECT list,state FROM peers WHERE uid=?', [u]);
+      if (p == null || p['list'] == '' || p['state'] == 'blocked') continue;
+      for (final d in _devices(jsonDecode(p['list'] as String)['l'] as String)) {
+        final say = jsonEncode({'r': u, 'to': d['id'], 'at': now, if (g != null) 'g': chat});
+        final outer = jsonEncode({'u': uid, 'd': device, 'c': _curve, 'y': _live, 'b': say, 's': b64(_account.sign('tacitly-live-v1|$say').toBytes())});
+        to.add({'d': d['id'], 'b': b64(await Seal.seal(d['s'] as String, utf8.encode(outer.padRight(640))))});
+      }
+    }
+    if (to.isEmpty) return;
+    try {
+      await relay?.request({'t': 'live', 'to': to});
+    } on RelayError catch (e) {
+      if (e.code == 'unknown_request') _noLive = true; // An older relay.
+    }
+  }
+
+  Future<void> _openLive(String from, String dev, String curve, Json o) async {
+    if (from == uid || !await typingShown) return;
+    final state = (await peer(from))?.state;
+    if (state == 'blocked' || state != 'contact' && !await _sharesGroup(from)) return;
+    if (!(await _devicesOf(from)).any((d) => d['id'] == dev && d['c'] == curve)) return;
+    final say = o['b'] as String;
+    if (!verifySig(dev, 'tacitly-live-v1|$say', o['s'] as String)) return;
+    final m = jsonDecode(say) as Json, at = m['at'];
+    if (m['r'] != uid || m['to'] != device || at is! int || (at - now).abs() > 300000) return;
+    final g = m['g'];
+    if (g == null ? state != 'contact' : !((await group('$g'))?.has(from) ?? false)) return;
+    final chat = g == null ? from : g as String;
+    (_writing[chat] ??= {})[from] = now + 6000;
+    if (!_typing.isClosed) _typing.add(chat);
+    Timer(const Duration(milliseconds: 6100), () {
+      if (typingIn(chat).contains(from) || _typing.isClosed) return;
+      _writing[chat]?.remove(from);
+      _typing.add(chat);
+    });
+  }
+
+  // ------------------------------------------------------------------- drafts
+
+  final _drafts = <String, String>{};
+  final _draftTimers = <String, Timer>{};
+  String draft(String chat) => _drafts[chat] ?? '';
+
+  /// Remembers unsent text. Written down after a pause in typing.
+  void setDraft(String chat, String text) {
+    if (text == draft(chat)) return;
+    text.isEmpty ? _drafts.remove(chat) : _drafts[chat] = text;
+    _draftTimers[chat]?.cancel();
+    _draftTimers[chat] = Timer(Duration(milliseconds: text.isEmpty ? 0 : 600), () => unawaited(_saveDrafts().catchError((_) {})));
+  }
+
+  Future<void> _saveDrafts() => db.set('drafts', _drafts.isEmpty ? null : jsonEncode(_drafts));
+
   Future<Invite> invite() async => Invite(uid, name, '$server', await db.get('invite') ?? '');
 
   /// Old links stop adding people automatically; they arrive as requests instead.
@@ -1145,12 +1315,16 @@ class Engine {
         // Older versions do not know about nicknames.
         if (m['a'] != null) await db.run('UPDATE peers SET nick=? WHERE uid=?', [_clean(m['a']), u]);
         if (m['s'] == 'contact' || m['s'] == 'out') await _ensureChat(u);
+      case 'photo':
+        if (m['u'] == uid || isGroupId(m['u'])) await _storePhoto(m['u'] as String, m);
+      case 'flags':
+        await _setFlags(m['chat'] as String, muted: m['m'] == 1, pinned: m['p'] == 1, archived: m['a'] == 1);
       case 'invite':
         if (isId(m['n'])) await db.set('invite', m['n'] as String);
       case 'msg':
         final c = m['chat'] as String, x = m['m'] as Json;
         if (!c.startsWith('g:')) await _ensureChat(c);
-        final id = await _insert(x['id'], c, uid, x, status: 1);
+        final id = await _insert(x['id'], c, uid, x, status: c == uid ? 3 : 1);
         if (id != null) await _startTimers([id]);
       case 'edit':
         await db.run("UPDATE msgs SET body=json_set(body,'\$.text',?), edited=1 WHERE id=? AND sender=?", [_cap(m['text']), m['id'], uid]);
@@ -1170,6 +1344,7 @@ class Engine {
   // ----------------------------------------------------------------- messages
 
   Future<List<String>> _audience(String chat) async {
+    if (chat == uid) return const []; // Notes go to our other devices only.
     final g = await group(chat);
     return g == null ? [chat] : [for (final m in g.members) if (m.uid != uid) m.uid];
   }
@@ -1185,14 +1360,33 @@ class Engine {
   Future<String> sendText(String chat, String text, {String? reply}) =>
       _post(chat, 'text', {'text': _cap(text.trim())}, reply: reply);
 
+  /// Our own chat, made when it is first opened.
+  Future<String> notes() async {
+    await _act(() => _ensureChat(uid));
+    return uid;
+  }
+
+  /// Sends a copy of [m] to another chat. Files are encrypted and uploaded
+  /// again, so the two copies cannot be linked and expire on their own.
+  Future<void> forward(Msg m, String chat) async {
+    if (m.kind == 'text') {
+      await _post(chat, 'text', {'text': m.text, 'fwd': 1});
+    } else if (m.kind == 'file') {
+      final b = m.body;
+      await sendFile(chat, await fetchFile(m), fileName: b['name'] as String? ?? '', mime: b['mime'] as String? ?? '', caption: m.text, extra: {
+        for (final k in const ['w', 'h', 'voice', 'secs', 'wave']) k: ?b[k], 'fwd': 1, //
+      });
+    }
+  }
+
   Future<String> _post(String chat, String kind, Json body, {String? reply, String? id}) async {
     final mid = id ?? newId();
     await _act(() async {
       final ttl = (await db.one('SELECT timer FROM chats WHERE id=?', [chat]))?['timer'] as int? ?? 0;
-      await db.run('INSERT INTO msgs(id,chat,sender,ts,kind,body,reply,ttl) VALUES(?,?,?,?,?,?,?,?)', [
-        mid, chat, uid, now, kind, jsonEncode(body), reply, ttl, //
+      await db.run('INSERT INTO msgs(id,chat,sender,ts,kind,body,reply,ttl,status) VALUES(?,?,?,?,?,?,?,?,?)', [
+        mid, chat, uid, now, kind, jsonEncode(body), reply, ttl, chat == uid ? 3 : 0, //
       ]);
-      await db.run('UPDATE chats SET last=? WHERE id=?', [now, chat]);
+      await db.run('UPDATE chats SET last=?, archived=0 WHERE id=?', [now, chat]);
       if (body['up'] == null) await _dispatch(mid);
       await _startTimers([mid]);
     });
@@ -1430,6 +1624,9 @@ class Engine {
     await _describe(uid, g, n);
     await _storeGroup(n);
     await _announce(n, [...n.members, for (final m in g.members) if (!n.has(m.uid)) m]);
+    for (final u in add) {
+      if (!g.has(u)) await _givePhoto(u, id);
+    }
   });
 
   Future<String> _called(Member m) async {
@@ -1501,21 +1698,29 @@ class Engine {
     await db.run('DELETE FROM chats WHERE id=?', [id]);
   });
 
-  Future<void> setMuted(String chat, bool on) => _act(() => db.run('UPDATE chats SET muted=? WHERE id=?', [on ? 1 : 0, chat]));
+  /// New messages bring a chat back from the archive, unless it is muted.
+  static const _wakeUp = ', archived=CASE WHEN muted=1 THEN archived ELSE 0 END';
+
+  Future<void> _setFlags(String chat, {required bool muted, required bool pinned, required bool archived}) =>
+      db.run('UPDATE chats SET muted=?,pinned=?,archived=? WHERE id=?', [muted ? 1 : 0, pinned ? 1 : 0, archived ? 1 : 0, chat]);
+
+  Future<void> _flag(String chat, String column, bool on) => _act(() async {
+    await db.run('UPDATE chats SET $column=? WHERE id=?', [on ? 1 : 0, chat]);
+    final r = await db.one('SELECT muted,pinned,archived FROM chats WHERE id=?', [chat]);
+    if (r != null) await _sync({'k': 'flags', 'chat': chat, 'm': r['muted'], 'p': r['pinned'], 'a': r['archived']});
+  });
+
+  Future<void> setMuted(String chat, bool on) => _flag(chat, 'muted', on);
+  Future<void> setPinned(String chat, bool on) => _flag(chat, 'pinned', on);
+  Future<void> setArchived(String chat, bool on) => _flag(chat, 'archived', on);
 
   // ------------------------------------------------------------------ queries
 
-  Future<Map<String, Map<String, String>>> _reactsFor(String where, List<Object?> args) async {
-    final out = <String, Map<String, String>>{};
-    for (final r in await db.all('SELECT r.* FROM reacts r JOIN msgs m ON m.id=r.msg WHERE $where', args)) {
-      (out[r['msg'] as String] ??= {})[r['uid'] as String] = r['emoji'] as String;
-    }
-    return out;
-  }
-
   Future<Msg?> message(String id) async {
     final r = await db.one('SELECT * FROM msgs WHERE id=?', [id]);
-    return r == null ? null : Msg(r, reacts: (await _reactsFor('m.id=?', [id]))[id] ?? const {});
+    return r == null ? null : Msg(r, reacts: {
+      for (final e in await db.all('SELECT uid,emoji FROM reacts WHERE msg=?', [id])) e['uid'] as String: e['emoji'] as String, //
+    });
   }
 
   static String _marks(int n) => List.filled(n, '?').join(',');
@@ -1541,13 +1746,13 @@ class Engine {
   Future<int> newerThan(Msg m) async => (await db.one('SELECT count(*) AS n FROM msgs WHERE chat=? AND ts>?', [m.chat, m.ts]))!['n'] as int;
 
   /// Messages containing [words], newest first. Searches this device only.
-  Future<List<Msg>> search(String words, {int limit = 20}) async {
+  Future<List<Msg>> search(String words, {int limit = 20, String? chat}) async {
     final like = words.replaceAllMapped(RegExp(r'[\\%_]'), (m) => '\\${m[0]}');
     return [
       for (final r in await db.all(
-        "SELECT m.* FROM msgs m LEFT JOIN peers p ON p.uid=m.chat WHERE m.kind IN ('text','file') AND coalesce(p.state,'')<>'blocked' "
+        "SELECT m.* FROM msgs m LEFT JOIN peers p ON p.uid=m.chat WHERE m.kind IN ('text','file') AND coalesce(p.state,'')<>'blocked' ${chat == null ? '' : 'AND m.chat=? '}"
         "AND json_extract(m.body,'\$.text') LIKE ? ESCAPE '\\' ORDER BY m.ts DESC LIMIT ?",
-        ['%$like%', limit],
+        [?chat, '%$like%', limit],
       ))
         Msg(r),
     ];
@@ -1556,9 +1761,23 @@ class Engine {
   /// Newest first.
   Future<List<Msg>> messages(String chat, {int limit = 60}) async {
     final rows = await db.all('SELECT * FROM msgs WHERE chat=? ORDER BY ts DESC, rowid DESC LIMIT ?', [chat, limit]);
-    final rs = await _reactsFor('m.chat=?', [chat]);
+    // By id, or a long history would be read in full for each redraw.
+    final rs = <String, Map<String, String>>{};
+    for (final r in await _in('SELECT * FROM reacts WHERE msg IN', [for (final r in rows) r['id'] as String])) {
+      (rs[r['msg'] as String] ??= {})[r['uid'] as String] = r['emoji'] as String;
+    }
     return [for (final r in rows) Msg(r, reacts: rs[r['id']] ?? const {})];
   }
+
+  /// Photos and files in a chat, newest first.
+  Future<List<Msg>> media(String chat, {int limit = 300}) async => [
+    for (final r in await db.all("SELECT * FROM msgs WHERE chat=? AND kind='file' ORDER BY ts DESC LIMIT ?", [chat, limit])) Msg(r),
+  ];
+
+  /// How far a message of ours got with each person: 0 sent, 2 delivered, 3 read.
+  Future<Map<String, int>> progress(String id) async => {
+    for (final r in await db.all('SELECT uid,state FROM receipts WHERE msg=?', [id])) r['uid'] as String: r['state'] as int,
+  };
 
   static const _chatSql = '''
     SELECT c.*, p.name AS pname, p.nick AS pnick, p.state AS pstate, p.verified AS pver,
@@ -1572,7 +1791,7 @@ class Engine {
     final p = g == null ? Peer({'uid': r['id'], 'name': r['pname'] ?? '', 'nick': r['pnick'], 'state': r['pstate'] ?? 'known', 'verified': r['pver'] ?? 0}) : null;
     return Chat(
       r['id'] as String, g?.name ?? p!.label, group: g, peer: p, timer: r['timer'] as int, //
-      last: r['last'] as int, unread: r['unread'] as int, muted: r['muted'] == 1, preview: last,
+      last: r['last'] as int, unread: r['unread'] as int, muted: r['muted'] == 1, pinned: r['pinned'] == 1, archived: r['archived'] == 1, preview: last,
       by: g == null || last == null || last.sender.isEmpty || last.sender == uid ? '' : names[last.sender] ?? '',
     );
   }
@@ -1597,7 +1816,7 @@ class Engine {
   ];
 
   Future<List<Chat>> chats() async =>
-      _chats(await db.all("$_chatSql WHERE c.kind='group' OR p.state<>'blocked' ORDER BY c.last DESC", [uid]));
+      _chats(await db.all("$_chatSql WHERE c.kind='group' OR p.state<>'blocked' ORDER BY c.pinned DESC, c.last DESC", [uid]));
 
   Future<Chat?> chat(String id) async {
     final r = await db.one('$_chatSql WHERE c.id=?2', [uid, id]);
@@ -1771,20 +1990,27 @@ class Engine {
     'chats': await db.all('SELECT * FROM chats'),
     'msgs': await db.all("SELECT * FROM msgs WHERE ts>? AND json_extract(body,'\$.up') IS NULL ORDER BY ts DESC LIMIT ?", [since, limit]),
     'reacts': await db.all('SELECT r.* FROM reacts r JOIN msgs m ON m.id=r.msg WHERE m.ts>?', [since]),
+    'photos': [for (final r in await db.all('SELECT * FROM photos')) {'id': r['id'], 'p': b64(r['data'] as Uint8List), 'at': r['ts']}],
   };
 
   static const _columns = {
     'peers': ['uid', 'name', 'state', 'verified', 'list', 'ver', 'nick'],
-    'chats': ['id', 'kind', 'state', 'timer', 'last', 'muted'],
+    'chats': ['id', 'kind', 'state', 'timer', 'last', 'muted', 'pinned', 'archived'],
     'msgs': ['id', 'chat', 'sender', 'ts', 'kind', 'body', 'reply', 'status', 'ttl', 'expires', 'edited'],
     'reacts': ['msg', 'uid', 'emoji'],
   };
 
+  /// For backups made before these existed.
+  static const _defaults = {'nick': '', 'pinned': 0, 'archived': 0};
+
   Future<void> _import(Json s) async {
+    for (final Map r in s['photos'] as List? ?? const []) {
+      await _storePhoto(r['id'] as String, {'p': r['p'], 'at': r['at']});
+    }
     for (final e in _columns.entries) {
       final marks = List.filled(e.value.length, '?').join(',');
       for (final Map r in s[e.key] as List? ?? const []) {
-        await db.run('INSERT OR REPLACE INTO ${e.key}(${e.value.join(',')}) VALUES($marks)', [for (final c in e.value) r[c] ?? (c == 'nick' ? '' : null)]);
+        await db.run('INSERT OR REPLACE INTO ${e.key}(${e.value.join(',')}) VALUES($marks)', [for (final c in e.value) r[c] ?? _defaults[c]]);
       }
     }
   }
