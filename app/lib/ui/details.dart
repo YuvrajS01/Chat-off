@@ -85,7 +85,7 @@ class Details extends StatelessWidget {
       return Panel(title: chat.isNotes ? 'Notes to self' : g == null ? 'Contact' : 'Group', children: [
         Center(
           child: Semantics(
-            button: admin || e.photo(id) != null, label: admin ? 'Change group photo' : 'View photo', //
+            container: true, button: admin || e.photo(id) != null, label: admin ? 'Change group photo' : 'View photo', //
             child: InkWell(
               customBorder: g == null ? const CircleBorder() : RoundedRectangleBorder(borderRadius: BorderRadius.circular(25)),
               onTap: admin ? () => changePhoto(c, id, group: true) : (e.photo(id) == null ? null : () => viewPhoto(c, id, chat.title)),

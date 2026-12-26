@@ -47,7 +47,7 @@ class _SettingsState extends State<Settings> {
             padding: const EdgeInsets.fromLTRB(16, 16, 10, 16),
             child: Row(children: [
               Semantics(
-                button: true, label: 'Change your photo', //
+                container: true, button: true, label: 'Change your photo', //
                 child: InkWell(
                   customBorder: const CircleBorder(),
                   onTap: () => changePhoto(c, e.uid),
