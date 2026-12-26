@@ -54,7 +54,7 @@ class _LockGateState extends State<LockGate> {
         ExcludeSemantics(excluding: shut, child: ExcludeFocus(excluding: shut, child: widget.child)),
         if (shut)
           Positioned.fill(
-            child: Material(
+            child: ExcludeSemantics(excluding: call, child: Material(
               color: t.paper,
               child: Center(
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -65,7 +65,7 @@ class _LockGateState extends State<LockGate> {
                   FilledButton(onPressed: App.i.unlock, child: const Text('Unlock')),
                 ]),
               ),
-            ),
+            )),
           ),
         // Its buttons need a layer of their own for their labels.
         if (shut && call) Positioned.fill(child: Overlay(initialEntries: [OverlayEntry(builder: (_) => const CallScreen(overLock: true))])),
