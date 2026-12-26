@@ -19,7 +19,26 @@ It runs beside Coolify's apps and does not appear in Coolify's dashboard.
 
 ## Later
 
-To update, repeat steps 1 and 3. To back up the relay, copy the `data` volume; losing it
-only loses undelivered messages, because phones publish their keys again when they reconnect.
+To update, repeat steps 1 and 3.
+
+**Backups.** Stop the relay before copying the `data` volume, because a copy of a database in use can be
+broken: `docker compose stop relay`, copy, `docker compose start relay`. Losing the volume loses
+undelivered messages and files. Phones sign up again by themselves if the join code is still the same,
+but background notifications only return once each person has opened the app.
+
+**Removing someone.** A new join code only stops new people. To remove an account and keep it out:
+
+    docker compose exec relay /tacitly-server -remove-user THEIR_USER_ID
+
+The user id is the part of their invite link after `#`, up to the first dot. They are disconnected within ten minutes.
+`-allow-user` undoes it.
+
+**Limits.** Defaults suit a small server and can be changed in `compose.yaml`: `TACITLY_QUEUE_QUOTA_MB` (2048)
+for waiting messages, `TACITLY_BLOB_QUOTA_MB` (10240) for files, `TACITLY_MAX_BLOB_MB` (100) for one file, and
+`TACITLY_MIN_FREE_MB` (256), the free disk space below which nothing new is accepted.
+
+**Firewall.** The call relay can send UDP to this server's own public address. If other UDP services
+listen there, close them to it, for example:
+`iptables -I INPUT -i lo -p udp -d YOUR_IP -m multiport ! --dports 3478,49160:49260 -j DROP`.
 
 If nginx keeps access logs globally, check they are off for this hostname.

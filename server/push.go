@@ -24,6 +24,7 @@ type pusher struct {
 	http            *http.Client
 	mu              sync.Mutex
 	last            map[string]time.Time
+	busy            map[string]bool
 	slots           chan struct{}
 }
 
@@ -44,7 +45,7 @@ func newPusher(st *Store, subject string) (*pusher, error) {
 			return nil, err
 		}
 	}
-	return &pusher{store: st, public: pub, private: priv, subject: subject, http: safeClient(), last: map[string]time.Time{}, slots: make(chan struct{}, 16)}, nil
+	return &pusher{store: st, public: pub, private: priv, subject: subject, http: safeClient(), last: map[string]time.Time{}, busy: map[string]bool{}, slots: make(chan struct{}, 64)}, nil
 }
 
 func checkSubscription(raw string) error {
@@ -87,8 +88,8 @@ func safeClient() *http.Client {
 		return nil
 	}}
 	return &http.Client{
-		Timeout:       10 * time.Second,
-		Transport:     &http.Transport{DialContext: d.DialContext, MaxIdleConnsPerHost: 2, IdleConnTimeout: time.Minute},
+		Timeout:       6 * time.Second,
+		Transport:     &http.Transport{DialContext: d.DialContext, MaxIdleConnsPerHost: 2, MaxResponseHeaderBytes: 16 << 10, IdleConnTimeout: time.Minute},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 }
@@ -96,12 +97,24 @@ func safeClient() *http.Client {
 func (p *pusher) wake(device string, call bool) {
 	p.mu.Lock()
 	now := time.Now()
-	// One ping drains the whole queue, so bursts are collapsed.
-	if !call && now.Sub(p.last[device]) < 5*time.Second {
+	// One ping drains the whole queue, so bursts are collapsed. Calls keep their
+	// own count, or a message just before one would silence it.
+	key, gap := device, 5*time.Second
+	if call {
+		key, gap = "call:"+device, 3*time.Second
+	}
+	// A push service that never answers holds up only the device that chose it.
+	if p.busy[key] || now.Sub(p.last[key]) < gap {
 		p.mu.Unlock()
 		return
 	}
-	p.last[device] = now
+	select {
+	case p.slots <- struct{}{}:
+	default:
+		p.mu.Unlock()
+		return
+	}
+	p.last[key], p.busy[key] = now, true
 	if len(p.last) > 5000 {
 		for k, t := range p.last {
 			if now.Sub(t) > time.Minute {
@@ -112,8 +125,12 @@ func (p *pusher) wake(device string, call bool) {
 	p.mu.Unlock()
 
 	go func() {
-		p.slots <- struct{}{}
-		defer func() { <-p.slots }()
+		defer func() {
+			p.mu.Lock()
+			delete(p.busy, key)
+			p.mu.Unlock()
+			<-p.slots
+		}()
 		raw, err := p.store.Push(device)
 		if err != nil || raw == "" {
 			return
@@ -126,7 +143,7 @@ func (p *pusher) wake(device string, call bool) {
 		if call {
 			ttl = 45
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 		defer cancel()
 		r, err := webpush.SendNotificationWithContext(ctx, []byte("1"), &sub, &webpush.Options{
 			HTTPClient: p.http, Subscriber: p.subject, TTL: ttl, Urgency: urgency,

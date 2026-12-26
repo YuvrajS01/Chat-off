@@ -1,12 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"crypto/hmac"
 	"errors"
 	"io"
 	"mime"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path"
 	"path/filepath"
@@ -14,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -24,6 +27,9 @@ type Server struct {
 	limits *limiter
 	tokens *tokens
 	push   *pusher
+
+	mu       sync.Mutex
+	incoming int64 // bytes promised to uploads that are still arriving
 }
 
 func NewServer(cfg Config) (*Server, error) {
@@ -36,7 +42,7 @@ func NewServer(cfg Config) (*Server, error) {
 		st.db.Close()
 		return nil, err
 	}
-	return &Server{cfg: cfg, store: st, hub: &hub{m: map[string]*client{}}, limits: &limiter{m: map[string]*window{}}, tokens: &tokens{m: map[string]time.Time{}}, push: p}, nil
+	return &Server{cfg: cfg, store: st, hub: &hub{m: map[string]*client{}, conns: map[string]int{}}, limits: &limiter{m: map[string]*window{}}, tokens: &tokens{m: map[string]permit{}}, push: p}, nil
 }
 
 func (s *Server) Close() { s.store.db.Close() }
@@ -60,6 +66,7 @@ func (s *Server) Handler() http.Handler {
 // right, before any account exists. Wrong guesses share put_list's limit.
 func (s *Server) checkJoin(w http.ResponseWriter, r *http.Request) {
 	s.cors(w, r)
+	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(10 * time.Second))
 	code, _ := io.ReadAll(io.LimitReader(r.Body, 256))
 	switch s.tryCode(s.clientIP(r), string(code)) {
 	case "":
@@ -115,7 +122,8 @@ func (s *Server) blobPath(id string) string { return filepath.Join(s.cfg.DataDir
 
 func (s *Server) putBlob(w http.ResponseWriter, r *http.Request) {
 	s.cors(w, r)
-	if !s.tokens.use(r.Header.Get("X-Token")) {
+	uid, ok := s.tokens.use(r.Header.Get("X-Token"))
+	if !ok {
 		http.Error(w, "token", http.StatusForbidden)
 		return
 	}
@@ -123,6 +131,16 @@ func (s *Server) putBlob(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "too large", http.StatusRequestEntityTooLarge)
 		return
 	}
+	// Room is set aside before the first byte, for the account and for everyone.
+	size := r.ContentLength
+	if size < 0 {
+		size = s.cfg.MaxBlob
+	}
+	if !s.limits.allowN("blobs:"+uid, int(size), blobBudget, 24*time.Hour) || !s.reserve(size) {
+		http.Error(w, "storage full", http.StatusInsufficientStorage)
+		return
+	}
+	defer s.release(size)
 	ttl := s.cfg.QueueTTL
 	if v, err := strconv.Atoi(r.Header.Get("X-Ttl")); err == nil && v > 0 {
 		ttl = min(ttl, time.Duration(v)*time.Second)
@@ -133,7 +151,7 @@ func (s *Server) putBlob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer os.Remove(tmp.Name())
-	n, err := io.Copy(tmp, http.MaxBytesReader(w, r.Body, s.cfg.MaxBlob))
+	n, err := io.Copy(tmp, &patient{http.MaxBytesReader(w, r.Body, size), http.NewResponseController(w)})
 	if cerr := tmp.Close(); err == nil {
 		err = cerr
 	}
@@ -152,10 +170,48 @@ func (s *Server) putBlob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := os.Rename(tmp.Name(), s.blobPath(id)); err != nil {
+		_ = s.store.DropBlob(id)
 		http.Error(w, "internal", http.StatusInternalServerError)
 		return
 	}
 	_, _ = io.WriteString(w, id)
+}
+
+// blobBudget is what one account may upload in a day.
+const blobBudget = 2 << 30
+
+func (s *Server) reserve(n int64) bool {
+	used, err := s.store.BlobBytes()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err != nil || used+s.incoming+n > s.cfg.BlobQuota || s.lowDisk() {
+		return false
+	}
+	s.incoming += n
+	return true
+}
+
+func (s *Server) release(n int64) {
+	s.mu.Lock()
+	s.incoming -= n
+	s.mu.Unlock()
+}
+
+// lowDisk stops taking things in while there is still room to clean up.
+func (s *Server) lowDisk() bool {
+	var st syscall.Statfs_t
+	return syscall.Statfs(s.cfg.DataDir, &st) == nil && int64(st.Bavail)*int64(st.Bsize) < s.cfg.MinFree
+}
+
+// patient gives up on an upload that has stopped arriving, however long it is.
+type patient struct {
+	r io.Reader
+	c *http.ResponseController
+}
+
+func (p *patient) Read(b []byte) (int, error) {
+	_ = p.c.SetReadDeadline(time.Now().Add(time.Minute))
+	return p.r.Read(b)
 }
 
 func (s *Server) getBlob(w http.ResponseWriter, r *http.Request) {
@@ -183,23 +239,27 @@ func (s *Server) getBlob(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) sweep(now time.Time) error {
-	ids, err := s.store.Expire(now, s.cfg.QueueTTL)
-	if err != nil {
-		return err
-	}
+	// Files first: removing them needs no room, so it works even on a full disk.
+	ids, errs := s.store.Expired(now)
 	for _, id := range ids {
 		if err := os.Remove(s.blobPath(id)); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
+			errs = errors.Join(errs, err)
+			continue
+		}
+		errs = errors.Join(errs, s.store.DropBlob(id))
+	}
+	// Uploads abandoned by a crash, and files nothing refers to.
+	if known, err := s.store.Blobs(); err == nil {
+		files, _ := os.ReadDir(filepath.Join(s.cfg.DataDir, "blobs"))
+		for _, f := range files {
+			st, err := f.Info()
+			if err != nil || known[f.Name()] || now.Sub(st.ModTime()) < 6*time.Hour {
+				continue
+			}
+			errs = errors.Join(errs, os.Remove(s.blobPath(f.Name())))
 		}
 	}
-	// Uploads abandoned by a crash.
-	old, _ := filepath.Glob(filepath.Join(s.cfg.DataDir, "blobs", "up-*"))
-	for _, p := range old {
-		if st, err := os.Stat(p); err == nil && now.Sub(st.ModTime()) > 6*time.Hour {
-			_ = os.Remove(p)
-		}
-	}
-	return nil
+	return errors.Join(errs, s.store.Expire(now, s.cfg.QueueTTL))
 }
 
 func (s *Server) clientIP(r *http.Request) string {
@@ -207,14 +267,27 @@ func (s *Server) clientIP(r *http.Request) string {
 		// The last hop is the one our own proxy appended; earlier ones are forgeable.
 		if x := r.Header.Values("X-Forwarded-For"); len(x) > 0 {
 			p := strings.Split(x[len(x)-1], ",")
-			return strings.TrimSpace(p[len(p)-1])
+			return subnet(strings.TrimSpace(p[len(p)-1]))
 		}
 	}
 	h, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return r.RemoteAddr
 	}
-	return h
+	return subnet(h)
+}
+
+// subnet treats the 2^64 addresses that one IPv6 line gets as one.
+func subnet(ip string) string {
+	a, err := netip.ParseAddr(ip)
+	if err != nil {
+		return ip
+	}
+	if a = a.Unmap(); a.Is4() {
+		return a.String()
+	}
+	p, _ := a.WithZone("").Prefix(64)
+	return p.String()
 }
 
 // webApp serves the Flutter build with the isolation headers SQLite needs in
@@ -228,18 +301,23 @@ func webApp(dir string) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("X-Frame-Options", "DENY")
+		h.Set("Strict-Transport-Security", "max-age=31536000") // browsers ignore this on plain http
+		h.Set("Permissions-Policy", "camera=(self), microphone=(self), geolocation=(), payment=(), usb=(), serial=(), hid=(), midi=(), browsing-topics=()")
 		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob: data:; font-src 'self' data:; connect-src 'self' blob: data:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'none'")
 		h.Set("Cache-Control", "no-cache")
 		// Each build asks for its files under its own /v-…/ address, so browsers
 		// can keep them for good and a new build never mixes with an old one.
 		if rest, ok := strings.CutPrefix(r.URL.Path, "/v-"); ok {
-			_, name, _ := strings.Cut(rest, "/")
+			build, name, _ := strings.Cut(rest, "/")
 			r.URL.Path = path.Clean("/" + name)
 			if st, err := os.Stat(filepath.Join(dir, filepath.FromSlash(r.URL.Path))); err != nil || st.IsDir() {
 				http.NotFound(w, r)
 				return
 			}
-			h.Set("Cache-Control", "public, max-age=31536000, immutable")
+			// Only for the build that is really here, or a made-up address could pin these files.
+			if page, err := os.ReadFile(filepath.Join(dir, "index.html")); err == nil && build != "" && bytes.Contains(page, []byte("/v-"+build+"/")) {
+				h.Set("Cache-Control", "public, max-age=31536000, immutable")
+			}
 		}
 		if p := filepath.Join(dir, filepath.Clean("/"+r.URL.Path)); r.URL.Path != "/" {
 			if _, err := os.Stat(p); err != nil && filepath.Ext(p) == "" {
@@ -340,33 +418,38 @@ func (l *limiter) prune() {
 	}
 }
 
-// tokens are single-use upload permits, so blobs are not tied to a device.
+// tokens are single-use upload permits. Who asked is known only until the upload
+// starts, to count it against their day, and is never stored with the file.
 type tokens struct {
 	mu sync.Mutex
-	m  map[string]time.Time
+	m  map[string]permit
+}
+type permit struct {
+	uid string
+	end time.Time
 }
 
-func (t *tokens) issue() string {
+func (t *tokens) issue(uid string) string {
 	k := randToken()
 	t.mu.Lock()
-	t.m[k] = time.Now().Add(10 * time.Minute)
+	t.m[k] = permit{uid, time.Now().Add(10 * time.Minute)}
 	t.mu.Unlock()
 	return k
 }
 
-func (t *tokens) use(k string) bool {
+func (t *tokens) use(k string) (uid string, ok bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	e, ok := t.m[k]
+	p, ok := t.m[k]
 	delete(t.m, k)
-	return ok && time.Now().Before(e)
+	return p.uid, ok && time.Now().Before(p.end)
 }
 
 func (t *tokens) prune() {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	for k, e := range t.m {
-		if time.Now().After(e) {
+	for k, p := range t.m {
+		if time.Now().After(p.end) {
 			delete(t.m, k)
 		}
 	}

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"io"
 	"log"
 	"net/http"
 	"os"
@@ -23,6 +24,8 @@ type Config struct {
 	QueueTTL     time.Duration
 	MaxBlob      int64
 	BlobQuota    int64 // total bytes of blobs kept on disk
+	QueueQuota   int64 // total bytes of waiting messages
+	MinFree      int64 // refuse new data when the disk has less than this left
 	TurnSecret   string
 	TurnURLs     []string
 	StunURLs     []string
@@ -62,6 +65,8 @@ func list(s string) []string {
 
 func main() {
 	health := flag.Bool("health", false, "probe a running server and exit")
+	remove := flag.String("remove-user", "", "delete an account by its user id and keep it out")
+	restore := flag.String("allow-user", "", "let a removed user id sign up again")
 	flag.Parse()
 
 	cfg := Config{
@@ -71,6 +76,8 @@ func main() {
 		QueueTTL:     time.Duration(envInt("TACITLY_QUEUE_DAYS", 14)) * 24 * time.Hour,
 		MaxBlob:      envInt("TACITLY_MAX_BLOB_MB", 100) << 20,
 		BlobQuota:    envInt("TACITLY_BLOB_QUOTA_MB", 10240) << 20,
+		QueueQuota:   envInt("TACITLY_QUEUE_QUOTA_MB", 2048) << 20,
+		MinFree:      envInt("TACITLY_MIN_FREE_MB", 256) << 20,
 		TurnSecret:   env("TACITLY_TURN_SECRET", ""),
 		TurnURLs:     list(env("TACITLY_TURN_URLS", "")),
 		StunURLs:     list(env("TACITLY_STUN_URLS", "")),
@@ -93,6 +100,13 @@ func main() {
 		return
 	}
 
+	if *remove != "" || *restore != "" {
+		if err := manage(cfg.DataDir, *remove, *restore); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+
 	s, err := NewServer(cfg)
 	if err != nil {
 		log.Fatal(err)
@@ -102,9 +116,13 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go s.janitor(ctx)
+	go s.flusher(ctx)
 
-	hs := &http.Server{Addr: cfg.Addr, Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
+	hs := &http.Server{Addr: cfg.Addr, Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 32 << 10,
+		ErrorLog: log.New(io.Discard, "", 0)} // its messages contain visitors' addresses
+	stopped := make(chan struct{})
 	go func() {
+		defer close(stopped)
 		<-ctx.Done()
 		c, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -116,4 +134,23 @@ func main() {
 	if err := hs.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
+	<-stopped // let uploads that were nearly done finish
+}
+
+// manage runs beside a live relay, which disconnects a removed user within ten minutes.
+func manage(dir, remove, restore string) error {
+	st, err := OpenStore(dir)
+	if err != nil {
+		return err
+	}
+	defer st.db.Close()
+	for _, uid := range []string{remove, restore} {
+		if _, ok := validKey(uid); uid != "" && !ok {
+			return errors.New("that is not a user id")
+		}
+	}
+	if remove != "" {
+		return st.Ban(remove)
+	}
+	return st.Unban(restore)
 }

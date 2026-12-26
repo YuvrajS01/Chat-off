@@ -21,6 +21,7 @@ set -euo pipefail
 cd /opt/tacitly
 mkdir -p server deploy app/build/web
 # The web app is copied over in place, so its mounted folder stays the same one.
+rm -f server/*.go # so that files removed from the project are gone here too
 cp -rT next/server server; cp -rT next/deploy deploy; cp -rT next/app/build/web app/build/web
 echo "$3" > fonts.version
 cd deploy

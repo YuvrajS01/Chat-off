@@ -14,6 +14,7 @@ services:
       TACITLY_TURN_URLS: turn:${DOMAIN}:3478?transport=udp,turn:${DOMAIN}:3478?transport=tcp
       TACITLY_STUN_URLS: stun:${DOMAIN}:3478
       TACITLY_WEB_DIR: /web
+      GOMEMLIMIT: 400MiB
     volumes:
       - data:/data
       - ../app/build/web:/web:ro
@@ -22,6 +23,7 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     mem_limit: 512m
+    pids_limit: 256
     logging: { driver: json-file, options: { max-size: 1m, max-file: "2" } }
 
   # Relays call audio and video when two people cannot connect directly.
@@ -43,19 +45,32 @@ services:
       - --no-tls
       - --no-tcp-relay # only media, never a way to reach a TCP service here
       - --no-multicast-peers
-      - --user-quota=12
-      - --total-quota=200
+      # Per person: a group call uses a few at once, on more than one network.
+      - --user-quota=24
+      - --total-quota=100 # as many as there are ports above
+      - --max-bps=1500000 # bytes a second for one connection
+      # Call addresses are nobody's business, so nothing is logged anywhere.
       - --log-file=/dev/null
-      # Never let the relay reach this server's own or private networks.
+      - --no-stdout-log
+      # Never let the relay reach private networks. This server's own public
+      # address has to stay allowed, because two relayed callers meet there: see
+      # "Firewall" in README.md for closing its other UDP ports.
       - --denied-peer-ip=0.0.0.0-0.255.255.255
       - --denied-peer-ip=10.0.0.0-10.255.255.255
       - --denied-peer-ip=100.64.0.0-100.127.255.255
       - --denied-peer-ip=127.0.0.0-127.255.255.255
       - --denied-peer-ip=169.254.0.0-169.254.255.255
       - --denied-peer-ip=172.16.0.0-172.31.255.255
+      - --denied-peer-ip=192.0.0.0-192.0.0.255
       - --denied-peer-ip=192.168.0.0-192.168.255.255
+      - --denied-peer-ip=198.18.0.0-198.19.255.255
+      - --denied-peer-ip=240.0.0.0-255.255.255.255
       - --denied-peer-ip=::1
       - --denied-peer-ip=fc00::-fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
       - --denied-peer-ip=fe80::-febf:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+    mem_limit: 256m
+    pids_limit: 128
+    security_opt: ["no-new-privileges:true"]
+    logging: { driver: none }
 volumes:
   data:

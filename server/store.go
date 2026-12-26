@@ -3,6 +3,7 @@ package main
 import (
 	"database/sql"
 	"errors"
+	"log"
 	"os"
 	"path/filepath"
 	"time"
@@ -26,6 +27,16 @@ CREATE INDEX IF NOT EXISTS queue_created ON queue(created);
 CREATE TABLE IF NOT EXISTS pending(device TEXT PRIMARY KEY, created INTEGER NOT NULL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS blobs(id TEXT PRIMARY KEY, size INTEGER NOT NULL, expires INTEGER NOT NULL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY, v TEXT NOT NULL) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS banned(uid TEXT PRIMARY KEY) WITHOUT ROWID;
+-- How much waits for each device, kept by triggers so that limits cost nothing to check.
+CREATE TABLE IF NOT EXISTS usage(device TEXT PRIMARY KEY, n INTEGER NOT NULL, bytes INTEGER NOT NULL) WITHOUT ROWID;
+CREATE TRIGGER IF NOT EXISTS queue_in AFTER INSERT ON queue BEGIN
+  INSERT INTO usage VALUES(NEW.device,1,length(NEW.body)) ON CONFLICT(device) DO UPDATE SET n=n+1, bytes=bytes+excluded.bytes;
+END;
+CREATE TRIGGER IF NOT EXISTS queue_out AFTER DELETE ON queue BEGIN
+  UPDATE usage SET n=n-1, bytes=bytes-length(OLD.body) WHERE device=OLD.device;
+  DELETE FROM usage WHERE device=OLD.device AND n<=0;
+END;
 `
 
 func OpenStore(dir string) (*Store, error) {
@@ -40,11 +51,27 @@ func OpenStore(dir string) (*Store, error) {
 	}
 	// One connection: SQLite has a single writer anyway and this avoids lock churn.
 	db.SetMaxOpenConns(1)
+	// Lets sweeps hand space back to the disk. Turning it on takes one rewrite.
+	var vacuum int
+	if err := db.QueryRow(`PRAGMA auto_vacuum`).Scan(&vacuum); err == nil && vacuum != 2 {
+		if _, err := db.Exec(`PRAGMA auto_vacuum=INCREMENTAL; VACUUM`); err != nil {
+			log.Printf("vacuum: %v", err) // Not worth refusing to start over.
+		}
+	}
 	if _, err := db.Exec(schema); err != nil {
 		db.Close()
 		return nil, err
 	}
-	return &Store{db}, nil
+	s := &Store{db}
+	// Counted afresh, for a queue from before there was a count.
+	if err := s.tx(func(t *sql.Tx) error {
+		_, err := t.Exec(`DELETE FROM usage; INSERT INTO usage SELECT device,count(*),sum(length(body)) FROM queue GROUP BY device`)
+		return err
+	}); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return s, nil
 }
 
 func (s *Store) tx(f func(*sql.Tx) error) error {
@@ -59,12 +86,36 @@ func (s *Store) tx(f func(*sql.Tx) error) error {
 	return t.Commit()
 }
 
-var errStale = errors.New("stale device list")
+var (
+	errStale  = errors.New("stale device list")
+	errBanned = errors.New("removed by the operator")
+)
+
+// Ban deletes an account and keeps it from being made again.
+func (s *Store) Ban(uid string) error {
+	if _, err := s.db.Exec(`INSERT OR IGNORE INTO banned VALUES(?)`, uid); err != nil {
+		return err
+	}
+	_, err := s.DeleteUser(uid)
+	return err
+}
+
+func (s *Store) Unban(uid string) error {
+	_, err := s.db.Exec(`DELETE FROM banned WHERE uid=?`, uid)
+	return err
+}
 
 // PutList replaces a user's signed device list and forgets devices it drops.
 // It returns the removed device ids.
 func (s *Store) PutList(uid, list, sig string, ver int64, devices []string) (removed []string, err error) {
 	err = s.tx(func(t *sql.Tx) error {
+		var banned int
+		if err := t.QueryRow(`SELECT count(*) FROM banned WHERE uid=?`, uid).Scan(&banned); err != nil {
+			return err
+		}
+		if banned > 0 {
+			return errBanned
+		}
 		var cur int64
 		var curList string
 		switch err := t.QueryRow(`SELECT ver,list FROM users WHERE uid=?`, uid).Scan(&cur, &curList); {
@@ -228,36 +279,48 @@ type Queued struct {
 	Body string `json:"b"`
 }
 
-var errFull = errors.New("queue full")
+const (
+	maxQueued      = 20000
+	maxQueuedBytes = 64 << 20
+	maxBatchBytes  = 256 << 10 // small enough to arrive in time on a slow phone
+)
 
-const maxQueued = 20000
-
-func (s *Store) Enqueue(items map[string][]string, now time.Time) (stored map[string][]Queued, unknown []string, err error) {
-	stored = map[string][]Queued{}
+// Enqueue stores envelopes. A device that is full, or that allow turns down, is
+// reported in full and the others still get theirs. The queue never records who
+// sent what, so allow is where the caller limits a sender.
+func (s *Store) Enqueue(items map[string][]string, now time.Time, quota int64, allow func(owner, device string, n, bytes int) bool) (stored map[string]bool, unknown, full []string, err error) {
+	stored = map[string]bool{}
 	err = s.tx(func(t *sql.Tx) error {
+		var total int64
+		if err := t.QueryRow(`SELECT coalesce(sum(bytes),0) FROM usage`).Scan(&total); err != nil {
+			return err
+		}
 		for dev, bodies := range items {
-			var known, n int
-			if err := t.QueryRow(`SELECT (SELECT count(*) FROM devices WHERE device=?1)+(SELECT count(*) FROM pending WHERE device=?1), (SELECT count(*) FROM queue WHERE device=?1)`, dev).Scan(&known, &n); err != nil {
+			var owner sql.NullString
+			var waiting bool
+			var n, used int
+			if err := t.QueryRow(`SELECT (SELECT uid FROM devices WHERE device=?1), EXISTS(SELECT 1 FROM pending WHERE device=?1), coalesce((SELECT n FROM usage WHERE device=?1),0), coalesce((SELECT bytes FROM usage WHERE device=?1),0)`, dev).Scan(&owner, &waiting, &n, &used); err != nil {
 				return err
 			}
-			if known == 0 {
+			if !owner.Valid && !waiting {
 				unknown = append(unknown, dev)
 				continue
 			}
-			if n+len(bodies) > maxQueued {
-				return errFull
+			size := 0
+			for _, b := range bodies {
+				size += len(b)
+			}
+			if n+len(bodies) > maxQueued || used+size > maxQueuedBytes || total+int64(size) > quota || !allow(owner.String, dev, len(bodies), size) {
+				full = append(full, dev)
+				continue
 			}
 			for _, b := range bodies {
-				r, err := t.Exec(`INSERT INTO queue(device,body,created) VALUES(?,?,?)`, dev, b, now.Unix())
-				if err != nil {
+				if _, err := t.Exec(`INSERT INTO queue(device,body,created) VALUES(?,?,?)`, dev, b, now.Unix()); err != nil {
 					return err
 				}
-				id, err := r.LastInsertId()
-				if err != nil {
-					return err
-				}
-				stored[dev] = append(stored[dev], Queued{id, b})
 			}
+			total += int64(size)
+			stored[dev] = true
 		}
 		return nil
 	})
@@ -271,10 +334,14 @@ func (s *Store) Pending(device string, after int64, limit int) ([]Queued, error)
 	}
 	defer rows.Close()
 	var out []Queued
+	size := 0
 	for rows.Next() {
 		var q Queued
 		if err := rows.Scan(&q.Seq, &q.Body); err != nil {
 			return nil, err
+		}
+		if size += len(q.Body); size > maxBatchBytes && len(out) > 0 {
+			break
 		}
 		out = append(out, q)
 	}
@@ -296,6 +363,12 @@ func (s *Store) Ack(device string, seqs []int64) error {
 func (s *Store) AddPending(device string, now time.Time) error {
 	_, err := s.db.Exec(`INSERT INTO pending VALUES(?,?) ON CONFLICT(device) DO UPDATE SET created=excluded.created`, device, now.Unix())
 	return err
+}
+
+// Waiting reports whether a device has asked to be linked.
+func (s *Store) Waiting(device string) bool {
+	var n int
+	return s.db.QueryRow(`SELECT count(*) FROM pending WHERE device=?`, device).Scan(&n) == nil && n > 0
 }
 
 func (s *Store) SetPush(device, push string) error {
@@ -328,15 +401,56 @@ func (s *Store) AddBlob(id string, size int64, exp time.Time, quota int64) error
 	})
 }
 
+func (s *Store) BlobBytes() (n int64, err error) {
+	err = s.db.QueryRow(`SELECT coalesce(sum(size),0) FROM blobs`).Scan(&n)
+	return
+}
+
 func (s *Store) BlobLive(id string, now time.Time) (bool, error) {
 	var n int
 	err := s.db.QueryRow(`SELECT count(*) FROM blobs WHERE id=? AND expires>?`, id, now.Unix()).Scan(&n)
 	return n > 0, err
 }
 
-// Expire deletes old queue entries and returns blob ids whose files must go.
-func (s *Store) Expire(now time.Time, ttl time.Duration) (blobs []string, err error) {
-	err = s.tx(func(t *sql.Tx) error {
+// Expired lists blobs whose time is up. Their rows go after their files, so a
+// crash in between leaves nothing behind that nobody remembers.
+func (s *Store) Expired(now time.Time) (blobs []string, err error) {
+	return s.ids(`SELECT id FROM blobs WHERE expires<=?`, now.Unix())
+}
+
+func (s *Store) DropBlob(id string) error {
+	_, err := s.db.Exec(`DELETE FROM blobs WHERE id=?`, id)
+	return err
+}
+
+func (s *Store) Blobs() (map[string]bool, error) {
+	l, err := s.ids(`SELECT id FROM blobs`)
+	m := make(map[string]bool, len(l))
+	for _, id := range l {
+		m[id] = true
+	}
+	return m, err
+}
+
+func (s *Store) ids(q string, args ...any) (out []string, err error) {
+	rows, err := s.db.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+// Expire deletes old queue entries and gives their space back to the disk.
+func (s *Store) Expire(now time.Time, ttl time.Duration) error {
+	err := s.tx(func(t *sql.Tx) error {
 		if _, err := t.Exec(`DELETE FROM queue WHERE created<=?`, now.Add(-ttl).Unix()); err != nil {
 			return err
 		}
@@ -349,25 +463,14 @@ func (s *Store) Expire(now time.Time, ttl time.Duration) (blobs []string, err er
 				return err
 			}
 		}
-		rows, err := t.Query(`DELETE FROM blobs WHERE expires<=? RETURNING id`, now.Unix())
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var id string
-			if err := rows.Scan(&id); err != nil {
-				return err
-			}
-			blobs = append(blobs, id)
-		}
-		return rows.Err()
+		return nil
 	})
-	if err == nil {
-		// Shrink the write-ahead log so deleted ciphertext does not linger in it.
-		_, err = s.db.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
+	if err != nil {
+		return err
 	}
-	return
+	// Shrink the write-ahead log so deleted ciphertext does not linger in it.
+	_, err = s.db.Exec(`PRAGMA incremental_vacuum; PRAGMA wal_checkpoint(TRUNCATE)`)
+	return err
 }
 
 func (s *Store) Meta(k string) (string, error) {

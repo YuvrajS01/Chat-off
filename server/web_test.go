@@ -13,7 +13,7 @@ import (
 
 func TestWebAppServesCompressedCopies(t *testing.T) {
 	dir := t.TempDir()
-	for name, body := range map[string]string{"index.html": "home", "app.js": "plain", "app.js.br": "small", "only.js": "plain"} {
+	for name, body := range map[string]string{"index.html": `home "/v-1/app.js"`, "app.js": "plain", "app.js.br": "small", "only.js": "plain"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -31,8 +31,8 @@ func TestWebAppServesCompressedCopies(t *testing.T) {
 		{"/app.js", "gzip", "plain", ""},
 		{"/app.js", "br;q=0", "plain", ""},
 		{"/only.js", "br", "plain", ""},
-		{"/", "br", "home", ""},
-		{"/i", "br", "home", ""},
+		{"/", "br", `home "/v-1/app.js"`, ""},
+		{"/i", "br", `home "/v-1/app.js"`, ""},
 		{"/v-1/app.js", "br", "small", "br"},
 		{"/v-2/only.js", "br", "plain", ""},
 	} {
@@ -44,7 +44,7 @@ func TestWebAppServesCompressedCopies(t *testing.T) {
 		if w.Code != 200 || string(b) != c.body || w.Header().Get("Content-Encoding") != c.enc {
 			t.Errorf("%s (%s): %d %q %q", c.path, c.accept, w.Code, b, w.Header().Get("Content-Encoding"))
 		}
-		if kept := strings.Contains(w.Header().Get("Cache-Control"), "immutable"); kept != strings.HasPrefix(c.path, "/v-") {
+		if kept := strings.Contains(w.Header().Get("Cache-Control"), "immutable"); kept != strings.HasPrefix(c.path, "/v-1/") {
 			t.Errorf("%s: cache %q", c.path, w.Header().Get("Cache-Control"))
 		}
 		if c.path == "/app.js" && (w.Header().Get("Content-Type") != "text/javascript; charset=utf-8" || w.Header().Get("Vary") == "") {

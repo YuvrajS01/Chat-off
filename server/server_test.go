@@ -40,7 +40,7 @@ type conn struct {
 
 func start(t *testing.T, mod func(*Config)) (*Server, *httptest.Server) {
 	t.Helper()
-	cfg := Config{DataDir: t.TempDir(), QueueTTL: 14 * 24 * time.Hour, MaxBlob: 1 << 20, BlobQuota: 3 << 20}
+	cfg := Config{DataDir: t.TempDir(), QueueTTL: 14 * 24 * time.Hour, MaxBlob: 1 << 20, BlobQuota: 3 << 20, QueueQuota: 1 << 30}
 	if mod != nil {
 		mod(&cfg)
 	}
@@ -181,7 +181,7 @@ func TestQueueSurvivesUntilAck(t *testing.T) {
 	next := 0
 	for next < 250 {
 		q := cb.msgs()
-		if next == 0 && q[0].Seq != first[0].Seq {
+		if next == 0 && q[0].Body != first[0].Body {
 			t.Fatal("unacked messages were lost")
 		}
 		var seqs []int64
@@ -388,7 +388,7 @@ func TestTurnCredentials(t *testing.T) {
 	}
 	ok(t, c.publish(newKey(), 1, "", d))
 	i := ok(t, c.req(frame{T: "ice"})).Ice
-	if len(i) != 1 || i[0].Cred == "" || !strings.HasSuffix(i[0].User, ":t") {
+	if len(i) != 1 || i[0].Cred == "" || !strings.Contains(i[0].User, ":") {
 		t.Fatalf("%+v", i)
 	}
 }

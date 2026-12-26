@@ -18,7 +18,8 @@ services:
       traefik.http.routers.tacitly-http.service: tacitly
       traefik.http.routers.tacitly-http.middlewares: tacitly-https
       traefik.http.middlewares.tacitly-https.redirectscheme.scheme: https
-      traefik.http.middlewares.tacitly-gzip.compress: "true"
+      # Files are encrypted, so squeezing them only costs time.
+      traefik.http.middlewares.tacitly-gzip.compress.excludedcontenttypes: application/octet-stream
       traefik.http.services.tacitly.loadbalancer.server.port: "8480"
 networks:
   coolify:

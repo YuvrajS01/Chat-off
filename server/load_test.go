@@ -19,6 +19,7 @@ func TestFiftyPeople(t *testing.T) {
 		t.Skip("set TACITLY_LOAD=1 to run")
 	}
 	s, h := start(t, nil)
+	go s.flusher(t.Context())
 	const people, rounds = 50, 20
 	cs, ids := make([]*conn, people), make([]string, people)
 	for i := range cs {

@@ -6,14 +6,21 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha1"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log"
+	"maps"
+	"math/big"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -21,6 +28,7 @@ import (
 
 const (
 	maxFrame    = 1 << 20
+	smallFrame  = 32 << 10 // until a device belongs to an account
 	maxDevices  = 6
 	maxFanout   = 400 // 50 people, each with a few devices
 	maxEnvelope = 96 << 10
@@ -50,6 +58,7 @@ type frame struct {
 	Msgs    []Queued   `json:"msgs,omitempty"`
 	Seqs    []int64    `json:"seqs,omitempty"`
 	Unknown []string   `json:"unknown,omitempty"`
+	Full    []string   `json:"full,omitempty"` // try these devices again later
 	Wake    string     `json:"wake,omitempty"`
 
 	Push  string `json:"push,omitempty"`
@@ -77,11 +86,81 @@ type client struct {
 	kick   context.CancelFunc
 	wake   chan struct{} // new queue entries are ready
 	acked  chan struct{}
+	linked atomic.Bool // uid is not empty, for other goroutines
+
+	// What was sent on this connection and not yet acknowledged. Messages are
+	// numbered per connection from a random start: the queue's own numbers count
+	// everyone's messages, which is nobody's business.
+	mu     sync.Mutex
+	next   int64
+	flight map[int64]int64
+}
+
+func (c *client) number(q []Queued) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for i := range q {
+		c.next++
+		c.flight[c.next] = q[i].Seq
+		q[i].Seq = c.next
+	}
+}
+
+// landed returns the queue entries behind an ack. Numbers that were never sent
+// here, or were acknowledged before, cost nothing.
+func (c *client) landed(nums []int64) (seqs []int64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, n := range nums {
+		if s, ok := c.flight[n]; ok {
+			delete(c.flight, n)
+			seqs = append(seqs, s)
+		}
+	}
+	return
+}
+
+func (c *client) setUID(u string) {
+	c.uid = u
+	c.linked.Store(u != "")
 }
 
 type hub struct {
-	mu sync.RWMutex
-	m  map[string]*client
+	mu    sync.RWMutex
+	m     map[string]*client
+	conns map[string]int // open sockets by address
+	total int
+}
+
+const (
+	maxConns      = 2000
+	maxConnsPerIP = 60 // a household, or a phone network sharing one address
+)
+
+func (h *hub) enter(ip string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.total >= maxConns || h.conns[ip] >= maxConnsPerIP {
+		return false
+	}
+	h.total++
+	h.conns[ip]++
+	return true
+}
+
+func (h *hub) leave(ip string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.total--
+	if h.conns[ip]--; h.conns[ip] <= 0 {
+		delete(h.conns, ip)
+	}
+}
+
+func (h *hub) all() []*client {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return slices.Collect(maps.Values(h.m))
 }
 
 func (h *hub) add(c *client) {
@@ -158,6 +237,11 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "slow down", http.StatusTooManyRequests)
 		return
 	}
+	if !s.hub.enter(ip) {
+		http.Error(w, "busy", http.StatusServiceUnavailable)
+		return
+	}
+	defer s.hub.leave(ip)
 	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{
 		OriginPatterns:  s.cfg.AllowOrigins,
 		CompressionMode: websocket.CompressionDisabled, // payloads are ciphertext
@@ -166,7 +250,8 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer ws.CloseNow()
-	ws.SetReadLimit(maxFrame)
+	ws.SetReadLimit(smallFrame)
+	born := time.Now()
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -181,13 +266,18 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 		return ws.Write(c, websocket.MessageText, b)
 	}
 	read := func(d time.Duration) (f frame, err error) {
-		c := ctx
+		c, done := context.WithCancel(ctx)
+		defer done()
 		if d > 0 {
-			var done context.CancelFunc
-			c, done = context.WithTimeout(ctx, d)
-			defer done()
+			defer time.AfterFunc(d, done).Stop()
 		}
-		_, b, err := ws.Read(c)
+		_, r, err := ws.Reader(c)
+		if err != nil {
+			return f, err
+		}
+		// Once started, a frame has to finish: half of one holds memory.
+		defer time.AfterFunc(90*time.Second, done).Stop()
+		b, err := io.ReadAll(r)
 		if err != nil {
 			return f, err
 		}
@@ -203,14 +293,17 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 		_ = write(frame{T: "error", Err: "auth"})
 		return
 	}
+	start, _ := rand.Int(rand.Reader, big.NewInt(1<<40))
+	c := &client{device: a.Device, next: start.Int64(), flight: map[int64]int64{}, out: make(chan frame, 32), kick: cancel, wake: make(chan struct{}, 1), acked: make(chan struct{}, 1)}
+	s.hub.add(c)
+	defer s.hub.remove(c)
+	// Asked only now, so that a device removed meanwhile is either refused here
+	// or found in the hub and disconnected.
 	uid, err := s.store.DeviceOwner(a.Device)
 	if err != nil {
 		return
 	}
-
-	c := &client{device: a.Device, uid: uid, out: make(chan frame, 32), kick: cancel, wake: make(chan struct{}, 1), acked: make(chan struct{}, 1)}
-	s.hub.add(c)
-	defer s.hub.remove(c)
+	c.setUID(uid)
 	if write(frame{T: "ready", UID: uid, Vapid: s.push.public}) != nil {
 		return
 	}
@@ -218,12 +311,22 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 	c.nudge()
 
 	for {
-		f, err := read(0)
+		var wait time.Duration
+		if c.uid == "" {
+			// Long enough to scan a linking code, not to sit here for good.
+			if wait = time.Until(born.Add(time.Hour)); wait <= 0 {
+				return
+			}
+			ws.SetReadLimit(smallFrame)
+		} else {
+			ws.SetReadLimit(maxFrame)
+		}
+		f, err := read(wait)
 		if err != nil {
 			return
 		}
 		if f.T == "ack" {
-			if len(f.Seqs) > 0 && len(f.Seqs) <= 1000 && s.store.Ack(c.device, f.Seqs) == nil {
+			if seqs := c.landed(f.Seqs); len(seqs) > 0 && s.store.Ack(c.device, seqs) == nil {
 				select {
 				case c.acked <- struct{}{}:
 				default:
@@ -264,6 +367,7 @@ func (s *Server) writer(ctx context.Context, cancel context.CancelFunc, c *clien
 			return err
 		}
 		last, inflight = q[len(q)-1].Seq, true
+		c.number(q)
 		return write(frame{T: "msgs", Msgs: q})
 	}
 	for {
@@ -297,7 +401,13 @@ func (s *Server) handle(c *client, ip string, f frame) frame {
 	}
 	if c.uid == "" {
 		// Another device may have added this one since it connected.
-		c.uid, _ = s.store.DeviceOwner(c.device)
+		u, _ := s.store.DeviceOwner(c.device)
+		c.setUID(u)
+	}
+	// Limits follow the account, because devices are free to make.
+	who := c.uid
+	if who == "" {
+		who = ip
 	}
 	switch f.T {
 	case "ping":
@@ -319,7 +429,7 @@ func (s *Server) handle(c *client, ip string, f frame) frame {
 		return s.putList(c, ip, f)
 
 	case "get_user":
-		if !s.limits.allow("lookup:"+c.device, 300, time.Minute) {
+		if !s.limits.allow("lookup:"+who, 600, time.Minute) {
 			return fail("rate")
 		}
 		l, sig, err := s.store.User(f.UID)
@@ -331,6 +441,12 @@ func (s *Server) handle(c *client, ip string, f frame) frame {
 	case "put_keys":
 		if len(f.OTKs) > maxOTKs {
 			return fail("too_many")
+		}
+		if c.uid == "" && !s.store.Waiting(c.device) {
+			return fail("not_linked")
+		}
+		if !s.limits.allowN("keys:"+who, len(f.OTKs)+1, 5000, time.Hour) {
+			return fail("rate")
 		}
 		for _, k := range append(slices.Clone(f.OTKs), deref(f.Fallback)...) {
 			if !verify(c.device, "tacitly-otk-v1|"+k.Key, k.Sig) || len(k.Key) > 64 {
@@ -347,8 +463,11 @@ func (s *Server) handle(c *client, ip string, f frame) frame {
 		if c.uid == "" {
 			return fail("not_linked")
 		}
+		if _, ok := validKey(f.Device); !ok {
+			return fail("not_found")
+		}
 		// Keeps one account from draining another's one-time keys.
-		if !s.limits.allow("claim:"+c.device+f.Device, 10, time.Hour) {
+		if !s.limits.allow("claims:"+c.uid, 1000, time.Hour) || !s.limits.allow("claim:"+c.uid+f.Device, 10, time.Hour) {
 			return fail("rate")
 		}
 		k, left, err := s.store.Claim(f.Device)
@@ -381,17 +500,20 @@ func (s *Server) handle(c *client, ip string, f frame) frame {
 		if c.uid == "" {
 			return fail("not_linked")
 		}
-		if !s.limits.allow("upload:"+c.device, 200, time.Hour) {
+		if !s.limits.allow("upload:"+c.uid, 200, time.Hour) {
 			return fail("rate")
 		}
-		return frame{Token: s.tokens.issue()}
+		return frame{Token: s.tokens.issue(c.uid)}
 
 	case "ice":
 		// Otherwise anyone could borrow our bandwidth without a join code.
 		if c.uid == "" {
 			return fail("not_linked")
 		}
-		return frame{Ice: s.iceServers()}
+		if !s.limits.allow("ice:"+c.uid, 120, time.Hour) {
+			return fail("rate")
+		}
+		return frame{Ice: s.iceServers(c.uid)}
 
 	case "delete_account":
 		if c.uid == "" || !verify(c.uid, "tacitly-delete-v1|"+c.uid, f.Sig) {
@@ -406,7 +528,7 @@ func (s *Server) handle(c *client, ip string, f frame) frame {
 				o.kick()
 			}
 		}
-		c.uid = ""
+		c.setUID("")
 		return frame{}
 	}
 	return fail("unknown_request")
@@ -442,6 +564,9 @@ func (s *Server) putList(c *client, ip string, f frame) frame {
 	if !slices.Contains(ids, c.device) {
 		return fail("bad_list")
 	}
+	if !s.limits.allow("list:"+l.UID, 60, time.Hour) {
+		return fail("rate")
+	}
 	if _, _, err := s.store.User(l.UID); err != nil {
 		if e := s.tryCode(ip, f.Code); e != "" {
 			return fail(e)
@@ -454,10 +579,13 @@ func (s *Server) putList(c *client, ip string, f frame) frame {
 	if errors.Is(err, errStale) {
 		return fail("stale")
 	}
+	if errors.Is(err, errBanned) {
+		return fail("removed")
+	}
 	if err != nil {
 		return fail("bad_list")
 	}
-	c.uid = l.UID
+	c.setUID(l.UID)
 	for _, d := range removed {
 		if o := s.hub.get(d); o != nil {
 			o.kick()
@@ -474,19 +602,28 @@ func (s *Server) send(c *client, f frame) frame {
 		return fail("too_many")
 	}
 	items := map[string][]string{}
+	size := 0
 	for _, e := range f.To {
 		if len(e.Body) > maxEnvelope || e.Body == "" {
 			return fail("too_large")
 		}
+		if len(e.Device) > 64 {
+			return fail("bad_device")
+		}
 		items[e.Device] = append(items[e.Device], e.Body)
+		size += len(e.Body)
 	}
-	if !s.limits.allowN("send:"+c.device, len(f.To), 6000, time.Minute) {
+	if !s.limits.allowN("send:"+c.uid, len(f.To), 6000, time.Minute) || !s.limits.allowN("bytes:"+c.uid, size, 256<<20, time.Hour) {
 		return fail("rate")
 	}
-	stored, unknown, err := s.store.Enqueue(items, time.Now())
-	if errors.Is(err, errFull) {
+	if s.lowDisk() {
 		return fail("full")
 	}
+	// One person may not fill another's queue. Their own devices are their own business.
+	stored, unknown, full, err := s.store.Enqueue(items, time.Now(), s.cfg.QueueQuota, func(owner, device string, n, bytes int) bool {
+		return owner == c.uid || owner == "" ||
+			s.limits.allowN("to:"+c.uid+device, n, 3000, time.Hour) && s.limits.allowN("tob:"+c.uid+device, bytes, 16<<20, time.Hour)
+	})
 	if err != nil {
 		return fail("internal")
 	}
@@ -494,20 +631,25 @@ func (s *Server) send(c *client, f frame) frame {
 		if o := s.hub.get(d); o != nil {
 			o.nudge()
 		} else if f.Wake != "" {
-			s.push.wake(d, f.Wake == "call")
+			call := f.Wake == "call" && s.limits.allow("ring:"+c.uid, 40, time.Minute)
+			s.push.wake(d, call)
 		}
 	}
-	return frame{Unknown: unknown}
+	return frame{Unknown: unknown, Full: full}
 }
 
 // iceServers mints short-lived TURN credentials (coturn's shared-secret scheme).
-func (s *Server) iceServers() []ice {
+// The name differs per person and day, so coturn can limit each without knowing who.
+func (s *Server) iceServers(uid string) []ice {
 	var out []ice
 	if len(s.cfg.StunURLs) > 0 {
 		out = append(out, ice{URLs: s.cfg.StunURLs})
 	}
 	if s.cfg.TurnSecret != "" && len(s.cfg.TurnURLs) > 0 {
-		user := fmt.Sprintf("%d:t", time.Now().Add(12*time.Hour).Unix())
+		now := time.Now()
+		alias := hmac.New(sha256.New, []byte(s.cfg.TurnSecret))
+		_, _ = fmt.Fprintf(alias, "tacitly-turn|%s|%d", uid, now.Unix()/86400)
+		user := fmt.Sprintf("%d:%s", now.Add(6*time.Hour).Unix(), b64.EncodeToString(alias.Sum(nil)[:9]))
 		m := hmac.New(sha1.New, []byte(s.cfg.TurnSecret))
 		m.Write([]byte(user))
 		out = append(out, ice{s.cfg.TurnURLs, user, base64.StdEncoding.EncodeToString(m.Sum(nil))})
@@ -522,12 +664,44 @@ func (s *Server) janitor(ctx context.Context) {
 		if err := s.sweep(time.Now()); err != nil {
 			log.Printf("sweep: %v", err)
 		}
+		// Accounts removed with -remove-user leave open connections behind.
+		for _, c := range s.hub.all() {
+			if u, err := s.store.DeviceOwner(c.device); err == nil && u == "" && c.linked.Load() {
+				c.kick()
+			}
+		}
 		s.limits.prune()
 		s.tokens.prune()
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+		}
+	}
+}
+
+// flusher forces the write-ahead log to disk once a second. Doing it for every
+// message makes delivery several times slower; this way a power cut can lose
+// about a second, and a crash of the relay alone loses nothing.
+func (s *Server) flusher(ctx context.Context) {
+	t := time.NewTicker(time.Second)
+	defer t.Stop()
+	wal := filepath.Join(s.cfg.DataDir, "tacitly.db-wal")
+	var last time.Time
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		st, err := os.Stat(wal)
+		if err != nil || st.ModTime().Equal(last) {
+			continue
+		}
+		if f, err := os.OpenFile(wal, os.O_RDWR, 0); err == nil {
+			last = st.ModTime()
+			_ = f.Sync()
+			_ = f.Close()
 		}
 	}
 }
