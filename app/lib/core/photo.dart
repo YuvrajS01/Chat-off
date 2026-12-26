@@ -14,6 +14,28 @@ Uint8List? stripPhotoMetadata(Uint8List d) {
   return null;
 }
 
+/// How many pixels a picture says it has, read from its header without opening
+/// it. Zero when that is not clear.
+int photoPixels(Uint8List d) {
+  final b = ByteData.sublistView(d);
+  if (d.length < 30) return 0;
+  if (d[0] == 0x89) return b.getUint32(16) * b.getUint32(20);
+  if (d[0] == 0x47) return b.getUint16(6, Endian.little) * b.getUint16(8, Endian.little);
+  if (d[0] == 0x52) {
+    return switch (String.fromCharCodes(d, 12, 16)) {
+      'VP8X' => ((d[24] | d[25] << 8 | d[26] << 16) + 1) * ((d[27] | d[28] << 8 | d[29] << 16) + 1),
+      _ => 0, // The other kinds stop at 16383 a side, and are decoded to fit.
+    };
+  }
+  if (d[0] != 0xff) return 0;
+  for (var i = 2; i + 9 < d.length && d[i] == 0xff;) {
+    final m = d[i + 1];
+    if (m >= 0xc0 && m <= 0xcf && m != 0xc4 && m != 0xc8 && m != 0xcc) return b.getUint16(i + 5) * b.getUint16(i + 7);
+    i += m == 0xff ? 1 : 2 + b.getUint16(i + 2);
+  }
+  return 0;
+}
+
 Uint8List? _jpeg(Uint8List d) {
   final keep = BytesBuilder(copy: false);
   int? turn;

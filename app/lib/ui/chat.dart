@@ -488,7 +488,8 @@ class Bubble extends StatelessWidget {
         return false;
       },
       background: Align(alignment: Alignment.centerLeft, child: Icon(LucideIcons.reply, size: 20, color: t.quiet)),
-      child: Container(
+      // One item per message, or a screen reader joins neighbours together.
+      child: Semantics(container: true, child: Container(
         width: double.infinity,
         padding: EdgeInsets.only(top: first ? 14 : 4),
         child: Column(crossAxisAlignment: side, children: [
@@ -509,7 +510,7 @@ class Bubble extends StatelessWidget {
               ]),
             ),
         ]),
-      ),
+      )),
     );
   }
 }
@@ -544,13 +545,16 @@ class _Marker extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Tone.of(context), line = Expanded(child: Divider(color: color?.withValues(alpha: .4) ?? t.line));
-    return Padding(
-      padding: const EdgeInsets.only(top: 22, bottom: 8),
-      child: Row(children: [
-        line,
-        Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Text(text, style: Theme.of(context).textTheme.labelSmall!.copyWith(color: color, fontWeight: FontWeight.w500))),
-        line,
-      ]),
+    return Semantics(
+      container: true,
+      child: Padding(
+        padding: const EdgeInsets.only(top: 22, bottom: 8),
+        child: Row(children: [
+          line,
+          Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Text(text, style: Theme.of(context).textTheme.labelSmall!.copyWith(color: color, fontWeight: FontWeight.w500))),
+          line,
+        ]),
+      ),
     );
   }
 }
@@ -625,12 +629,7 @@ final _cache = <String, Future<Uint8List>>{};
 Future<Uint8List> _open(Msg m) async {
   final d = await App.i.engine.fetchFile(m);
   // A tiny file can unpack into a picture that fills the memory of a phone.
-  final b = await ui.ImmutableBuffer.fromUint8List(d);
-  final i = await ui.ImageDescriptor.encoded(b);
-  final n = i.width * i.height;
-  i.dispose();
-  b.dispose();
-  if (n > 64000000) throw const FormatException('This picture is too large to show.');
+  if (m.isImage && photoPixels(d) > 64000000) throw const FormatException('This picture is too large to show.');
   return d;
 }
 

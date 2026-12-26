@@ -41,4 +41,15 @@ void main() {
     expect(String.fromCharCodes(w).contains('GPS'), isFalse);
     expect([w[20], ByteData.sublistView(w).getUint32(4, Endian.little)], [0, w.length - 8]);
   });
+
+  test('reads the size without opening the picture', () {
+    final png = Uint8List(40)..setAll(0, [0x89, 0x50, 0x4e, 0x47]);
+    ByteData.sublistView(png)
+      ..setUint32(16, 30000)
+      ..setUint32(20, 20000);
+    expect(photoPixels(png), 600000000);
+    final jpg = Uint8List(60)..setAll(0, [0xff, 0xd8, 0xff, 0xe0, 0, 4, 1, 1, 0xff, 0xc2, 0, 11, 8, 0x0f, 0xa0, 0x17, 0x70]);
+    expect(photoPixels(jpg), 4000 * 6000);
+    expect(photoPixels(Uint8List(3)), 0);
+  });
 }
