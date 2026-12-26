@@ -1,0 +1,61 @@
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../app.dart';
+import 'theme.dart';
+import 'widgets.dart';
+
+/// Answers in plain words. Keep them in step with README.md.
+class Help extends StatelessWidget {
+  const Help({super.key});
+
+  static const _all = <(String, List<(IconData, String, String)>)>[
+    ('Getting started', [
+      (LucideIcons.userPlus, 'How do I add someone?', 'Tap the pencil at the top of your chats, then “Add someone”.\n\nIf you are together, one of you shows their code and the other scans it. If not, copy your link and send it to them any way you like. There is no search or phone book, so nobody can find you unless you share your link or code.'),
+      (LucideIcons.keyRound, 'What is a join code?', 'A password for creating an account on this server. It keeps strangers out. You need it once, when you sign up, and it comes from whoever invited you.\n\nIt is not your personal password, and it does not protect your messages.'),
+      (LucideIcons.monitorSmartphone, 'Can I use it on my computer?', 'Yes. Open the web address of your server in a browser and choose “Link with your phone”. Then, on your phone, go to Settings, “Linked devices”, and scan the code.\n\nBoth show the same chats. A browser can only tell you about new messages while its tab is open.'),
+    ]),
+    ('Your account', [
+      (LucideIcons.lifeBuoy, 'What is the recovery phrase?', 'Twelve ordinary words that are your account. Tacitly has no password and no “forgot password” email, so these words are the only way back in if you lose your phone.\n\nWrite them on paper and never share them. You can find them in Settings.'),
+      (LucideIcons.smartphone, 'What if I lose my phone?', 'Install Tacitly on the new one, choose “I have a recovery phrase” and enter your twelve words. Your lost phone is signed out.\n\nThe words bring back your account, not your old messages. For those, save a backup now and then in Settings.'),
+      (LucideIcons.users, 'What if two people have the same name?', 'That is fine. They stay separate people, and Tacitly points it out. You can give either one a nickname that only you see: open the chat, tap their name, then “Nickname”.'),
+    ]),
+    ('Privacy', [
+      (LucideIcons.lock, 'Who can read my messages?', 'Only you and the people in the chat. Messages are locked on your device and unlocked on theirs. Whoever runs the server cannot read them or listen to calls.'),
+      (LucideIcons.server, 'What does the server do?', 'It passes locked messages along, like a post office handling sealed envelopes. If someone is offline it holds theirs for up to 14 days, then deletes them. Once delivered, they are deleted straight away. Locked photos and files stay for the 14 days.\n\nThe person running it could see when you are connected and which connections exchange messages, but not what is said.'),
+      (LucideIcons.shieldCheck, 'What is a safety code?', 'A way to check that a contact really is who you think. Names can be copied, but this code cannot.\n\nBoth of you open the chat, tap the name, then “Safety code”. If the numbers match, all is well. It is worth doing once for people you share private things with.'),
+      (LucideIcons.timer, 'What are disappearing messages?', 'Messages that erase themselves after being read. Open a chat, tap its name, and pick how long. They cannot stop someone taking a screenshot.'),
+    ]),
+    ('When something is not working', [
+      (LucideIcons.clock, 'What do the ticks mean?', 'A clock means it is waiting to be sent. One tick means the server has it. Two ticks mean it reached their device. Two coloured ticks mean they have read it, if they share that.'),
+      (LucideIcons.bell, 'Why did I not get a notification?', 'On a phone, check that notifications are allowed for Tacitly, and that battery saving is not stopping it. On a computer, the browser tab has to stay open.'),
+      (LucideIcons.bluetooth, 'Can I chat without internet?', 'On Android, turn on “Nearby mode” in Settings. Texts then travel by Bluetooth, and other phones with Tacitly pass them along. It works with people you have already chatted with online, and only for text. This part is still experimental.'),
+    ]),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final x = Theme.of(context).textTheme, t = Tone.of(context);
+    return Panel(title: 'How Tacitly works', children: [
+      for (final (title, items) in _all)
+        Group(title: title, children: [
+          for (final (icon, q, a) in items)
+            Theme(
+              // The rows already have lines between them.
+              data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+              child: ExpansionTile(
+                leading: Icon(icon, size: 18), iconColor: t.quiet, collapsedIconColor: t.quiet, textColor: t.ink, //
+                title: Text(q),
+                childrenPadding: const EdgeInsets.fromLTRB(50, 0, 20, 18),
+                expandedCrossAxisAlignment: CrossAxisAlignment.start,
+                children: [Text(a, style: x.bodyMedium!.copyWith(color: t.quiet, height: 1.5))],
+              ),
+            ),
+        ]),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        child: Text('You are using the server at ${App.i.engine.server.host}.', style: x.bodySmall),
+      ),
+    ]);
+  }
+}

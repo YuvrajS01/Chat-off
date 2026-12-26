@@ -1,0 +1,83 @@
+import 'dart:convert';
+
+import 'crypto.dart';
+import 'models.dart';
+
+// Everything here looks at data other people wrote. A modified app can send any
+// JSON it likes, so messages are rebuilt from the fields we know, with the types
+// and sizes we expect, before anything is stored.
+
+final _id = RegExp(r'^[A-Za-z0-9_-]{22}$');
+final _blob = RegExp(r'^[A-Za-z0-9_-]{32}$');
+
+bool isId(Object? s) => s is String && _id.hasMatch(s);
+bool isGroupId(Object? s) => s is String && s.startsWith('g:') && isId(s.substring(2));
+
+/// A 32-byte key in the one spelling we use, so that it can serve as a name.
+bool isKey(Object? s) {
+  if (s is! String || s.length != 43) return false;
+  try {
+    final b = unb64(s);
+    return b.length == 32 && b64(b) == s;
+  } catch (_) {
+    return false;
+  }
+}
+
+int intIn(Object? v, int low, int high, [int or = 0]) => v is num && v.isFinite ? v.clamp(low, high).toInt() : or;
+
+String cut(Object? s, int max) => s is! String ? '' : (s.length > max ? s.substring(0, max) : s);
+
+/// One line, without the invisible characters that reorder text.
+String cleanName(Object? s) => cut(cut(s, 400).replaceAll(RegExp(r'[\x00-\x1f\u200e\u200f\u202a-\u202e\u2066-\u2069]'), ' ').trim(), 40);
+
+/// The parts of a signed device list. Null when any of it is not as it should be.
+({String uid, int ver, List<Map<String, dynamic>> devices})? parseList(String list) {
+  try {
+    final j = jsonDecode(list) as Map<String, dynamic>;
+    final all = j['devices'] as List, ver = j['ver'] as int;
+    if (all.isEmpty || all.length > 6 || ver < 0 || !isKey(j['uid'])) return null;
+    final out = <Map<String, dynamic>>[];
+    for (final d in all) {
+      final m = d as Map<String, dynamic>;
+      if (!isKey(m['id']) || !isKey(m['c']) || !isKey(m['s'])) return null;
+      out.add({'id': m['id'], 'c': m['c'], 's': m['s']});
+    }
+    return (uid: j['uid'] as String, ver: ver, devices: out);
+  } catch (_) {
+    return null;
+  }
+}
+
+/// What a message says, or null when it is not something we can show.
+Map<String, dynamic>? cleanBody(Object? kind, Object? body, int maxText) {
+  if (body is! Map) return null;
+  final text = cut(body['text'], maxText);
+  if (kind == 'text') return {'text': text};
+  if (kind != 'file') return null;
+  final k = body['key'];
+  if (body['blob'] is! String || !_blob.hasMatch(body['blob'] as String) || k is! Map) return null;
+  final wave = body['wave'];
+  return {
+    'name': cut(body['name'], 200), 'mime': cut(body['mime'], 100), 'blob': body['blob'], //
+    'size': intIn(body['size'], 0, 100 << 20),
+    'key': {for (final f in const ['k', 'iv', 'h']) f: cut(k[f], 64)},
+    if (body['w'] != null && body['h'] != null) ...{'w': intIn(body['w'], 1, 100000, 4), 'h': intIn(body['h'], 1, 100000, 3)},
+    if (body['voice'] == 1) ...{
+      'voice': 1, 'secs': intIn(body['secs'], 0, 86400), //
+      'wave': [if (wave is List) for (final v in wave.take(100)) intIn(v, 0, 255)],
+    },
+    if (text.isNotEmpty) 'text': text,
+  };
+}
+
+GroupState? cleanGroup(Object? g, int maxGroup) {
+  if (g is! Map || !isGroupId(g['id']) || g['members'] is! List || g['ver'] is! int) return null;
+  final members = <Member>[], seen = <String>{};
+  for (final m in g['members'] as List) {
+    if (m is! Map || !isKey(m['u']) || !seen.add(m['u'] as String)) return null;
+    members.add(Member(m['u'] as String, cleanName(m['n']), admin: m['a'] == 1));
+  }
+  if (members.length > maxGroup) return null;
+  return GroupState(g['id'] as String, cleanName(g['name']), members, g['ver'] as int);
+}

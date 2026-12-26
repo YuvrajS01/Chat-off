@@ -1,0 +1,26 @@
+# For a server that runs Coolify. Used on top of compose.yaml: Coolify's own
+# Traefik finds the relay by these labels, and gets the certificate for it.
+services:
+  relay:
+    ports: !reset []
+    networks: [coolify]
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: coolify
+      traefik.http.routers.tacitly.rule: Host(`${DOMAIN}`)
+      traefik.http.routers.tacitly.entryPoints: https
+      traefik.http.routers.tacitly.tls: "true"
+      traefik.http.routers.tacitly.tls.certresolver: letsencrypt
+      traefik.http.routers.tacitly.service: tacitly
+      traefik.http.routers.tacitly.middlewares: tacitly-gzip
+      traefik.http.routers.tacitly-http.rule: Host(`${DOMAIN}`)
+      traefik.http.routers.tacitly-http.entryPoints: http
+      traefik.http.routers.tacitly-http.service: tacitly
+      traefik.http.routers.tacitly-http.middlewares: tacitly-https
+      traefik.http.middlewares.tacitly-https.redirectscheme.scheme: https
+      # Files are encrypted, so squeezing them only costs time.
+      traefik.http.middlewares.tacitly-gzip.compress.excludedcontenttypes: application/octet-stream
+      traefik.http.services.tacitly.loadbalancer.server.port: "8480"
+networks:
+  coolify:
+    external: true

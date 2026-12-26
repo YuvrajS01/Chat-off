@@ -1,0 +1,47 @@
+# Tacitly protocol, version 1
+
+Everything is JSON; binary values are unpadded URL-safe base64.
+
+## Identity
+- **Phrase:** 128 random bits, shown as 12 BIP-39 words.
+- **Account key:** Ed25519, seeded with HKDF-SHA256(phrase bits, `tacitly-user-v1`). The public key is the user id.
+- **Device:** a vodozemac account (Ed25519 id + Curve25519 key) and an X25519 sealing key. The Ed25519 key is the device id.
+- **Device list:** `{v, uid, ver, devices:[{id, c, s}]}`, signed by the account key over `tacitly-list-v1|<json>`.
+  Clients verify it, and never accept a lower `ver`. Linked devices do not hold the account key, so they cannot add devices.
+- **Invites** carry the user id itself, so trust starts from the QR code or link and not from the relay.
+- **Safety code:** 60 digits from iterated SHA-512 over both user ids.
+
+## Messages
+1. The content is encrypted with Olm (Double Ratchet) separately for every device of every recipient, including in groups.
+   There is no group key: removing someone means nothing more is encrypted to them.
+2. Inside Olm: `{u: sender, r: recipient, to: device, lv: list version, m: content}`, padded with spaces to a multiple of 256 bytes.
+   Recipients check `u`, `r`, `to`, and that the sending device and its Curve25519 key are on the sender's signed list.
+3. The Olm message and the sender's identity are then sealed to the recipient device: ephemeral X25519,
+   HKDF-SHA256 (`tacitly-seal-v1`, salted with both public keys), AES-256-GCM. The relay queue holds no sender.
+
+Files use AES-256-CTR with a fresh key; the key and the SHA-256 of the ciphertext travel in the message.
+Backups use AES-256-GCM with a key derived from the phrase (`tacitly-backup-v1`).
+
+## Relay
+WebSocket `/ws`. The relay sends `challenge{nonce}`; the device answers with a signature over `tacitly-auth-v1|<nonce>`.
+Requests carry an `id` that the reply repeats: `put_list`, `get_user`, `put_keys`, `claim`, `send`, `set_push`, `upload`, `ice`,
+`wait`, `delete_account`. The relay pushes `msgs`, and deletes them on `ack`.
+Messages are numbered per connection from a random start, so the numbers say nothing about other people's traffic. Each carries `a`,
+the seconds it waited, which tells an old call from a new one even when clocks disagree.
+`send` answers with `unknown` devices (fetch the list again) and `full` ones (try those again later); everyone else got theirs.
+Files: `PUT /blob` with a single-use token, `GET /blob/{id}` with an unguessable id.
+`POST /join` with a join code as the body answers 204 (welcome), 403 (wrong or missing) or 429 (too many wrong guesses), so the
+sign-up form can check before an account exists. Ten wrong guesses an hour are allowed per address.
+
+## Nearby mesh
+Packet: `version(1) hops(1) expiry-minute(4) destination(8) sealed-message`. At most 7 hops, 6 hours and 12 KB.
+- The destination is SHA-256(`tacitly-mesh-v1|device|day`), first 8 bytes, so it changes daily and means nothing to anyone who does not know the device.
+- The packet id is a hash of its contents, so it cannot be forged to suppress another packet. Hops and expiry are outside
+  the hash, so a copy with clearly more of either is passed on again.
+- The phone a packet is for passes it on like every other phone, so keeping quiet does not give it away.
+- When two phones connect, each lists the ids it holds and the other sends what is missing.
+- Bluetooth LE service `7a1c0de5-0001-4c1e-9a5e-7ac171ee0001`. Phones advertise a random number that changes every 15 minutes.
+- It works between devices that have already exchanged a message online, because the first contact needs a one-time key from the relay.
+
+## Calls
+WebRTC (DTLS-SRTP), up to four people, everyone connected to everyone. Offers, answers and candidates are ordinary encrypted messages.

@@ -1,0 +1,199 @@
+import 'package:flutter/services.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// The colour people pick for their own messages and for buttons. White is
+/// readable on every [fill], and each signal on its page, at 4.5:1 or better.
+enum Accent {
+  blue('Blue', Color(0xFF2563EB), Color(0xFF2563EB), Color(0xFF60A5FA)),
+  violet('Violet', Color(0xFF7C3AED), Color(0xFF7C3AED), Color(0xFFA78BFA)),
+  rose('Rose', Color(0xFFE11D48), Color(0xFFE11D48), Color(0xFFFB7185)),
+  orange('Orange', Color(0xFFC2410C), Color(0xFFC2410C), Color(0xFFFB923C)),
+  green('Green', Color(0xFF15803D), Color(0xFF15803D), Color(0xFF4ADE80)),
+  teal('Teal', Color(0xFF0F766E), Color(0xFF0F766E), Color(0xFF2DD4BF)),
+  neutral('Neutral', Color(0xFF171717), Color(0xFF2563EB), Color(0xFF60A5FA));
+
+  const Accent(this.label, this.fill, this.light, this.night);
+  final String label;
+  final Color fill, light, night;
+}
+
+/// The colours follow shadcn/ui's neutral theme: plain greys, one accent.
+@immutable
+class Tone extends ThemeExtension<Tone> {
+  const Tone({
+    required this.paper, required this.side, required this.raised, required this.fill, required this.line, //
+    required this.ink, required this.quiet, required this.signal, required this.danger, required this.mine, required this.onMine, required this.main, required this.onMain, required this.dark,
+  });
+
+  /// The page, the sidebar beside it, things lifted off it, and soft fills.
+  final Color paper, side, raised, fill, line, ink, quiet, signal, danger;
+
+  /// Messages we sent.
+  final Color mine, onMine;
+
+  /// The main button on a page.
+  final Color main, onMain;
+  final bool dark;
+  static const _stop = Color(0xFFD02F41);
+  Color get stop => _stop;
+
+  static const light = Tone(
+    paper: Color(0xFFFFFFFF), side: Color(0xFFFAFAFA), raised: Color(0xFFFFFFFF), fill: Color(0xFFF5F5F5), line: Color(0xFFE5E5E5), //
+    ink: Color(0xFF0A0A0A), quiet: Color(0xFF6B6B6B), signal: Color(0xFF2563EB), danger: Color(0xFFC81E1E),
+    mine: Color(0xFF171717), onMine: Color(0xFFFAFAFA), main: Color(0xFF171717), onMain: Color(0xFFFAFAFA), dark: false,
+  );
+  static const night = Tone(
+    paper: Color(0xFF0A0A0A), side: Color(0xFF121212), raised: Color(0xFF171717), fill: Color(0xFF262626), line: Color(0xFF2A2A2A), //
+    ink: Color(0xFFFAFAFA), quiet: Color(0xFFA1A1A1), signal: Color(0xFF60A5FA), danger: Color(0xFFFF6467),
+    mine: Color(0xFF404040), onMine: Color(0xFFFAFAFA), main: Color(0xFFE5E5E5), onMain: Color(0xFF171717), dark: true,
+  );
+
+  Tone tinted(Accent a) => a == Accent.neutral
+      ? this
+      : Tone(
+          paper: paper, side: side, raised: raised, fill: fill, line: line, ink: ink, quiet: quiet, signal: dark ? a.night : a.light, danger: danger, //
+          mine: a.fill, onMine: Colors.white, main: a.fill, onMain: Colors.white, dark: dark,
+        );
+
+  static Tone of(BuildContext c) => Theme.of(c).extension<Tone>()!;
+
+  /// A quiet tint that stays the same for one person or group, so two people
+  /// with the same name still look different.
+  ({Color back, Color front}) tint(String id) {
+    // Sixteen steps around the wheel.
+    final h = (id.codeUnits.fold(7, (a, c) => (a * 33 + c) & 0xffffff) % 251 % 16) * 22.5;
+    return dark
+        ? (back: HSLColor.fromAHSL(1, h, .20, .25).toColor(), front: HSLColor.fromAHSL(1, h, .50, .84).toColor())
+        : (back: HSLColor.fromAHSL(1, h, .40, .91).toColor(), front: HSLColor.fromAHSL(1, h, .42, .30).toColor());
+  }
+
+  /// Only for things that float over the page.
+  List<BoxShadow> get shadow => [
+    BoxShadow(color: Color(dark ? 0x99000000 : 0x1F16181D), blurRadius: 32, offset: const Offset(0, 12)),
+    BoxShadow(color: Color(dark ? 0x66000000 : 0x0F16181D), blurRadius: 4, offset: const Offset(0, 1)),
+  ];
+
+  @override
+  Tone copyWith() => this;
+  @override
+  Tone lerp(Tone? o, double t) {
+    if (o == null) return this;
+    Color m(Color a, Color b) => Color.lerp(a, b, t)!;
+    return Tone(
+      paper: m(paper, o.paper), side: m(side, o.side), raised: m(raised, o.raised), fill: m(fill, o.fill), line: m(line, o.line), //
+      ink: m(ink, o.ink), quiet: m(quiet, o.quiet), signal: m(signal, o.signal), danger: m(danger, o.danger), mine: m(mine, o.mine), onMine: m(onMine, o.onMine), main: m(main, o.main), onMain: m(onMain, o.onMain), dark: t < .5 ? dark : o.dark,
+    );
+  }
+}
+
+class _Fade extends PageTransitionsBuilder {
+  const _Fade();
+  @override
+  Duration get transitionDuration => const Duration(milliseconds: 140);
+  @override
+  Widget buildTransitions<T>(PageRoute<T> route, BuildContext c, Animation<double> a, Animation<double> b, Widget child) => FadeTransition(opacity: a, child: child);
+}
+
+/// A field's outline, with a soft ring around it while it has focus.
+class _Ring extends OutlineInputBorder {
+  const _Ring({super.borderSide, super.borderRadius, required this.ring});
+  final Color ring;
+
+  @override
+  void paint(Canvas canvas, Rect rect, {double? gapStart, double gapExtent = 0, double gapPercentage = 0, TextDirection? textDirection}) {
+    canvas.drawRRect(
+      borderRadius.toRRect(rect).inflate(1.5),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3
+        ..color = ring,
+    );
+    super.paint(canvas, rect, gapStart: gapStart, gapExtent: gapExtent, gapPercentage: gapPercentage, textDirection: textDirection);
+  }
+
+  @override
+  _Ring copyWith({BorderSide? borderSide, BorderRadius? borderRadius, double? gapPadding}) => _Ring(borderSide: borderSide ?? this.borderSide, borderRadius: borderRadius ?? this.borderRadius, ring: ring);
+  @override
+  ShapeBorder? lerpFrom(ShapeBorder? a, double t) => a is OutlineInputBorder && a is! _Ring
+      ? _Ring(borderSide: BorderSide.lerp(a.borderSide, borderSide, t), borderRadius: borderRadius, ring: ring.withValues(alpha: ring.a * t))
+      : super.lerpFrom(a, t);
+}
+
+ThemeData buildTheme(Brightness b, Accent accent) {
+  final t = (b == Brightness.light ? Tone.light : Tone.night).tinted(accent);
+  final scheme = ColorScheme(
+    brightness: b, primary: t.main, onPrimary: t.onMain, secondary: t.signal, onSecondary: Colors.white, //
+    error: t.danger, onError: t.paper, surface: t.paper, onSurface: t.ink, onSurfaceVariant: t.quiet,
+    outline: t.line, outlineVariant: t.line, surfaceContainerHighest: t.fill, surfaceContainerHigh: t.fill,
+    surfaceContainer: t.raised, surfaceContainerLow: t.raised, surfaceTint: Colors.transparent,
+  );
+  TextStyle s(double size, FontWeight w, {double h = 1.45, double ls = 0, Color? c}) =>
+      TextStyle(fontFamily: 'Geist', fontSize: size, fontWeight: w, height: h, letterSpacing: ls, color: c ?? t.ink);
+  final text = TextTheme(
+    displaySmall: s(40, FontWeight.w600, h: 1.08, ls: -1.5),
+    headlineSmall: s(24, FontWeight.w600, h: 1.2, ls: -.6),
+    titleLarge: s(18, FontWeight.w600, h: 1.3, ls: -.3),
+    titleMedium: s(15, FontWeight.w600, h: 1.3, ls: -.15),
+    bodyLarge: s(15, FontWeight.w400, ls: -.05),
+    bodyMedium: s(14, FontWeight.w400),
+    bodySmall: s(13, FontWeight.w400, c: t.quiet),
+    labelLarge: s(14, FontWeight.w500, h: 1.2, ls: -.05),
+    labelMedium: s(13, FontWeight.w500, h: 1.2),
+    labelSmall: s(12, FontWeight.w400, h: 1.2, c: t.quiet),
+  );
+  RoundedRectangleBorder box(double r, {bool line = false}) => RoundedRectangleBorder(borderRadius: BorderRadius.circular(r), side: line ? BorderSide(color: t.line) : BorderSide.none);
+  OutlineInputBorder field(Color c) => OutlineInputBorder(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: c));
+  const pad = EdgeInsets.symmetric(horizontal: 16);
+  return ThemeData(
+    visualDensity: VisualDensity.standard,
+    useMaterial3: true, brightness: b, colorScheme: scheme, scaffoldBackgroundColor: t.paper, //
+    fontFamily: 'Geist', textTheme: text, extensions: [t], splashFactory: NoSplash.splashFactory,
+    highlightColor: t.fill, hoverColor: t.ink.withValues(alpha: .045), focusColor: t.signal.withValues(alpha: .16),
+    pageTransitionsTheme: const PageTransitionsTheme(builders: {
+      TargetPlatform.android: PredictiveBackPageTransitionsBuilder(), //
+      TargetPlatform.linux: _Fade(), TargetPlatform.macOS: _Fade(), TargetPlatform.windows: _Fade(),
+    }),
+    actionIconTheme: ActionIconThemeData(backButtonIconBuilder: (_) => const Icon(LucideIcons.arrowLeft, size: 19)),
+    dividerTheme: DividerThemeData(color: t.line, thickness: 1, space: 1),
+    tooltipTheme: TooltipThemeData(
+      waitDuration: const Duration(milliseconds: 450),
+      decoration: BoxDecoration(color: t.ink, borderRadius: BorderRadius.circular(6)), textStyle: text.labelSmall!.copyWith(color: t.paper), //
+    ),
+    appBarTheme: AppBarTheme(
+      backgroundColor: t.paper, foregroundColor: t.ink, elevation: 0, scrolledUnderElevation: 0, centerTitle: false, titleTextStyle: text.titleMedium, toolbarHeight: 56, //
+      systemOverlayStyle: (t.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark).copyWith(statusBarColor: Colors.transparent, systemNavigationBarColor: t.paper),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        backgroundColor: t.main, foregroundColor: t.onMain, disabledBackgroundColor: t.fill, disabledForegroundColor: t.quiet, //
+        minimumSize: const Size(64, 42), padding: pad, shape: box(8), textStyle: text.labelLarge,
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(backgroundColor: t.raised, foregroundColor: t.ink, minimumSize: const Size(64, 42), padding: pad, shape: box(8), side: BorderSide(color: t.line), textStyle: text.labelLarge),
+    ),
+    textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: t.ink, minimumSize: const Size(48, 42), shape: box(8), textStyle: text.labelLarge)),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true, fillColor: t.raised, contentPadding: const EdgeInsets.symmetric(horizontal: 13, vertical: 12), isDense: true, //
+      hintStyle: TextStyle(color: t.quiet),
+      border: field(t.line), enabledBorder: field(t.line), focusedBorder: _Ring(borderRadius: BorderRadius.circular(8), borderSide: BorderSide(color: t.signal), ring: t.signal.withValues(alpha: .25)),
+    ),
+    bottomSheetTheme: BottomSheetThemeData(backgroundColor: t.raised, showDragHandle: true, dragHandleColor: t.line, constraints: const BoxConstraints(maxWidth: 480), shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18)))),
+    dialogTheme: DialogThemeData(
+      backgroundColor: t.raised, barrierColor: const Color(0x80000000), titleTextStyle: text.titleLarge, contentTextStyle: text.bodyMedium!.copyWith(color: t.quiet), constraints: const BoxConstraints(minWidth: 280, maxWidth: 440), shape: box(12, line: true), //
+      actionsPadding: const EdgeInsets.fromLTRB(20, 4, 20, 18),
+    ),
+    popupMenuTheme: PopupMenuThemeData(color: t.raised, elevation: 6, shape: box(10, line: true), textStyle: text.bodyMedium),
+    switchTheme: SwitchThemeData(
+      thumbColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? t.onMain : (t.dark ? t.quiet : Colors.white)),
+      trackColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? t.main : (t.dark ? const Color(0xFF333333) : const Color(0xFFD4D4D4))),
+      trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
+      thumbIcon: const WidgetStatePropertyAll(Icon(null)), // Keeps the knob one size.
+      overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+    ),
+    checkboxTheme: CheckboxThemeData(shape: box(5), side: BorderSide(color: t.quiet, width: 1.4)),
+    textSelectionTheme: TextSelectionThemeData(cursorColor: t.signal, selectionColor: t.signal.withValues(alpha: .28), selectionHandleColor: t.signal),
+    listTileTheme: ListTileThemeData(contentPadding: const EdgeInsets.symmetric(horizontal: 16), minVerticalPadding: 11, titleTextStyle: text.bodyLarge!.copyWith(fontWeight: FontWeight.w500), subtitleTextStyle: text.bodySmall, iconColor: t.quiet, horizontalTitleGap: 14),
+  );
+}

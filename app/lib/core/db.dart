@@ -1,0 +1,99 @@
+import 'dart:convert';
+
+import 'package:drift/drift.dart';
+
+/// Local storage. Plain SQL over drift's executor: the schema is small and this
+/// keeps code generation out of the build.
+class Db extends GeneratedDatabase {
+  Db(super.e);
+
+  @override
+  Iterable<TableInfo<Table, dynamic>> get allTables => const [];
+
+  @override
+  int get schemaVersion => 3;
+
+  /// Keeps counting unread messages quick however long the history gets.
+  static const _unread = 'CREATE INDEX msgs_unread ON msgs(chat, sender) WHERE status=0';
+
+  static const _seenAt = 'CREATE INDEX seen_ts ON seen(ts)';
+
+  static const _schema = [
+    'CREATE TABLE kv(k TEXT PRIMARY KEY, v TEXT NOT NULL) WITHOUT ROWID',
+    // state: contact, out (we asked), in (they asked), known (group only), blocked
+    '''CREATE TABLE peers(uid TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', state TEXT NOT NULL,
+       list TEXT NOT NULL DEFAULT '', ver INTEGER NOT NULL DEFAULT 0, verified INTEGER NOT NULL DEFAULT 0,
+       nick TEXT NOT NULL DEFAULT '') WITHOUT ROWID''',
+    'CREATE TABLE sessions(device TEXT NOT NULL, sid TEXT NOT NULL, pickle TEXT NOT NULL, used INTEGER NOT NULL, PRIMARY KEY(device,sid)) WITHOUT ROWID',
+    '''CREATE TABLE chats(id TEXT PRIMARY KEY, kind TEXT NOT NULL, state TEXT NOT NULL DEFAULT '{}',
+       timer INTEGER NOT NULL DEFAULT 0, last INTEGER NOT NULL DEFAULT 0, muted INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID''',
+    // status: 0 queued, 1 sent, 2 delivered, 3 read (outgoing); 0 unread, 3 read (incoming)
+    '''CREATE TABLE msgs(id TEXT PRIMARY KEY, chat TEXT NOT NULL, sender TEXT NOT NULL, ts INTEGER NOT NULL,
+       kind TEXT NOT NULL, body TEXT NOT NULL, reply TEXT, status INTEGER NOT NULL DEFAULT 0,
+       ttl INTEGER NOT NULL DEFAULT 0, expires INTEGER, edited INTEGER NOT NULL DEFAULT 0)''',
+    'CREATE INDEX msgs_chat ON msgs(chat, ts)',
+    _unread,
+    'CREATE INDEX msgs_expires ON msgs(expires) WHERE expires IS NOT NULL',
+    'CREATE TABLE receipts(msg TEXT NOT NULL, uid TEXT NOT NULL, state INTEGER NOT NULL, PRIMARY KEY(msg,uid)) WITHOUT ROWID',
+    'CREATE TABLE reacts(msg TEXT NOT NULL, uid TEXT NOT NULL, emoji TEXT NOT NULL, PRIMARY KEY(msg,uid)) WITHOUT ROWID',
+    // Work waiting to be encrypted and sent. device is empty for "all devices of uid".
+    '''CREATE TABLE jobs(id INTEGER PRIMARY KEY AUTOINCREMENT, uid TEXT NOT NULL, device TEXT NOT NULL DEFAULT '',
+       m TEXT NOT NULL, msg TEXT, wake TEXT NOT NULL DEFAULT '', expires INTEGER, meshed INTEGER NOT NULL DEFAULT 0)''',
+    'CREATE INDEX jobs_msg ON jobs(msg)',
+    'CREATE TABLE seen(id TEXT PRIMARY KEY, ts INTEGER NOT NULL) WITHOUT ROWID',
+    _seenAt,
+    'CREATE TABLE stash(id INTEGER PRIMARY KEY, body TEXT NOT NULL, ts INTEGER NOT NULL)',
+    'CREATE TABLE files(id TEXT PRIMARY KEY, data BLOB NOT NULL) WITHOUT ROWID',
+  ];
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+    onCreate: (_) async {
+      for (final s in _schema) {
+        await customStatement(s);
+      }
+    },
+    onUpgrade: (_, from, _) async {
+      if (from < 2) await customStatement("ALTER TABLE peers ADD COLUMN nick TEXT NOT NULL DEFAULT ''");
+      if (from < 3) {
+        await customStatement(_unread);
+        await customStatement(_seenAt);
+        // Repair what a hostile message could have left behind before it was checked.
+        await customStatement("UPDATE msgs SET ttl=0, expires=NULL WHERE typeof(expires)='real' OR ttl<0 OR ttl>31536000");
+        await customStatement("UPDATE msgs SET body='{}' WHERE NOT json_valid(body)");
+      }
+    },
+  );
+
+  Future<List<Map<String, dynamic>>> all(String sql, [List<Object?> a = const []]) async =>
+      [for (final r in await customSelect(sql, variables: [for (final v in a) Variable(v)]).get()) r.data];
+
+  Future<Map<String, dynamic>?> one(String sql, [List<Object?> a = const []]) async {
+    final r = await all(sql, a);
+    return r.isEmpty ? null : r.first;
+  }
+
+  Future<void> run(String sql, [List<Object?> a = const []]) => customStatement(sql, a);
+
+  Future<String?> get(String k) async => (await one('SELECT v FROM kv WHERE k=?', [k]))?['v'] as String?;
+
+  Future<void> set(String k, String? v) => v == null
+      ? run('DELETE FROM kv WHERE k=?', [k])
+      : run('INSERT INTO kv VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v', [k, v]);
+
+  Future<Map<String, dynamic>> getJson(String k) async {
+    final v = await get(k);
+    return v == null ? {} : jsonDecode(v) as Map<String, dynamic>;
+  }
+
+  static const _wipe = ['kv', 'peers', 'sessions', 'chats', 'msgs', 'receipts', 'reacts', 'jobs', 'seen', 'stash', 'files'];
+
+  Future<void> wipe() async {
+    await transaction(() async {
+      for (final t in _wipe) {
+        await run('DELETE FROM $t');
+      }
+    });
+    await run('VACUUM');
+  }
+}

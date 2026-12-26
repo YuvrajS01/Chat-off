@@ -1,0 +1,248 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:isolate';
+import 'dart:ui';
+
+import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart' show ValueNotifier;
+import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_vodozemac/flutter_vodozemac.dart' as fvod;
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+
+import '../core/crypto.dart';
+import '../core/db.dart';
+import '../core/engine.dart';
+import '../core/mesh.dart';
+
+Future<void> initCrypto() => fvod.init();
+
+// Never resetOnError: a passing keystore fault would delete the key, and with it
+// everything on this phone.
+const _keystore = FlutterSecureStorage(aOptions: AndroidOptions(resetOnError: false), iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock_this_device));
+
+/// The database key lives in the Android Keystore or iOS Keychain.
+Future<Db> openDb() async {
+  final dir = await getApplicationSupportDirectory();
+  final file = File(p.join(dir.path, 'tacitly.db'));
+  String? key;
+  for (var tries = 0; ; tries++) {
+    try {
+      key = await _keystore.read(key: 'db');
+      break;
+    } catch (_) {
+      if (tries == 3) rethrow; // Shown as an error. Nothing is deleted.
+      await Future<void>.delayed(Duration(milliseconds: 300 << tries));
+    }
+  }
+  if (key == null) {
+    // No key means nothing here can be read again, for example after a restore.
+    for (final s in ['', '-wal', '-shm', '-journal']) {
+      final f = File('${file.path}$s');
+      if (await f.exists()) await f.delete();
+    }
+    key = randomBytes(32).map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+    await _keystore.write(key: 'db', value: key);
+  }
+  final hex = key;
+  return Db(
+    NativeDatabase.createInBackground(
+      file,
+      setup: (db) {
+        if (db.select('PRAGMA cipher').isEmpty) {
+          throw StateError('Refusing to run without database encryption.');
+        }
+        db.execute("PRAGMA key = \"x'$hex'\"");
+        db.execute('PRAGMA journal_mode = WAL');
+        db.execute('PRAGMA secure_delete = ON');
+      },
+    ),
+  );
+}
+
+/// Attachments stay encrypted on disk; their keys are in the database.
+class _DiskFiles implements FileStore {
+  _DiskFiles(this.dir);
+  final Directory dir;
+  File _f(String id) => File(p.join(dir.path, p.basename(id)));
+  @override
+  Future<void> write(String id, Uint8List d) async {
+    await dir.create(recursive: true);
+    await _f(id).writeAsBytes(d, flush: true);
+  }
+
+  @override
+  Future<Uint8List?> read(String id) async => await _f(id).exists() ? await _f(id).readAsBytes() : null;
+  @override
+  Future<void> delete(String id) async {
+    if (await _f(id).exists()) await _f(id).delete();
+  }
+
+  @override
+  Future<void> wipe() async {
+    if (await dir.exists()) await dir.delete(recursive: true);
+    await tidy();
+  }
+}
+
+Future<FileStore> openFiles(Db db) async =>
+    _DiskFiles(Directory(p.join((await getApplicationSupportDirectory()).path, 'files')));
+
+/// Players need a file. It is removed again when [done] is called.
+Future<({Uri uri, Future<void> Function() done})> playable(Uint8List data, String mime) async {
+  final f = File(p.join((await getTemporaryDirectory()).path, 'play-${newId()}.${mime.contains('webm') ? 'webm' : 'm4a'}'));
+  await f.writeAsBytes(data);
+  return (uri: f.uri, done: () async {
+    if (await f.exists()) await f.delete();
+  });
+}
+
+Future<String> recordingPath() async => p.join((await getTemporaryDirectory()).path, 'rec-${newId()}.m4a');
+Future<Uint8List> takeRecording(String path) async {
+  final f = File(path);
+  final d = await f.readAsBytes();
+  await f.delete();
+  return d;
+}
+
+/// Removes unencrypted sound files that a crash left behind.
+Future<void> tidy() async {
+  try {
+    await for (final f in (await getTemporaryDirectory()).list()) {
+      if (f is File && RegExp(r'^(play|rec)-').hasMatch(p.basename(f.path))) await f.delete();
+    }
+  } catch (_) {
+    // Tried again at the next start.
+  }
+}
+
+/// Keeps the recovery phrase out of screenshots and the list of recent apps.
+Future<void> secureScreen(bool on) async {
+  if (Platform.isAndroid) await _system.invokeMethod('secureScreen', on).catchError((_) {});
+}
+
+/// Copies without a preview, and forgets it after a minute. False where only an
+/// ordinary copy is possible.
+Future<bool> copySecret(String s) async {
+  if (!Platform.isAndroid) return false;
+  await _system.invokeMethod('copySecret', s);
+  return true;
+}
+
+String get defaultRelay => const String.fromEnvironment('RELAY');
+
+/// Pasting, dropping and the browser's clock style exist only on the web.
+bool? get prefers24 => null;
+final dragging = ValueNotifier(false);
+const Stream<List<({String name, String mime, int size, Future<Uint8List> Function() read})>> droppedFiles = Stream.empty();
+
+const _system = MethodChannel('tacitly/system');
+Future<void> keepAlive({required bool mesh, required bool call}) async {
+  if (Platform.isAndroid) await _system.invokeMethod('keepAlive', {'mesh': mesh, 'call': call}).catchError((_) {});
+}
+
+Future<void> overLockScreen(bool on) async {
+  if (Platform.isAndroid) await _system.invokeMethod('overLockScreen', on).catchError((_) {});
+}
+
+/// Bluetooth LE links, implemented in BleMesh.kt.
+class BleTransport extends MeshTransport {
+  static const _ch = MethodChannel('tacitly/mesh');
+  static const _ev = EventChannel('tacitly/mesh/events');
+  final _mtu = <String, int>{};
+  StreamSubscription? _sub;
+
+  @override
+  int mtu(String link) => _mtu[link] ?? 20;
+
+  @override
+  Future<void> start() async {
+    _sub ??= _ev.receiveBroadcastStream().listen((e) {
+      final m = e as Map;
+      final link = m['link'] as String?;
+      switch (m['t']) {
+        case 'up':
+          _mtu[link!] = m['mtu'] as int;
+          onLink?.call(link, true);
+        case 'down':
+          _mtu.remove(link);
+          onLink?.call(link!, false);
+        case 'data':
+          onChunk?.call(link!, m['data'] as Uint8List);
+      }
+    });
+    final problem = await _ch.invokeMethod<String>('start');
+    if (problem != null) throw StateError(problem);
+  }
+
+  @override
+  Future<void> send(String link, Uint8List c) => _ch.invokeMethod('send', {'link': link, 'data': c});
+
+  @override
+  Future<void> stop() async {
+    await _ch.invokeMethod('stop');
+    await _sub?.cancel();
+    _sub = null;
+    _mtu.clear();
+  }
+}
+
+MeshTransport? bleTransport() => Platform.isAndroid ? BleTransport() : null;
+
+/// The visible app and the push-triggered background copy may share a process.
+/// Only one of them may touch the ratchet state, so they hand over explicitly.
+class Handover {
+  static const _name = 'tacitly-owner';
+  static ReceivePort? _port;
+
+  static Future<Object?> _ask(String q, [int seconds = 6]) async {
+    final to = IsolateNameServer.lookupPortByName(_name);
+    if (to == null) return null;
+    final r = ReceivePort();
+    to.send([q, r.sendPort]);
+    try {
+      return await r.first.timeout(Duration(seconds: seconds));
+    } on TimeoutException {
+      return null;
+    } finally {
+      r.close();
+    }
+  }
+
+  static void _own(bool ui, Future<void> Function() release, void Function() poke) {
+    IsolateNameServer.removePortNameMapping(_name);
+    final r = _port = ReceivePort();
+    IsolateNameServer.registerPortWithName(r.sendPort, _name);
+    r.listen((m) async {
+      final [String q, SendPort back] = m as List;
+      if (q == 'release' && !ui) {
+        await release();
+        back.send('ok');
+      } else {
+        poke();
+        back.send(ui ? 'ui' : 'bg');
+      }
+    });
+  }
+
+  /// The visible app always wins.
+  static Future<void> takeForUi(void Function() poke) async {
+    await _ask('release', 10); // It may still be starting, and stops at the next step.
+    _own(true, () async {}, poke);
+  }
+
+  /// False when another copy is alive; it has been told to check for messages.
+  static Future<bool> takeForBackground(Future<void> Function() release) async {
+    if (await _ask('poke') != null) return false;
+    _own(false, release, () {});
+    return true;
+  }
+
+  static void release() {
+    if (_port == null) return; // Not ours to give away.
+    IsolateNameServer.removePortNameMapping(_name);
+    _port?.close();
+    _port = null;
+  }
+}

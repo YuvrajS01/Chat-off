@@ -1,0 +1,148 @@
+import 'dart:convert';
+
+enum Phase { loading, fresh, linking, ready, signedOut }
+
+class Peer {
+  Peer(Map<String, dynamic> r)
+    : uid = r['uid'] as String,
+      name = r['name'] as String,
+      nick = r['nick'] as String? ?? '',
+      state = r['state'] as String,
+      verified = r['verified'] == 1;
+  final String uid, state;
+
+  /// What they call themselves, and what we call them. Only we ever see [nick].
+  final String name, nick;
+  final bool verified;
+  bool get isContact => state == 'contact' || state == 'out';
+  String get label => nick.isNotEmpty ? nick : (name.isEmpty ? 'Unknown ${uid.length < 4 ? uid : uid.substring(0, 4)}' : name);
+
+  /// Whether two names would look the same to a person reading them.
+  static bool sameName(String a, String b) {
+    String k(String s) => s.toLowerCase().replaceAll(RegExp(r'[\s\u200b-\u200d\u2060\ufeff.,_\-]+'), '');
+    return k(a).isNotEmpty && k(a) == k(b);
+  }
+}
+
+class Member {
+  Member(this.uid, this.name, {this.admin = false});
+  factory Member.of(Map j) => Member(j['u'] as String, j['n'] as String? ?? '', admin: j['a'] == 1);
+  final String uid, name;
+  final bool admin;
+  Map<String, dynamic> toJson() => {'u': uid, 'n': name, if (admin) 'a': 1};
+}
+
+class GroupState {
+  GroupState(this.id, this.name, this.members, this.ver);
+  factory GroupState.of(Map j) => GroupState(
+    j['id'] as String,
+    j['name'] as String,
+    [for (final m in j['members'] as List) Member.of(m as Map)],
+    j['ver'] as int,
+  );
+  final String id, name;
+  final List<Member> members;
+  final int ver;
+  Map<String, dynamic> toJson() => {
+    'id': id, 'name': name, 'ver': ver, 'members': [for (final m in members) m.toJson()], //
+  };
+  bool has(String uid) => members.any((m) => m.uid == uid);
+  bool isAdmin(String uid) => members.any((m) => m.uid == uid && m.admin);
+}
+
+class Chat {
+  Chat(this.id, this.title, {this.group, this.peer, this.timer = 0, this.last = 0, this.unread = 0, this.muted = false, this.preview, this.by = ''});
+  final String id, title;
+  final GroupState? group;
+  final Peer? peer;
+  final int timer, last, unread;
+  final bool muted;
+  final Msg? preview;
+
+  /// Who sent [preview], in groups.
+  final String by;
+  bool get isGroup => group != null;
+}
+
+class Msg {
+  Msg(Map<String, dynamic> r, {this.reacts = const {}})
+    : id = r['id'] as String,
+      chat = r['chat'] as String,
+      sender = r['sender'] as String,
+      ts = r['ts'] as int,
+      kind = r['kind'] as String,
+      body = _body(r['body'] as String),
+      reply = r['reply'] as String?,
+      status = r['status'] as int,
+      ttl = r['ttl'] as int,
+      expires = (r['expires'] as num?)?.toInt(),
+      edited = r['edited'] == 1;
+  /// One damaged row must not hide the whole chat.
+  static Map<String, dynamic> _body(String s) {
+    try {
+      return jsonDecode(s) as Map<String, dynamic>;
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  final String id, chat, sender, kind;
+  final int ts, status, ttl;
+  final int? expires;
+  final bool edited;
+  final Map<String, dynamic> body;
+  final String? reply;
+  final Map<String, String> reacts; // uid to emoji
+
+  String get text => body['text'] as String? ?? '';
+  bool get isImage => kind == 'file' && (body['mime'] as String? ?? '').startsWith('image/');
+  bool get isVoice => kind == 'file' && body['voice'] == 1;
+
+  /// Safe to offer as a name to save under: never a path.
+  String get fileName {
+    final n = (body['name'] is String ? body['name'] as String : '').split(RegExp(r'[/\\]')).last.replaceAll(RegExp(r'[\x00-\x1f\u200e\u200f\u202a-\u202e\u2066-\u2069]'), '').trim();
+    return n.isEmpty || n == '.' || n == '..' ? (isImage ? 'photo.jpg' : 'file') : n;
+  }
+
+  String get summary => switch (kind) {
+    'text' || 'info' => text,
+    'deleted' => 'Message deleted',
+    'call' => body['missed'] == 1 ? 'Missed call' : 'Call',
+    _ when isVoice => 'Voice message',
+    _ when isImage => text.isEmpty ? 'Photo' : text,
+    _ => fileName,
+  };
+}
+
+class CallSignal {
+  CallSignal(this.uid, this.device, this.data, this.sentAt);
+  final String uid, device;
+  final Map<String, dynamic> data;
+  final DateTime sentAt;
+}
+
+/// Invite links carry the account key itself, so adding someone from one does
+/// not depend on the relay telling the truth.
+class Invite {
+  Invite(this.uid, this.name, this.server, this.token);
+  final String uid, name, server, token;
+
+  String get _payload => base64Url
+      .encode(utf8.encode(jsonEncode({'u': uid, 'n': name, 's': server, 'k': token})))
+      .replaceAll('=', '');
+
+  /// The payload follows a #, which browsers never send to the server.
+  String get link => '$server/i#$_payload';
+
+  static Invite? parse(String s) {
+    try {
+      final p = s.trim().split('#').last;
+      final j = jsonDecode(utf8.decode(base64Url.decode(base64Url.normalize(p)))) as Map;
+      final uid = j['u'] as String;
+      if (base64Url.decode(base64Url.normalize(uid)).length != 32) return null;
+      return Invite(uid, j['n'] as String? ?? '', j['s'] as String, j['k'] as String? ?? '');
+    } catch (_) {
+      return null;
+    }
+  }
+}

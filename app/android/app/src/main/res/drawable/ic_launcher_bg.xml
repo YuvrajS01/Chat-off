@@ -1,0 +1,4 @@
+<!-- Drawn by tool/make_icons.py -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <gradient android:angle="270" android:startColor="#2B2C31" android:endColor="#0E0F11"/>
+</shape>

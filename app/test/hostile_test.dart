@@ -1,0 +1,358 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:sqlite3/sqlite3.dart' as sq;
+import 'package:tacitly/core/calls.dart';
+import 'package:tacitly/core/crypto.dart';
+import 'package:tacitly/core/engine.dart';
+import 'package:tacitly/core/mesh.dart';
+import 'package:tacitly/core/models.dart';
+
+import 'harness.dart';
+
+// What a modified app, a dishonest relay or a stranger could try.
+
+/// Sends any content at all, as a modified app could.
+Future<void> evil(Engine from, String to, Json m) async {
+  await from.db.run('INSERT INTO jobs(uid,m) VALUES(?,?)', [to, jsonEncode({'i': newId(), ...m})]);
+  unawaited(from.pump());
+}
+
+Json msg(String id, Map body, [Json more = const {}]) =>
+    {'t': 'msg', 'id': id, 'ts': DateTime.now().millisecondsSinceEpoch, 'kind': 'text', 'body': body, ...more};
+
+Future<void> nap([int ms = 600]) => Future<void>.delayed(Duration(milliseconds: ms));
+
+Future<Map> listOf(Engine asker, String uid) async => jsonDecode((await asker.relay!.request({'t': 'get_user', 'uid': uid}))['list'] as String) as Map;
+
+class Radio extends MeshTransport {
+  final sent = <Uint8List>[];
+  @override
+  int mtu(String l) => 20000;
+  @override
+  Future<void> send(String l, Uint8List c) async => sent.add(c);
+  @override
+  Future<void> start() async {}
+  @override
+  Future<void> stop() async {}
+}
+
+void main() {
+  late TestServer s;
+  setUpAll(initCrypto);
+  setUp(() async => s = await TestServer.start());
+  tearDown(() => s.stop());
+
+  test('strange numbers, types and depths leave everything working', () async {
+    final v = await join(s, 'V'), m = await join(s, 'M');
+    await befriend(m, v);
+    Object deep = 1;
+    for (var i = 0; i < 1500; i++) {
+      deep = [deep];
+    }
+    final key = {'k': deep, 'iv': 1, 'h': null};
+    await evil(m, v.uid, msg(newId(), {'text': 'ttl'}, {'ttl': 9223372036854775807}));
+    await evil(m, v.uid, msg(newId(), {'text': 'deep', 'x': deep}, {'reply': deep, 'ts': -5}));
+    await evil(m, v.uid, msg(newId(), {'name': '../../x', 'mime': 5, 'size': 'big', 'w': 0, 'h': 0, 'voice': 1, 'secs': 'x', 'wave': ['a', 1e300], 'blob': 'a' * 32, 'key': key}, {'kind': 'file'}));
+    await evil(m, v.uid, msg('${newId()}${'a' * 40000}', {'text': 'long id'}));
+    await evil(m, v.uid, msg('x/${newId()}', {'text': 'path id'}));
+    await evil(m, v.uid, {'t': 'group', 'g': {'id': 'g:${newId()}', 'name': 'G', 'ver': 1, 'members': [{'u': m.uid, 'a': 1}, {'u': v.uid}, {'u': 'abc'}]}});
+    await evil(m, v.uid, msg(newId(), {'text': 'last'}));
+    await eventually(() async => (await texts(v, m.uid)).contains('last'), 'arrives');
+    await v.markRead(m.uid);
+    expect((await texts(v, m.uid)).toSet(), {'ttl', 'deep', 'last'});
+    final all = await v.messages(m.uid);
+    expect(all.firstWhere((x) => x.text == 'ttl').ttl, 31536000);
+    final f = all.firstWhere((x) => x.kind == 'file');
+    expect((f.fileName, f.isImage, f.isVoice, f.body['secs'], f.body['w']), ('x', false, true, 0, 1));
+    expect(await v.chats(), hasLength(1));
+    expect(await v.search('deep'), hasLength(1));
+    await v.exportBackup();
+  });
+
+  test('a relay cannot make us erase ourselves by calling us stale', () async {
+    final h = await HttpServer.bind('127.0.0.1', 0);
+    addTearDown(() => h.close(force: true));
+    final a = await join(s, 'A');
+    final old = await a.relay!.request({'t': 'get_user', 'uid': a.uid});
+    var asked = 0;
+    h.listen((r) async {
+      final ws = await WebSocketTransformer.upgrade(r);
+      ws.add(jsonEncode({'t': 'challenge', 'nonce': 'x'}));
+      ws.listen((d) {
+        final f = jsonDecode(d as String) as Map;
+        if (f['t'] == 'auth') ws.add(jsonEncode({'t': 'ready'}));
+        if (f['t'] == 'put_list') ws.add(jsonEncode({'t': 'error', 'id': f['id'], 'err': 'stale'}));
+        if (f['t'] == 'get_user') {
+          asked++;
+          ws.add(jsonEncode({...old, 'id': f['id']}));
+        }
+      });
+    });
+    a.server = Uri.parse('http://127.0.0.1:${h.port}');
+    a.reconnect();
+    await until(() => asked > 0 && a.problem == 'stale', 'refused');
+    expect([a.phase, await a.db.get('entropy')], [Phase.ready, isNotNull]);
+  });
+
+  test('one person whose devices make no sense does not stop other messages', () async {
+    final v = await join(s, 'V'), m = await join(s, 'M'), f = await join(s, 'F');
+    await befriend(v, m);
+    await befriend(v, f);
+    final own = await listOf(v, m.uid), entry = (own['devices'] as List)[0] as Map;
+    final key = await UserKey.fromEntropy(unb64((await m.db.get('entropy'))!));
+    final lists = [
+      {'v': 1, 'uid': m.uid, 'ver': 5, 'Devices': [entry]}, // the relay's reader ignores case
+      {'v': 1, 'uid': m.uid, 'ver': 6, 'devices': [{...entry, 'c': 'AA'}]},
+    ];
+    for (final l in lists.map(jsonEncode)) {
+      await m.relay!.request({'t': 'put_list', 'list': l, 'sig': key.sign('tacitly-list-v1|$l')});
+      await m.db.run('UPDATE peers SET ver=ver+5 WHERE uid=?', [m.uid]);
+      await evil(m, v.uid, {'t': 'profile', 'n': 'M'});
+      await nap(300);
+    }
+    await v.db.run('DELETE FROM sessions WHERE device=?', [m.device]);
+    // Forgotten by us and unusable at the relay: there is nobody to send to.
+    await v.db.run("UPDATE peers SET list='',ver=0 WHERE uid=?", [m.uid]);
+    final lost = await v.sendText(m.uid, 'to nobody');
+    await v.sendText(f.uid, 'to a friend');
+    await eventually(() async => (await texts(f, v.uid)).contains('to a friend'), 'friend');
+    expect(await status(v, lost), 0, reason: 'not sent, and says so');
+  });
+
+  test('one full queue holds up only its owner', () async {
+    final v = await join(s, 'V'), b = await join(s, 'B'), f = await join(s, 'F');
+    await befriend(v, b);
+    await befriend(v, f);
+    await b.relay!.stop();
+    await nap(200);
+    final d = sq.sqlite3.open('${s.dir.path}/tacitly.db')..execute('PRAGMA busy_timeout=5000');
+    d.execute("WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c WHERE x<20000) INSERT INTO queue(device,body,created) SELECT ?, 'AAAA', unixepoch() FROM c", [b.device]);
+    final id = await v.sendText(b.uid, 'to b');
+    await v.sendText(f.uid, 'to a friend');
+    await eventually(() async => (await texts(f, v.uid)).contains('to a friend'), 'friend');
+    expect(await status(v, id), 0);
+    d.execute('DELETE FROM queue');
+    d.close();
+    skew = const Duration(seconds: 60); // Past the first wait.
+    addTearDown(() => skew = Duration.zero);
+    unawaited(v.pump());
+    b.reconnect();
+    await eventually(() async => (await texts(b, v.uid)).contains('to b'), 'delivered later');
+    await eventually(() async => await status(v, id) == 2, 'status');
+  });
+
+  test('joining a group does not open its past', () async {
+    final a = await join(s, 'A'), b = await join(s, 'B'), c = await join(s, 'C');
+    await befriend(a, b);
+    await befriend(a, c);
+    final g = await a.createGroup('G', [b.uid]);
+    await a.sendText(g, 'before C');
+    await a.updateGroup(g, add: [c.uid]);
+    await eventually(() async => await c.group(g) != null, 'joined');
+    await a.sendText(g, 'after C');
+    await evil(c, a.uid, {'t': 'resync'});
+    await nap(900);
+    expect(await texts(c, g), ['after C']);
+  });
+
+  test('a device removed while offline is removed for real later', () async {
+    final a = await join(s, 'A');
+    final w = newUser();
+    await w.e.open();
+    final code = await w.e.startLinking(s.uri);
+    await until(() => w.e.online, 'w online');
+    await nap(200);
+    await a.linkDevice(code);
+    await until(() => w.e.phase == Phase.ready && w.e.online, 'linked');
+    await s.down();
+    await until(() => !a.online, 'offline');
+    expect(await a.revokeDevice(w.e.device), isFalse);
+    await s.up();
+    a.poke();
+    await until(() => a.online, 'online');
+    await eventually(() async => ((await listOf(a, a.uid))['devices'] as List).length == 1, 'relay told');
+    w.e.poke();
+    await until(() => w.e.phase == Phase.signedOut, 'signed out');
+  });
+
+  test('nobody rings as someone else', () async {
+    final v = await join(s, 'V'), m = await join(s, 'M'), mum = await join(s, 'Mum');
+    await befriend(v, m);
+    await befriend(v, mum);
+    final got = <CallSignal>[];
+    v.calls.listen(got.add);
+    final c = Calls(v);
+    addTearDown(c.dispose);
+    Json ring(Json more) => {'t': 'call', 'ts': DateTime.now().millisecondsSinceEpoch, 'a': 'ring', 'c': newId(), 'v': 0, ...more};
+    await evil(m, v.uid, ring({'g': mum.uid, 'people': [m.uid]}));
+    await evil(m, v.uid, ring({'g': mum.uid, 'ts': 1000}));
+    await nap();
+    expect([got, c.phase, await v.messages(mum.uid)], [isEmpty, CallPhase.idle, isEmpty]);
+    // Naming others in a call between two adds nobody, and a wrong clock still rings.
+    await evil(m, v.uid, ring({'people': [m.uid, mum.uid], 'ts': 1000}));
+    await until(() => c.phase == CallPhase.ringing, 'rings');
+    expect([c.caller, c.chat, got.single.data['people']], [m.uid, m.uid, [m.uid]]);
+  });
+
+  test('messages stay at the relay while our storage is failing', () async {
+    final a = await join(s, 'A'), b = await join(s, 'B');
+    await befriend(a, b);
+    for (final t in ['msgs', 'kv']) {
+      await b.db.run("CREATE TRIGGER t$t BEFORE INSERT ON $t BEGIN SELECT RAISE(ABORT,'disk full'); END");
+    }
+    final id = await a.sendText(b.uid, 'kept');
+    await until(() => b.problem == 'storage', 'noticed');
+    for (final t in ['msgs', 'kv']) {
+      await b.db.run('DROP TRIGGER t$t');
+    }
+    b.reconnect();
+    await eventually(() async => (await texts(b, a.uid)).contains('kept'), 'arrives after all');
+    await eventually(() async => await status(a, id) == 2, 'delivered');
+  });
+
+  test('a message the database chokes on does not block the next', () async {
+    final a = await join(s, 'A'), b = await join(s, 'B');
+    await befriend(a, b);
+    await b.db.run("CREATE TRIGGER t BEFORE INSERT ON msgs WHEN NEW.body LIKE '%bad%' BEGIN SELECT RAISE(ABORT,'no'); END");
+    await a.sendText(b.uid, 'bad');
+    await a.sendText(b.uid, 'good');
+    await eventually(() async => (await texts(b, a.uid)).contains('good'), 'next');
+  });
+
+  test('an id used twice hides nobody', () async {
+    final a = await join(s, 'A'), b = await join(s, 'B'), m = await join(s, 'M');
+    await befriend(a, b);
+    await befriend(a, m);
+    await befriend(m, b);
+    final g = await a.createGroup('G', [b.uid, m.uid]);
+    await eventually(() async => await b.group(g) != null, 'group');
+    final id = newId();
+    await evil(m, b.uid, msg(id, {'text': 'first'}));
+    await eventually(() async => (await texts(b, m.uid)).isNotEmpty, 'first');
+    await evil(a, b.uid, msg(id, {'text': 'real'}, {'g': g}));
+    await eventually(() async => (await texts(b, g)).contains('real'), 'both kept');
+    // And its author can still take it back.
+    await evil(a, b.uid, {'t': 'del', 'id': id});
+    await eventually(() async => (await texts(b, g)).isEmpty, 'deleted');
+    expect(await texts(b, m.uid), ['first']);
+  });
+
+  test('strangers learn nothing from garbage and cannot make us download', () async {
+    final v = await join(s, 'V'), m = await join(s, 'M');
+    await v.resetInvite();
+    final me = ((await listOf(m, m.uid))['devices'] as List)[0] as Map, it = ((await listOf(m, v.uid))['devices'] as List)[0] as Map;
+    final junk = b64(await Seal.seal(it['s'] as String, utf8.encode(jsonEncode({'u': m.uid, 'd': me['id'], 'c': me['c'], 'y': 1, 'b': 'AAAA'}))));
+    await m.relay!.request({'t': 'send', 'to': [{'d': v.device, 'b': junk}]});
+    final e = FileCipher.encrypt(Uint8List(2 << 20));
+    final blob = await m.relay!.upload(e.data), id = newId();
+    await evil(m, v.uid, msg(id, {'name': 'x', 'mime': 'image/png', 'size': 1, 'key': e.key, 'blob': blob}, {'kind': 'file'}));
+    await eventually(() async => (await v.messages(m.uid)).isNotEmpty, 'request');
+    await nap();
+    expect((await v.peer(m.uid))!.state, 'in');
+    expect(await v.files.read(id), isNull);
+    expect(await v.db.one("SELECT 1 AS x FROM jobs WHERE uid=?", [m.uid]), isNull);
+    expect(await m.db.one("SELECT 1 AS x FROM seen WHERE id LIKE '${v.device}%'"), isNull, reason: 'no answer at all');
+    // Asked for by hand, it stops at the size it claimed to have.
+    await expectLater(v.fetchFile((await v.message(id))!), throwsA(anything));
+  });
+
+  test('a message for one person cannot be passed on as if meant for another', () async {
+    final a = await join(s, 'A'), b = await join(s, 'B'), m = await join(s, 'M');
+    await befriend(a, b);
+    await befriend(a, m);
+    // M signs a list that contains B's device.
+    final l = jsonEncode({'v': 1, 'uid': m.uid, 'ver': 9, 'devices': (await listOf(a, b.uid))['devices']});
+    final sig = (await UserKey.fromEntropy(unb64((await m.db.get('entropy'))!))).sign('tacitly-list-v1|$l');
+    await a.db.run('UPDATE peers SET list=?,ver=9 WHERE uid=?', [jsonEncode({'l': l, 's': sig}), m.uid]);
+    await a.sendText(m.uid, 'meant for M');
+    await a.sendText(b.uid, 'meant for B');
+    await eventually(() async => (await texts(b, a.uid)).isNotEmpty, 'second');
+    expect(await texts(b, a.uid), ['meant for B']);
+  });
+
+  test('coming back after the relay forgot us still reaches contacts', () async {
+    final a = await join(s, 'A'), b = await join(s, 'B');
+    await befriend(a, b);
+    final entropy = unb64((await a.db.get('entropy'))!), backup = await a.exportBackup();
+    await b.db.run('UPDATE peers SET ver=5 WHERE uid=?', [a.uid]);
+    await a.relay!.stop();
+    final d = sq.sqlite3.open('${s.dir.path}/tacitly.db')..execute('PRAGMA busy_timeout=5000');
+    for (final t in ['users', 'devices']) {
+      d.execute('DELETE FROM $t WHERE uid=?', [a.uid]);
+    }
+    d.close();
+    final n = newUser();
+    await n.e.open();
+    await n.e.createAccount(displayName: 'A', srv: s.uri, entropy: entropy, backup: backup);
+    await until(() => n.e.online, 'online');
+    await n.e.sendText(b.uid, 'I am back');
+    await eventually(() async => (await texts(b, a.uid)).contains('I am back'), 'arrives');
+  });
+
+  test('a new invite link replaces the one on linked devices too', () async {
+    final a = await join(s, 'A');
+    final w = newUser();
+    await w.e.open();
+    final code = await w.e.startLinking(s.uri);
+    await until(() => w.e.online, 'online');
+    await nap(200);
+    await a.linkDevice(code);
+    await until(() => w.e.phase == Phase.ready && w.e.online, 'linked');
+    await a.resetInvite();
+    await eventually(() async => (await w.e.invite()).token == (await a.invite()).token, 'same link');
+  });
+
+  test('unblocking a stranger does not make them a contact', () async {
+    final v = await join(s, 'V'), m = await join(s, 'M');
+    await v.resetInvite();
+    await evil(m, v.uid, msg(newId(), {'text': 'hi'}));
+    await eventually(() async => (await v.peer(m.uid))?.state == 'in', 'request');
+    await v.block(m.uid);
+    await v.block(m.uid, on: false);
+    expect((await v.peer(m.uid))!.state, 'in');
+  });
+
+  test('nearby phones cannot tell whose packet it is, or push one out', () async {
+    Uint8List packet(int hops, String to, Uint8List body) {
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final h = ByteData(6)
+        ..setUint8(0, 1)
+        ..setUint8(1, hops)
+        ..setUint32(2, now ~/ 60000 + 300);
+      return Uint8List.fromList([7, ...h.buffer.asUint8List(), ...MeshRouter.hint(to, now ~/ 86400000), ...body]);
+    }
+
+    final listed = <int>[];
+    for (final to in ['ME', 'OTHER']) {
+      final t = Radio(), got = <String>[];
+      final r = MeshRouter(transport: t, device: 'ME', deliver: (b) async => got.add(b));
+      t.onLink!('p', true);
+      t.onChunk!('p', packet(7, to, randomBytes(100)));
+      t.onLink!('p', false);
+      await nap(20);
+      expect(got.length, to == 'ME' ? 1 : 0);
+      t.sent.clear();
+      t.onLink!('p', true);
+      await nap(20);
+      listed.add(t.sent.first.length);
+
+      t.onLink!('q', true);
+      final body = randomBytes(100);
+      t.onChunk!('p', packet(1, to, body));
+      await nap(20);
+      t.sent.clear();
+      for (var i = 0; i < 3; i++) {
+        t.onChunk!('p', packet(7, to, body));
+      }
+      await nap(20);
+      expect(t.sent, hasLength(1), reason: 'the real packet goes on, once');
+      expect(got.length, to == 'ME' ? 2 : 0, reason: 'delivered once');
+      await r.stop();
+    }
+    expect(listed[0], listed[1]);
+  });
+}

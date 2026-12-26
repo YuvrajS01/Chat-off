@@ -1,0 +1,102 @@
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:tacitly/core/db.dart';
+import 'package:tacitly/core/models.dart';
+
+import 'harness.dart';
+
+void main() {
+  late TestServer s;
+  setUpAll(initCrypto);
+  setUp(() async => s = await TestServer.start());
+  tearDown(() => s.stop());
+
+  test('a nickname is ours alone, and survives their own renaming', () async {
+    final a = await join(s, 'Asha'), b = await join(s, 'Rahul'), c = await join(s, 'Chitra');
+    await befriend(a, b);
+    await befriend(a, c);
+    await a.setNick(b.uid, 'Rahul from work');
+    expect((await a.peer(b.uid))!.label, 'Rahul from work');
+    expect((await a.chat(b.uid))!.title, 'Rahul from work');
+
+    // Groups carry the name Rahul chose, never ours.
+    final g = await a.createGroup('Lake', [b.uid, c.uid]);
+    await eventually(() async => await c.group(g) != null && await b.group(g) != null, 'group');
+    expect((await c.group(g))!.members.map((m) => m.name), containsAll(['Asha', 'Rahul', 'Chitra']));
+    expect((await c.peer(b.uid))!.label, 'Rahul');
+
+    await b.sendText(a.uid, 'hi');
+    await eventually(() async => (await texts(a, b.uid)).isNotEmpty, 'message');
+    await b.rename('Rahul K');
+    await eventually(() async => (await a.peer(b.uid))!.name == 'Rahul K', 'rename');
+    expect((await a.peer(b.uid))!.label, 'Rahul from work');
+    expect((await infos(a, b.uid)).single.text, 'Rahul is now called Rahul K');
+
+    await a.setNick(b.uid, '');
+    expect((await a.peer(b.uid))!.label, 'Rahul K');
+  });
+
+  test('spots a second person with the same name', () async {
+    final a = await join(s, 'Asha'), b = await join(s, 'Rahul'), c = await join(s, ' rahul. ');
+    await befriend(a, b);
+    expect(await a.namesake(b.uid, 'Rahul'), isNull);
+    expect((await a.namesake(c.uid, 'rahul.'))!.uid, b.uid);
+    expect(await a.namesake(c.uid, 'Rahila'), isNull);
+    // Renaming one for ourselves does not hide that the names match.
+    await a.setNick(b.uid, 'Work');
+    expect((await a.namesake(c.uid, 'Rahul'))!.uid, b.uid);
+    expect(Peer.sameName('', ''), isFalse);
+  });
+
+  test('search finds words and treats % and _ as ordinary text', () async {
+    final a = await join(s, 'Asha'), b = await join(s, 'Ben');
+    await befriend(a, b);
+    await a.sendText(b.uid, 'Leaving at Nine');
+    final id = await a.sendText(b.uid, '100% sure_thing');
+    expect((await a.search('nine')).single.text, 'Leaving at Nine');
+    expect((await a.search('0% s')).single.id, id);
+    expect((await a.search('e_t')).single.id, id);
+    expect(await a.search('n_ne'), isEmpty);
+    await a.block(b.uid);
+    expect(await a.search('nine'), isEmpty);
+  });
+
+  test('the sign-up form can check a join code first', () async {
+    final e = newUser().e, closed = await TestServer.start({'TACITLY_JOIN_CODE': 'friends'});
+    expect(await e.checkJoin(s.uri, ''), isNull);
+    expect(await e.checkJoin(closed.uri, ''), 'code');
+    expect(await e.checkJoin(closed.uri, 'nope'), 'code');
+    expect(await e.checkJoin(closed.uri, 'friends'), isNull);
+
+    // Someone who got no further than the join code can still leave.
+    await e.open();
+    await e.createAccount(displayName: 'Stuck', srv: closed.uri);
+    await until(() => e.problem == 'join_code', 'asked for a code');
+    await e.deleteAccount();
+    expect(e.phase, Phase.fresh);
+    expect(await e.db.get('entropy'), isNull);
+
+    await closed.stop();
+    expect(await e.checkJoin(closed.uri, 'friends'), 'offline');
+  });
+
+  test('storage from the first release is upgraded in place', () async {
+    final db = Db(NativeDatabase.memory(setup: (raw) => raw
+      ..execute("""CREATE TABLE peers(uid TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', state TEXT NOT NULL,
+        list TEXT NOT NULL DEFAULT '', ver INTEGER NOT NULL DEFAULT 0, verified INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID""")
+      ..execute('''CREATE TABLE msgs(id TEXT PRIMARY KEY, chat TEXT NOT NULL, sender TEXT NOT NULL, ts INTEGER NOT NULL,
+        kind TEXT NOT NULL, body TEXT NOT NULL, reply TEXT, status INTEGER NOT NULL DEFAULT 0,
+        ttl INTEGER NOT NULL DEFAULT 0, expires INTEGER, edited INTEGER NOT NULL DEFAULT 0)''')
+      ..execute('CREATE TABLE seen(id TEXT PRIMARY KEY, ts INTEGER NOT NULL) WITHOUT ROWID')
+      ..execute("INSERT INTO msgs(id,chat,sender,ts,kind,body,ttl,expires) VALUES('bad','abcdef','abcdef',1,'text','${'['*1500}${']'*1500}',9223372036854775807,9.2e21)")
+      ..execute("INSERT INTO peers(uid,name,state) VALUES('abcdef','Ben','contact')")
+      ..execute('PRAGMA user_version=1')));
+    addTearDown(db.close);
+    expect(Peer((await db.one('SELECT * FROM peers'))!).label, 'Ben');
+    await db.run("UPDATE peers SET nick='B'");
+    expect(Peer((await db.one('SELECT * FROM peers'))!).label, 'B');
+    expect(await db.one("SELECT 1 FROM sqlite_master WHERE name='msgs_unread'"), isNotNull);
+    final bad = Msg((await db.one('SELECT * FROM msgs'))!);
+    expect((bad.text, bad.ttl, bad.expires), ('', 0, null));
+  });
+}

@@ -1,0 +1,555 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../app.dart';
+import '../core/relay.dart';
+import 'theme.dart';
+
+/// Rebuilds from local data whenever the engine reports a change.
+class Live<T> extends StatefulWidget {
+  const Live({super.key, required this.query, required this.builder, this.id, this.empty = const SizedBox.shrink()});
+  final Future<T> Function() query;
+  final Widget Function(BuildContext, T) builder;
+
+  /// A new value means a different question, so the query runs again.
+  final Object? id;
+
+  /// Shown for the moment before the first answer.
+  final Widget empty;
+  @override
+  State<Live<T>> createState() => _LiveState<T>();
+}
+
+class _LiveState<T> extends State<Live<T>> {
+  T? _data;
+  bool _has = false, _busy = false, _again = false;
+  late final StreamSubscription _sub;
+
+  @override
+  void initState() {
+    super.initState();
+    _sub = App.i.engine.changes.listen((_) => _load());
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(Live<T> old) {
+    super.didUpdateWidget(old);
+    if (old.id != widget.id) _load();
+  }
+
+  Future<void> _load() async {
+    if (_busy) {
+      _again = true;
+      return;
+    }
+    _busy = true;
+    try {
+      do {
+        _again = false;
+        final d = await widget.query();
+        if (!mounted) return;
+        setState(() {
+          _data = d;
+          _has = true;
+        });
+      } while (_again);
+    } catch (e) {
+      debugPrint('query: $e'); // The database closes while signing out.
+    } finally {
+      _busy = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _sub.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => _has ? widget.builder(context, _data as T) : widget.empty;
+}
+
+/// The mark: a T whose stem is cut like the tail of a speech bubble.
+class Mark extends StatelessWidget {
+  const Mark({super.key, this.size = 24, this.color});
+  final double size;
+  final Color? color;
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: 'Tacitly',
+    child: CustomPaint(size: Size.square(size), painter: _MarkPainter(color ?? Tone.of(context).ink)),
+  );
+}
+
+class _MarkPainter extends CustomPainter {
+  _MarkPainter(this.color);
+  final Color color;
+  @override
+  void paint(Canvas c, Size s) {
+    final k = s.width / 52;
+    c.drawPath(
+      Path()..addPolygon([for (final (x, y) in const [(0, 3), (52, 3), (52, 17), (34, 17), (34, 49), (18, 37), (18, 17), (0, 17)]) Offset(x * k, y * k)], true),
+      Paint()..color = color,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_MarkPainter o) => o.color != color;
+}
+
+/// People are round and groups are square. [id] picks the tint.
+class Avatar extends StatelessWidget {
+  const Avatar(this.name, {super.key, this.id = '', this.size = 40, this.group = false});
+  final String name, id;
+  final double size;
+  final bool group;
+  @override
+  Widget build(BuildContext context) {
+    final tint = Tone.of(context).tint(id.isEmpty ? name : id);
+    // Brackets and other marks make poor initials.
+    final plain = name.replaceAll(RegExp(r'[()\[\]{}<>"“”‘’.,_\-]+'), ' ').trim();
+    final words = plain.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+    final letters = words.isEmpty ? '?' : (words.length == 1 ? words.first.characters.first : '${words.first.characters.first}${words.last.characters.first}').toUpperCase();
+    return ExcludeSemantics(
+      child: Container(
+        width: size, height: size, alignment: Alignment.center, //
+        decoration: BoxDecoration(
+          color: tint.back,
+          borderRadius: BorderRadius.circular(group ? size * .26 : size / 2),
+        ),
+        child: Text(letters, textScaler: TextScaler.noScaling, style: TextStyle(fontFamily: 'Geist', fontSize: size * .35, height: 1, fontWeight: FontWeight.w600, letterSpacing: -.2, color: tint.front)),
+      ),
+    );
+  }
+}
+
+/// How far a message of ours has got.
+class Tick extends StatelessWidget {
+  const Tick(this.status, {super.key, this.size = 14});
+  final int status;
+  final double size;
+  @override
+  Widget build(BuildContext context) {
+    final t = Tone.of(context);
+    return Icon(
+      switch (status) { 0 => LucideIcons.clock, 1 => LucideIcons.check, _ => LucideIcons.checkCheck },
+      size: size, color: status == 3 ? t.signal : t.quiet, semanticLabel: const ['Waiting', 'Sent', 'Delivered', 'Read'][status], //
+    );
+  }
+}
+
+/// A small icon button with a square hover area.
+class Tool extends StatelessWidget {
+  const Tool(this.tip, this.icon, this.onTap, {super.key, this.solid = false, this.size = 40, this.color});
+  final String tip;
+  final IconData icon;
+  final VoidCallback onTap;
+  final bool solid;
+  final double size;
+  final Color? color;
+  @override
+  Widget build(BuildContext context) {
+    final t = Tone.of(context);
+    return IconButton(
+      tooltip: tip,
+      onPressed: () {
+        // Keyboards and screen readers press without a pointer, so a menu
+        // this opens belongs under the button either way.
+        final box = context.findRenderObject()! as RenderBox;
+        lastPointer = box.localToGlobal(Offset(0, box.size.height));
+        onTap();
+      },
+      icon: Icon(icon, size: size < 34 ? 16 : 19), //
+      style: IconButton.styleFrom(
+        fixedSize: Size.square(size), minimumSize: Size.square(size), padding: EdgeInsets.zero, tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        backgroundColor: solid ? t.main : Colors.transparent, foregroundColor: solid ? t.onMain : (color ?? t.quiet), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(size < 34 ? 6 : 8)),
+      ),
+    );
+  }
+}
+
+class Keycap extends StatelessWidget {
+  const Keycap(this.text, {super.key});
+  final String text;
+  @override
+  Widget build(BuildContext context) {
+    final t = Tone.of(context);
+    return ExcludeSemantics(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
+        decoration: BoxDecoration(color: t.raised, borderRadius: BorderRadius.circular(5), border: Border.all(color: t.line)),
+        child: Text(text, style: Theme.of(context).textTheme.labelSmall!.copyWith(fontSize: 11, height: 1)),
+      ),
+    );
+  }
+}
+
+bool isWide(BuildContext c) => MediaQuery.sizeOf(c).width >= 840;
+
+/// Where the last click or touch was, for placing menus.
+Offset lastPointer = Offset.zero;
+
+class Pick<T> {
+  const Pick(this.icon, this.label, this.value, {this.danger = false});
+  final IconData icon;
+  final String label;
+  final T value;
+  final bool danger;
+}
+
+/// One menu for everything: beside the pointer on a large screen, at the
+/// bottom within thumb's reach on a phone.
+Future<T?> pickOne<T>(BuildContext c, List<Pick<T>> options, {Widget Function(BuildContext)? header}) {
+  final wide = isWide(c);
+  Widget list(BuildContext c) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    if (header != null) ...[header(c), const Divider(), const SizedBox(height: 4)],
+    for (final o in options)
+      Padding(
+        padding: EdgeInsets.symmetric(horizontal: wide ? 4 : 8),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: () => Navigator.pop(c, o.value),
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: wide ? 10 : 14, vertical: wide ? 9 : 14),
+            child: Row(children: [
+              Icon(o.icon, size: wide ? 16 : 20, color: o.danger ? Tone.of(c).danger : Tone.of(c).quiet),
+              SizedBox(width: wide ? 10 : 16),
+              Expanded(child: Text(o.label, style: (wide ? Theme.of(c).textTheme.bodyMedium! : Theme.of(c).textTheme.bodyLarge!).copyWith(color: o.danger ? Tone.of(c).danger : null))),
+            ]),
+          ),
+        ),
+      ),
+    SizedBox(height: wide ? 4 : 12),
+  ]);
+  if (!wide) return showModalBottomSheet<T>(context: c, isScrollControlled: true, builder: (c) => SafeArea(child: list(c)));
+  final at = lastPointer;
+  return showGeneralDialog<T>(
+    context: c, barrierDismissible: true, barrierLabel: 'Close menu', barrierColor: Colors.transparent, transitionDuration: const Duration(milliseconds: 110), //
+    transitionBuilder: (_, a, _, child) => FadeTransition(opacity: a, child: child),
+    pageBuilder: (c, _, _) => CustomSingleChildLayout(
+      delegate: _Beside(at),
+      child: Material(
+        type: MaterialType.transparency,
+        child: Container(
+          width: 252, padding: const EdgeInsets.only(top: 4), //
+          decoration: BoxDecoration(color: Tone.of(c).raised, borderRadius: BorderRadius.circular(12), border: Border.all(color: Tone.of(c).line), boxShadow: Tone.of(c).shadow),
+          child: list(c),
+        ),
+      ),
+    ),
+  );
+}
+
+class _Beside extends SingleChildLayoutDelegate {
+  _Beside(this.at);
+  final Offset at;
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints k) => k.loosen();
+  @override
+  Offset getPositionForChild(Size s, Size child) => Offset(
+    (at.dx + child.width + 8 > s.width ? at.dx - child.width : at.dx).clamp(8, s.width - child.width - 8),
+    (at.dy + child.height + 8 > s.height ? at.dy - child.height : at.dy + 6).clamp(8, s.height - child.height - 8),
+  );
+  @override
+  bool shouldRelayout(_Beside o) => o.at != at;
+}
+
+/// Related rows in one outlined block, with an optional heading.
+class Group extends StatelessWidget {
+  const Group({super.key, this.title, this.note, required this.children});
+  final String? title, note;
+  final List<Widget> children;
+  @override
+  Widget build(BuildContext context) {
+    final t = Tone.of(context), x = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (title != null) Padding(padding: const EdgeInsets.fromLTRB(4, 0, 4, 9), child: Semantics(header: true, child: Text(title!, style: x.labelLarge))),
+        Material(
+          color: t.raised,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: t.line)),
+          clipBehavior: Clip.antiAlias,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            for (final (i, w) in children.indexed) ...[if (i > 0) const Divider(), w],
+          ]),
+        ),
+        if (note != null) Padding(padding: const EdgeInsets.fromLTRB(4, 9, 4, 0), child: Text(note!, style: x.bodySmall)),
+      ]),
+    );
+  }
+}
+
+/// The bar of a page. In a window it has a close button, and a back button
+/// only when there is a page to go back to.
+AppBar panelBar(BuildContext c, Widget title, {List<Widget>? actions, PreferredSizeWidget? bottom, Color? back, Color? front}) {
+  final route = ModalRoute.of(c), window = route is _WindowRoute && isWide(c), first = window && !route.inner;
+  return AppBar(
+    backgroundColor: back, foregroundColor: front, automaticallyImplyLeading: !first, titleSpacing: first ? 20 : 4, title: title, bottom: bottom, //
+    actions: [...?actions, if (window) Tool('Close', LucideIcons.x, () => _WindowRoute.closeAll(c), color: front), const SizedBox(width: 8)],
+  );
+}
+
+/// A short remark with an icon, for things worth noticing.
+class Notice extends StatelessWidget {
+  const Notice(this.icon, this.text, {super.key, this.children = const []});
+  final IconData icon;
+  final String text;
+  final List<Widget> children;
+  @override
+  Widget build(BuildContext context) {
+    final t = Tone.of(context), x = Theme.of(context).textTheme;
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: t.raised, borderRadius: BorderRadius.circular(12), border: Border.all(color: t.line)),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Padding(padding: const EdgeInsets.only(top: 1), child: Icon(icon, size: 17, color: t.quiet)),
+        const SizedBox(width: 11),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(text, style: x.bodySmall!.copyWith(color: t.ink)), ...children])),
+      ]),
+    );
+  }
+}
+
+/// Keeps settings-style pages at a readable width on large screens.
+class Panel extends StatelessWidget {
+  const Panel({super.key, required this.title, required this.children, this.actions});
+  final String title;
+  final List<Widget> children;
+  final List<Widget>? actions;
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: panelBar(context, Text(title), actions: actions, bottom: const PreferredSize(preferredSize: Size.fromHeight(1), child: Divider())),
+    body: SafeArea(
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 600),
+          child: ListView(padding: const EdgeInsets.only(top: 24, bottom: 32), children: children),
+        ),
+      ),
+    ),
+  );
+}
+
+String explain(Object e) => switch (e) {
+  FormatException f when f.message.isNotEmpty => f.message,
+  RelayError r => switch (r.code) {
+    'offline' || 'timeout' => 'You are offline. Try again when connected.',
+    'gone' => 'This file is no longer available.',
+    'too_large' => 'That file is too large to send.',
+    'full' => 'The server is out of space. Try again later.',
+    'rate' => 'Too many requests. Wait a minute and try again.',
+    _ => 'The server said no (${r.code}).',
+  },
+  _ => 'Something went wrong. Try again.',
+};
+
+OverlayEntry? _toast;
+
+/// A short note near the bottom of the window, above whatever is open.
+void toast(BuildContext c, String text) {
+  _toast?.remove();
+  late final OverlayEntry e;
+  e = _toast = OverlayEntry(
+    builder: (_) => _Toast(text, key: UniqueKey(), done: () {
+      if (_toast != e) return;
+      _toast = null;
+      e.remove();
+    }),
+  );
+  // Works from the navigator's own context too, as used for failed calls.
+  Navigator.of(c, rootNavigator: true).overlay!.insert(e);
+}
+
+class _Toast extends StatefulWidget {
+  const _Toast(this.text, {super.key, required this.done});
+  final String text;
+  final VoidCallback done;
+  @override
+  State<_Toast> createState() => _ToastState();
+}
+
+class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
+  late final _a = AnimationController(vsync: this, duration: const Duration(milliseconds: 160))..forward();
+  late final Timer _t;
+
+  @override
+  void initState() {
+    super.initState();
+    // Longer notes stay long enough to read.
+    _t = Timer(Duration(milliseconds: 2200 + widget.text.length * 35), () => _a.reverse().whenCompleteOrCancel(() => mounted ? widget.done() : null));
+  }
+
+  @override
+  void dispose() {
+    _t.cancel();
+    _a.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tone.of(context), q = MediaQuery.of(context), move = CurvedAnimation(parent: _a, curve: Curves.easeOutCubic);
+    return Positioned(
+      left: 16, right: 16, bottom: q.viewInsets.bottom + q.padding.bottom + 84, //
+      child: IgnorePointer(
+        child: Center(
+          child: FadeTransition(
+            opacity: _a,
+            child: SlideTransition(
+              position: Tween(begin: q.disableAnimations ? Offset.zero : const Offset(0, .35), end: Offset.zero).animate(move),
+              child: Semantics(
+                liveRegion: true,
+                child: Container(
+                  constraints: const BoxConstraints(maxWidth: 400),
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+                  decoration: BoxDecoration(color: t.ink, borderRadius: BorderRadius.circular(12), boxShadow: t.shadow),
+                  child: Text(widget.text, textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodyMedium!.copyWith(color: t.paper, fontWeight: FontWeight.w500, decoration: TextDecoration.none)),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+Future<void> copyText(BuildContext c, String text, String done) async {
+  try {
+    await Clipboard.setData(ClipboardData(text: text));
+    if (c.mounted) toast(c, done);
+  } catch (_) {
+    if (c.mounted) toast(c, 'Could not copy. Your browser blocked it.');
+  }
+}
+
+/// Runs [f] and tells the person if it fails.
+Future<bool> attempt(BuildContext c, Future<void> Function() f) async {
+  try {
+    await f();
+    return true;
+  } catch (e) {
+    if (c.mounted) toast(c, explain(e));
+    return false;
+  }
+}
+
+Future<bool> confirm(BuildContext c, {required String title, required String body, required String action, bool danger = true}) async =>
+    await showDialog<bool>(
+      context: c,
+      builder: (c) => AlertDialog(
+        title: Text(title),
+        content: Text(body),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+          FilledButton(
+            style: danger ? FilledButton.styleFrom(backgroundColor: Tone.of(c).stop, foregroundColor: Colors.white) : null,
+            onPressed: () => Navigator.pop(c, true),
+            child: Text(action),
+          ),
+        ],
+      ),
+    ) ??
+    false;
+
+Future<String?> askText(BuildContext c, {required String title, String initial = '', required String action, int max = 40, int lines = 1, String? note, String? hint}) {
+  final t = TextEditingController(text: initial);
+  return showDialog<String>(
+    context: c,
+    builder: (c) => AlertDialog(
+      title: Text(title),
+      content: SizedBox(
+        width: 420,
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (note != null) Padding(padding: const EdgeInsets.only(bottom: 14), child: Text(note)),
+          TextField(controller: t, autofocus: true, maxLength: max, maxLines: lines, minLines: 1, decoration: InputDecoration(counterText: '', hintText: hint), onSubmitted: lines == 1 ? (v) => Navigator.pop(c, v.trim()) : null),
+        ]),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(c, t.text.trim()), child: Text(action)),
+      ],
+    ),
+  );
+}
+
+/// Opens a page: the whole screen on a phone, a window over the chats on a
+/// large screen. [full] always takes the whole screen.
+Future<T?> go<T>(BuildContext c, Widget w, {bool full = false}) => Navigator.of(c).push<T>(
+  full || !isWide(c) ? MaterialPageRoute(builder: (_) => w) : _WindowRoute(w, inner: ModalRoute.of(c) is _WindowRoute),
+);
+
+class _WindowRoute<T> extends PopupRoute<T> {
+  _WindowRoute(this.page, {required this.inner});
+  final Widget page;
+
+  /// Opened from another window, which it covers exactly.
+  final bool inner;
+
+  @override
+  Color? get barrierColor => inner ? null : const Color(0x66101114);
+  @override
+  bool get barrierDismissible => true;
+  @override
+  String get barrierLabel => 'Close';
+  @override
+  Duration get transitionDuration => const Duration(milliseconds: 150);
+
+  static void closeAll(BuildContext c) => Navigator.of(c).popUntil((r) => r is! _WindowRoute);
+
+  @override
+  Widget buildPage(BuildContext c, Animation<double> a, Animation<double> b) => Builder(builder: (c) {
+    if (!isWide(c)) return page; // The window was made narrow.
+    final t = Tone.of(c), h = MediaQuery.sizeOf(c).height;
+    return Stack(alignment: Alignment.center, children: [
+      Positioned.fill(child: GestureDetector(excludeFromSemantics: true, behavior: HitTestBehavior.opaque, onTap: () => closeAll(c))),
+      Container(
+        width: 560, height: (h - 64).clamp(0, 700), clipBehavior: Clip.antiAlias, //
+        decoration: BoxDecoration(color: t.paper, borderRadius: BorderRadius.circular(18), boxShadow: inner ? null : t.shadow),
+        foregroundDecoration: BoxDecoration(borderRadius: BorderRadius.circular(18), border: Border.all(color: t.line)),
+        child: MediaQuery.removePadding(context: c, removeTop: true, removeBottom: true, child: page),
+      ),
+    ]);
+  });
+
+  @override
+  Widget buildTransitions(BuildContext c, Animation<double> a, Animation<double> b, Widget child) => FadeTransition(
+    opacity: a,
+    child: inner || MediaQuery.disableAnimationsOf(c)
+        ? child
+        : ScaleTransition(scale: Tween(begin: .975, end: 1.0).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic)), child: child),
+  );
+}
+
+/// Follows the device's own setting. Set when the app is built.
+bool use24 = true;
+
+String clock(int ts) {
+  final d = DateTime.fromMillisecondsSinceEpoch(ts), m = d.minute.toString().padLeft(2, '0');
+  if (use24) return '${d.hour.toString().padLeft(2, '0')}:$m';
+  return '${d.hour % 12 == 0 ? 12 : d.hour % 12}:$m ${d.hour < 12 ? 'am' : 'pm'}';
+}
+
+const _days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const _months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+String dayLabel(int ts) {
+  final d = DateTime.fromMillisecondsSinceEpoch(ts), n = DateTime.now();
+  final ago = DateTime.utc(n.year, n.month, n.day).difference(DateTime.utc(d.year, d.month, d.day)).inDays;
+  if (ago == 0) return 'Today';
+  if (ago == 1) return 'Yesterday';
+  if (ago > 0 && ago < 7) return _days[d.weekday - 1];
+  return '${d.day} ${_months[d.month - 1]}${d.year == n.year ? '' : ' ${d.year}'}';
+}
+
+String shortTime(int ts) => dayLabel(ts) == 'Today' ? clock(ts) : dayLabel(ts);
+
+String fileSize(int n) => n < 1024 ? '$n B' : (n < 1 << 20 ? '${n >> 10} KB' : '${(n / (1 << 20)).toStringAsFixed(1)} MB');
+
+String span(int s) => '${s ~/ 60}:${(s % 60).toString().padLeft(2, '0')}';
