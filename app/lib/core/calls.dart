@@ -380,7 +380,18 @@ class Calls extends ChangeNotifier {
     }
     pc
       ..onTrack = (e) {
-        if (e.streams.isNotEmpty) l.renderer.srcObject = e.streams.first;
+        if (e.streams.isNotEmpty) {
+          if (kIsWeb) {
+            l.renderer.srcObject = e.streams.first;
+          } else if (e.track.kind == 'video') {
+            // By track, not by stream: Android tells us about the track a moment
+            // before it knows the stream, and asking for the stream in between
+            // leaves the picture black for the whole call.
+            l.renderer
+                .setSrcObject(stream: e.streams.first, trackId: e.track.id)
+                .catchError((Object _) {}); // the call ended meanwhile
+          }
+        }
         notifyListeners();
       }
       ..onIceCandidate = (c) {
