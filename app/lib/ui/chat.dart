@@ -749,19 +749,24 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
     }
     unawaited(HapticFeedback.selectionClick());
     final e = App.i.engine;
+    final often = [
+      const Pick(LucideIcons.reply, 'Reply', 'reply'),
+      if (m.text.isNotEmpty && m.kind != 'game') const Pick(LucideIcons.copy, 'Copy text', 'copy'),
+      if (all.every(_canForward)) Pick(LucideIcons.forward, one ? 'Forward' : 'Forward all', 'fwd'),
+      all.any((p) => !p.starred) ? const Pick(LucideIcons.star, 'Star', 'star') : const Pick(LucideIcons.starOff, 'Remove star', 'unstar'),
+    ];
+    // A thumb gets these as buttons, which keeps the list short.
+    final wide = isWide(c);
     final pick = await pickOne<String>(
       c,
       [
-        const Pick(LucideIcons.reply, 'Reply', 'reply'),
-        if (m.text.isNotEmpty && m.kind != 'game') const Pick(LucideIcons.copy, 'Copy text', 'copy'),
+        if (wide) ...often,
         if (one && m.text.length > 24) const Pick(LucideIcons.textCursorInput, 'Select text', 'part'),
         if (_writable(chat)) chat.top == m.id ? const Pick(LucideIcons.pinOff, 'Unpin', 'unpin') : const Pick(LucideIcons.pin, 'Pin', 'pin'),
         if (m.kind == 'poll' && m.votes.isNotEmpty) const Pick(LucideIcons.chartBarBig, 'See who voted', 'info'),
         if (m.kind == 'file' && one && !m.once) const Pick(LucideIcons.download, 'Save to device', 'save'),
         if (mine && m.kind == 'text' && !m.sealed) const Pick(LucideIcons.pencil, 'Edit', 'edit'),
-        all.any((p) => !p.starred) ? const Pick(LucideIcons.star, 'Star', 'star') : const Pick(LucideIcons.starOff, 'Remove star', 'unstar'),
         if (one) m.remind > 0 || m.reminded ? const Pick(LucideIcons.bellOff, 'Remove reminder', 'forget') : const Pick(LucideIcons.bellPlus, 'Remind me', 'remind'),
-        if (all.every(_canForward)) Pick(LucideIcons.forward, one ? 'Forward' : 'Forward all', 'fwd'),
         if (!chat.isNotes && m.kind != 'poll') const Pick(LucideIcons.info, 'Info', 'info'),
         const Pick(LucideIcons.circleCheck, 'Select', 'pick'),
         if (chat.isNotes)
@@ -773,7 +778,8 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
       ],
       header: (c) => Padding(
         padding: EdgeInsets.fromLTRB(isWide(c) ? 6 : 16, isWide(c) ? 2 : 0, isWide(c) ? 6 : 16, isWide(c) ? 6 : 12),
-        child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
           for (final r in const ['👍', '❤️', '😂', '😮', '😢', '🙏'])
             InkWell(
               borderRadius: BorderRadius.circular(9),
@@ -789,6 +795,33 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
             icon: Icon(LucideIcons.plus, size: isWide(c) ? 16 : 20, color: Tone.of(c).quiet),
             style: IconButton.styleFrom(fixedSize: Size.square(isWide(c) ? 30 : 40), minimumSize: Size.zero, padding: EdgeInsets.zero, backgroundColor: Tone.of(c).fill, shape: const CircleBorder()),
           ),
+          ]),
+          if (!wide) ...[
+            const SizedBox(height: 12),
+            Row(children: [
+              for (final (i, p) in often.indexed) ...[
+                if (i > 0) const SizedBox(width: 8),
+                Expanded(
+                  child: Semantics(
+                    button: true, label: p.label, excludeSemantics: true, onTap: () => Navigator.pop(c, p.value), //
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(16),
+                      onTap: () => Navigator.pop(c, p.value),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 4), //
+                        decoration: BoxDecoration(color: Tone.of(c).fill, borderRadius: BorderRadius.circular(16)),
+                        child: Column(children: [
+                          Icon(p.icon, size: 19),
+                          const SizedBox(height: 6),
+                          Text(switch (p.value) { 'copy' => 'Copy', 'fwd' => 'Forward', 'unstar' => 'Unstar', _ => p.label }, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(c).textTheme.labelMedium),
+                        ]),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ]),
+          ],
         ]),
       ),
     );

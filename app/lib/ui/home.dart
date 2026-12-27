@@ -761,15 +761,15 @@ class _StatusLineState extends State<_StatusLine> {
 
 const _small = ButtonStyle(minimumSize: WidgetStatePropertyAll(Size(0, 38)), padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 14)));
 
-/// Asks once there is something to lose, and again a week after "Later".
-/// Offers to show what arrives while another page or program is in front.
+/// Offers to show what arrives while another page or program is in front. The
+/// recovery phrase goes first, so that there is never more than one question.
 class _AllowNotices extends StatelessWidget {
   const _AllowNotices();
   @override
   Widget build(BuildContext context) => Live(
     query: () async {
       final e = App.i.engine;
-      return kIsWeb && canNotify && await e.db.get('notify') == null && await e.db.one('SELECT 1 AS x FROM chats LIMIT 1') != null;
+      return kIsWeb && canNotify && await e.db.get('notify') == null && await e.db.one('SELECT 1 AS x FROM chats LIMIT 1') != null && !await _SavePhrase.due();
     },
     builder: (c, ask) => !ask
         ? const SizedBox.shrink()
@@ -798,14 +798,18 @@ class _AllowNotices extends StatelessWidget {
 
 class _SavePhrase extends StatelessWidget {
   const _SavePhrase();
+
+  /// Once there is something to lose, and again a week after "Later".
+  static Future<bool> due() async {
+    final e = App.i.engine;
+    if (!e.isPrimary || await e.db.get('phrase_saved') != null) return false;
+    final later = int.tryParse(await e.db.get('phrase_later') ?? '') ?? 0;
+    return DateTime.now().millisecondsSinceEpoch > later && await e.db.one('SELECT 1 AS x FROM chats LIMIT 1') != null;
+  }
+
   @override
   Widget build(BuildContext context) => Live(
-    query: () async {
-      final e = App.i.engine;
-      if (!e.isPrimary || await e.db.get('phrase_saved') != null) return false;
-      final later = int.tryParse(await e.db.get('phrase_later') ?? '') ?? 0;
-      return DateTime.now().millisecondsSinceEpoch > later && await e.db.one('SELECT 1 AS x FROM chats LIMIT 1') != null;
-    },
+    query: due,
     builder: (c, ask) => !ask
         ? const SizedBox.shrink()
         : Padding(
