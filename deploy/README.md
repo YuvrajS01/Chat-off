@@ -33,6 +33,10 @@ but background notifications only return once each person has opened the app.
 The user id is the part of their invite link after `#`, up to the first dot. They are disconnected within ten minutes.
 `-allow-user` undoes it.
 
+**Invite links that open in the app.** Android checks with your server that it trusts the app. The official app is trusted
+already, but it only claims the address it was built with. For your own build, use `app/tool/build_apk.sh` with your address, and set
+`APP_CERT` in `deploy/.env` to the SHA-256 of your signing certificate, which `apksigner verify --print-certs` prints.
+
 **Limits.** Defaults suit a small server and can be changed in `compose.yaml`: `TACITLY_QUEUE_QUOTA_MB` (2048)
 for waiting messages, `TACITLY_BLOB_QUOTA_MB` (10240) for files, `TACITLY_MAX_BLOB_MB` (100) for one file, and
 `TACITLY_MIN_FREE_MB` (256), the free disk space below which nothing new is accepted.

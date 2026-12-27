@@ -48,6 +48,8 @@ and the server. What that does not tell you yet:
 
 - It has not been tried on a range of real phones. On the emulator, the other person's video could stay black in the
   first video call after installing. 0.6.0 has a fix for that, but the fix has not been confirmed on a phone yet.
+- Screen sharing, ringing and calls over the lock screen work on the emulator, with a small test program on the other
+  end. Real phones, Bluetooth headsets and iPhones have not been tried.
 - Nearby mode has not been tested between real phones.
 - No independent expert has checked its security.
 
@@ -102,12 +104,20 @@ The app explains all of this too, under **Settings → How Tacitly works**.
 - **Drawings:** sketch something and send it as a picture.
 - **Polls**, with one answer or several. Everyone in the chat sees who voted for what.
 - **Disappearing messages**, from one minute to four weeks after being read.
+- **Photos that open once**, and are then gone from their device. On Android, screenshots are blocked while one is open.
+- **Time capsules:** a message that stays shut until the moment you pick.
+- **Quiet messages:** hold the send button to send one that makes no sound or notice.
+- **Clean links:** the parts of a link that tell shops and ad networks who passed it on are taken out before you send it.
 - **Typing indicator**, which you can turn off. Unsent text is kept as a draft.
 
 **Call**
 
 - **Voice and video calls**, for up to four people. They go directly between devices when they can.
 - **Add someone** while you talk. The others see who is coming, and the new person sees who is there before answering.
+- **You hear it ring** while their phone rings, and the app tells you when they are on another call.
+- **A second caller** shows up on top of the call you are in. Decline, or end this one and answer.
+- **Share your screen**, from a computer or an Android phone.
+- **Arrange the call:** drag people to other places, enlarge one, switch cameras, and send emoji that float over the picture.
 - **Step out of a call** to read or write, and step back in. On Android a video call shrinks to a small
   window when you open another app.
 - **Dropped out?** The call looks for you by itself, and anyone in it can ring you again.
@@ -155,6 +165,7 @@ The app explains all of this too, under **Settings → How Tacitly works**.
 
 - **Paste or drag files** into a chat, and press <kbd>Ctrl</kbd> <kbd>K</kbd> to jump anywhere.
   <kbd>Ctrl</kbd> <kbd>/</kbd> lists all shortcuts.
+- **Notifications** for messages and calls while the tab is in the background, if you turn them on in Settings.
 
 **Good to know:** files can be up to 100 MB, calls have room for four people, and the server you use may set lower limits.
 
@@ -230,7 +241,12 @@ A few more things worth knowing:
   install a [UnifiedPush](https://unifiedpush.org) app, Tacitly uses that instead.
 - **The web version** is sent by the server each time you open it, so you are trusting the server to send
   honest code. The Android app does not have this weakness.
-- **Disappearing messages** cannot stop someone taking a screenshot.
+- **Disappearing messages** cannot stop someone taking a screenshot. Photos that open once block screenshots on Android,
+  but not in a browser, and nothing stops a second camera.
+- **Time capsules** are kept shut by the app, not by a lock that only time can open. The message is already on their device, so
+  someone with a changed app could read it early.
+- **Ringing:** the person calling you learns that your phone rings, or that you are on another call. Nobody else does.
+- **Screen sharing** shows everything on the screen you pick, notifications too. On Android, Tacitly itself stays black.
 - **Nobody independent has checked the security of this project.** Version 0.5.0 fixed nine problems found in a review
   done with AI help, which is not the same as a professional audit. Tacitly uses well-known building blocks (the
   [vodozemac](https://github.com/matrix-org/vodozemac) encryption library), but please do not rely on it where
@@ -287,8 +303,11 @@ The app on the Releases page is set up for the maintainer's server, where you ne
 yours, tap **Use a different server** when signing up, or build the app with your own address:
 
 ```sh
-flutter build apk --release --split-per-abi --dart-define=RELAY=https://chat.example.com
+cd app && RELAY=https://chat.example.com ./tool/build_apk.sh
 ```
+
+An app built this way also opens your invite links by itself, instead of the browser. If you sign it with your own key, tell
+the server its certificate, as the [setup steps](deploy/README.md) explain.
 
 ## For developers
 

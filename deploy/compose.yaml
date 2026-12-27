@@ -13,6 +13,7 @@ services:
       TACITLY_TURN_SECRET: ${TURN_SECRET:?set in .env}
       TACITLY_TURN_URLS: turn:${DOMAIN}:3478?transport=udp,turn:${DOMAIN}:3478?transport=tcp
       TACITLY_STUN_URLS: stun:${DOMAIN}:3478
+      TACITLY_APP_CERT: ${APP_CERT:-}
       TACITLY_WEB_DIR: /web
       GOMEMLIMIT: 400MiB
     volumes:

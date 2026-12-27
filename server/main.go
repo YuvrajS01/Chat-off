@@ -4,8 +4,11 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"flag"
+	"fmt"
 	"io"
 	"log"
 	"net/http"
@@ -38,6 +41,20 @@ type Config struct {
 
 // The certificate of the app on the project's releases page.
 const officialCert = "C9:FF:28:69:8C:1E:0B:17:33:56:BB:4A:81:5E:FC:FF:E7:4A:2F:C0:FC:DD:F0:3F:83:82:CF:26:17:00:18:B8"
+
+// certs reads fingerprints as apksigner prints them, or with colons, and gives
+// them the only way Android understands: AA:BB:CC.
+func certs(s string) []string {
+	out := list(s)
+	for i, c := range out {
+		b, err := hex.DecodeString(strings.ReplaceAll(c, ":", ""))
+		if err != nil || len(b) != sha256.Size {
+			log.Fatalf("TACITLY_APP_CERT: %q is not a SHA-256 fingerprint", c)
+		}
+		out[i] = strings.ReplaceAll(fmt.Sprintf("% X", b), " ", ":")
+	}
+	return out
+}
 
 func env(k, def string) string {
 	if v := os.Getenv(k); v != "" {
@@ -89,7 +106,7 @@ func main() {
 		TrustProxy:   env("TACITLY_TRUST_PROXY", "") == "1",
 		AllowOrigins: list(env("TACITLY_ORIGINS", "")),
 		WebDir:       env("TACITLY_WEB_DIR", ""),
-		AppCerts:     list(env("TACITLY_APP_CERT", officialCert)),
+		AppCerts:     certs(env("TACITLY_APP_CERT", officialCert)),
 	}
 
 	if *health {

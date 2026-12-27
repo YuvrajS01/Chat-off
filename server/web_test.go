@@ -54,6 +54,13 @@ func TestWebAppServesCompressedCopies(t *testing.T) {
 	}
 }
 
+func TestCertificatesAsPrintedByApksigner(t *testing.T) {
+	plain := strings.ToLower(strings.ReplaceAll(officialCert, ":", ""))
+	if got := certs(plain + ", " + officialCert); len(got) != 2 || got[0] != officialCert || got[1] != officialCert {
+		t.Errorf("%q", got)
+	}
+}
+
 func TestAppMayOpenInviteLinks(t *testing.T) {
 	s := &Server{cfg: Config{AppCerts: list(officialCert)}}
 	w := httptest.NewRecorder()

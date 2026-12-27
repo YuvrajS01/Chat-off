@@ -34,12 +34,20 @@ and it is dropped unless the text really contains it. It gets past a muted chat 
 
 **Albums.** Photos sent together carry the same random `alb`. Each is still a message of its own.
 
+**Photos that open once** are files with `once: 1`. The receiver's app keeps them out of its photo pages, exports and backups, shows them once, and then
+deletes the key and the file. It tells its own other devices, and, with read receipts on, the sender: `{t: once, id}`.
+
+**Time capsules** are texts with `opens`, a time in milliseconds. Until then the app shows only that time. This is a promise by the app and
+not cryptography: the text is already on the device. A disappearing timer starts when the capsule is opened.
+
+**Quiet messages** are texts with `quiet: 1`. The sender asks the relay for no push, and the receiver shows no notice.
+
 **Typing** does not use the ratchet, so losing a frame costs nothing. `{r, to, at, g?}` is signed by the sending device over
 `tacitly-live-v1|<json>`, padded, sealed as in step 3 and sent with `live`. Recipients check the signature, that `r` and `to` are
 themselves, that `at` is within five minutes, and that the sender is a contact or in the group. It shows for six seconds.
 
 **Calls** are set up with messages of type `call`, `{c: call id, a: action}`: `ring`, `accept`, `offer`, `answer`, `ice`, `restart`,
-`now`, `decline`, `busy`, `taken`, `end`. They expire after 45 seconds. Everyone connects to everyone, four people at most, and WebRTC
+`now`, `decline`, `busy`, `taken`, `end`, `rung`, `wait`, `cheer`, `missed`. They expire after 45 seconds, except `missed`. Everyone connects to everyone, four people at most, and WebRTC
 encrypts sound and picture with keys whose fingerprints travel in these messages.
 
 Bringing a contact into a call that is under way:
@@ -51,7 +59,10 @@ Bringing a contact into a call that is under way:
 4. They send `accept` with `x: 1` to everyone. Without the mark theirs is an older version, and the call to them ends.
 5. `{a: unadd, u}` takes it back when they decline or do not answer.
 
-`now` carries `cam` and `mic`, 0 or 1, so that others see a face instead of a frozen picture. `offer`, `answer` and `ice` carry `k`, which
+`rung` tells whoever rings that this device is ringing, and `wait` that its owner is on another call and has been told. `missed` goes to those
+who never answered, so that a phone that was off still notes the call, once. `cheer` carries an emoji in `e`, shown to people already connected.
+
+`now` carries `cam`, `mic` and `scr`, 0 or 1, so that others see a face instead of a frozen picture, and a shared screen whole instead of cropped. `offer`, `answer` and `ice` carry `k`, which
 names the connection, and offers a count `r` that the answer repeats. Anything about a connection that has been replaced is ignored.
 
 Someone who loses their connection is looked for during 40 seconds, with new offers, and then let go. Any person in the call can bring them
