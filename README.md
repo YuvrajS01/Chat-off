@@ -3,9 +3,9 @@
 **Private chat for you and the people you know.** Messages, photos, voice notes, groups, games, and voice and
 video calls, on Android and on your computer. No phone number, no email, no ads, no tracking.
 
-**[See the website](https://yuvrajs01.github.io/tacitly/)**
-**[Download for Android](../../releases/latest)**
-**[Run your own server](#run-your-own-server)**
+- **[See the website](https://yuvrajs01.github.io/tacitly/)**
+- **[Download for Android](../../releases/latest)**
+- **[Run your own server](#run-your-own-server)**
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/computer-dark.png">
