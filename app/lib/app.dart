@@ -52,7 +52,14 @@ class App with WidgetsBindingObserver {
     await engine.db.set('text_size', v == 1 ? null : '$v');
   }
 
-  final backdrop = ValueNotifier(Backdrop.plain);
+  /// Whether people without a photo get a drawn face instead of their letters.
+  final faces = ValueNotifier(true);
+  Future<void> setFaces(bool on) async {
+    faces.value = on;
+    await engine.db.set('letters', on ? null : '1');
+  }
+
+  final backdrop = ValueNotifier(Backdrop.doodles);
   Future<void> setBackdrop(Backdrop b) async {
     backdrop.value = b;
     await engine.db.set('backdrop', b.name);
@@ -170,7 +177,8 @@ class App with WidgetsBindingObserver {
     a.accent.value = Accent.values.asNameMap()[await a.engine.db.get('accent')] ?? Accent.blue;
     final size = double.tryParse(await a.engine.db.get('text_size') ?? '');
     if (textSizes.contains(size)) a.textSize.value = size!;
-    a.backdrop.value = Backdrop.values.asNameMap()[await a.engine.db.get('backdrop')] ?? Backdrop.plain;
+    a.backdrop.value = Backdrop.values.asNameMap()[await a.engine.db.get('backdrop')] ?? Backdrop.doodles;
+    a.faces.value = await a.engine.db.get('letters') == null;
     a._lock = a.locked.value = isAndroid && await a.engine.db.get('lock') != null;
     if (await a.engine.db.get('private_screen') != null) a.setPrivateScreen(true);
     await a.engine.open();

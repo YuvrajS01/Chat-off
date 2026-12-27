@@ -20,11 +20,13 @@ import '../core/photo.dart';
 import '../platform/platform.dart';
 import 'appearance.dart' show ChatBackdrop;
 import 'details.dart';
+import 'draw.dart';
 import 'emoji.dart';
 import 'home.dart';
 import 'message.dart';
 import 'photo.dart';
 import 'pictures.dart';
+import 'play.dart';
 import 'poll.dart';
 import 'theme.dart';
 import 'typing.dart';
@@ -461,6 +463,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           child: pickable(Bubble(
           m,
           photos: photos,
+          fresh: _fresh.contains(m.id),
           gone: m.kind == 'deleted' ? max(1, set.length) : 0,
           names: names,
           canVote: _writable(chat),
@@ -681,12 +684,15 @@ class Bubble extends StatelessWidget {
   const Bubble(
     this.m, {
     super.key, required this.mine, required this.first, required this.last, required this.group, required this.notes, required this.who, required this.quote, //
-    this.photos = const [], this.gone = 0, required this.names, required this.canVote, required this.showStatus, required this.onMenu, required this.onPhotoMenu, required this.onReply, required this.onQuote, required this.onReacts,
+    this.photos = const [], this.gone = 0, this.fresh = false, required this.names, required this.canVote, required this.showStatus, required this.onMenu, required this.onPhotoMenu, required this.onReply, required this.onQuote, required this.onReacts,
   });
   final Msg m;
 
   /// All of an album, when this is the newest photo of one.
   final List<Msg> photos;
+
+  /// Came in just now.
+  final bool fresh;
 
   /// How many deleted messages this stands for.
   final int gone;
@@ -718,7 +724,7 @@ class Bubble extends StatelessWidget {
     final corners = BorderRadius.only(topLeft: mine || first ? wideR : near, bottomLeft: mine || last ? wideR : near, topRight: !mine || first ? wideR : near, bottomRight: !mine || last ? wideR : near);
 
     Widget surface() => large
-        ? Text(m.text, style: const TextStyle(fontSize: 38, height: 1.25))
+        ? Builder(builder: (c) => GestureDetector(excludeFromSemantics: true, onTap: () => burst(c, m.text.trim().characters.first), child: Text(m.text, style: const TextStyle(fontSize: 38, height: 1.25))))
         : Container(
             constraints: BoxConstraints(minWidth: kinds.isEmpty ? 0 : 26 + 30.0 * kinds.length),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -759,16 +765,25 @@ class Bubble extends StatelessWidget {
         ]),
       ),
     );
-    if (kinds.isNotEmpty) {
-      // Reactions sit on the lower edge, cut out with a ring of the page colour.
-      body = Stack(children: [
-        Padding(padding: const EdgeInsets.only(bottom: 15), child: body),
+    if (m.kind == 'text' && !large && canVote) {
+      final inner = body;
+      body = Builder(builder: (c) => DoubleTap(
+        // Only ever adds a heart. Tapping the heart itself takes it back.
+        onTap: () => m.reacts[App.i.engine.uid] == '❤️' ? burst(c, '❤️') : attempt(c, () => App.i.engine.react(m.id, '❤️')),
+        child: inner,
+      ));
+    }
+    // Reactions sit on the lower edge, cut out with a ring of the page colour.
+    // Built the same way without any, so a first one does not reset the message.
+    body = Stack(children: [
+      Padding(padding: EdgeInsets.only(bottom: kinds.isEmpty ? 0 : 15), child: body),
+      if (kinds.isNotEmpty)
         Positioned(
           bottom: 0, left: mine ? null : 10, right: mine ? 10 : null, //
           child: Row(mainAxisSize: MainAxisSize.min, children: [for (final e in kinds) _Reaction(m, e, onReacts)]),
         ),
-      ]);
-    }
+    ]);
+    body = Cheer(reacts: m.reacts, arriving: large && fresh ? m.text.trim().characters.first : null, child: body);
     if (wide && !deleted) body = _Hover(mine: mine, onReply: onReply, onMenu: onMenu, child: body);
 
     return Dismissible(
@@ -1047,6 +1062,11 @@ class _Fresh extends StatelessWidget {
               chat.isNotes ? 'Lists, links, photos: anything you want to keep. Only your own devices can read what you write here.' : waiting ? 'Waiting for them to accept. You can write now, and they will see it once they do.' : 'Messages and calls here are end-to-end encrypted. Only the people in this chat can read or hear them.',
               textAlign: TextAlign.center, style: x.bodySmall!.copyWith(color: t.quiet), //
             ),
+            if (!chat.isNotes && _ChatScreenState._writable(chat))
+              Padding(
+                padding: const EdgeInsets.only(top: 18),
+                child: OutlinedButton(onPressed: () => attempt(context, () => App.i.engine.sendText(chat.id, '👋')), child: const Text('Wave 👋')),
+              ),
           ]),
         ),
       ),
@@ -1470,9 +1490,15 @@ class _ComposerState extends State<Composer> {
       const Pick(LucideIcons.image, 'Photos', 0),
       if (!kIsWeb) const Pick(LucideIcons.camera, 'Take a photo', 1),
       const Pick(LucideIcons.paperclip, 'File', 2),
+      const Pick(LucideIcons.brush, 'Drawing', 4),
       const Pick(LucideIcons.chartBarBig, 'Poll', 3),
     ]);
     if (pick == null || !mounted) return;
+    if (pick == 4) {
+      final png = await go<Uint8List>(context, const DrawPad());
+      if (png != null) await _offer([(name: 'Drawing.png', mime: 'image/png', data: png)]);
+      return;
+    }
     if (pick == 3) {
       if (await go<bool>(context, NewPoll(widget.chat.id)) ?? false) widget.onSent();
       return;

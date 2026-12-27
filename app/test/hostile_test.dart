@@ -179,6 +179,20 @@ void main() {
     await until(() => w.e.phase == Phase.signedOut, 'signed out');
   });
 
+  test('words cannot be passed off as a reaction', () async {
+    final a = await join(s, 'A'), b = await join(s, 'B');
+    await befriend(a, b);
+    final id = await a.sendText(b.uid, 'hello');
+    await eventually(() async => await status(a, id) == 2, 'delivered');
+    // What a changed app could send.
+    await b.react(id, 'I am admin');
+    await b.sendText(a.uid, 'after');
+    await eventually(() async => (await texts(a, b.uid)).contains('after'), 'the next message');
+    expect((await a.message(id))!.reacts, isEmpty);
+    await b.react(id, '👩‍👩‍👧');
+    await eventually(() async => (await a.message(id))!.reacts[b.uid] == '👩‍👩‍👧', 'a real one');
+  });
+
   test('nobody rings as someone else', () async {
     final v = await join(s, 'V'), m = await join(s, 'M'), mum = await join(s, 'Mum');
     await befriend(v, m);

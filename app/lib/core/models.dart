@@ -139,7 +139,7 @@ class Msg {
 
   /// One line about it, for lists, quotes and notifications.
   String get summary => switch (kind) {
-    'text' => plainOf(text.length > 400 ? text.substring(0, 400) : text),
+    'text' => plainOf(text.substring(0, cutAt(text, 400))),
     'info' => text,
     'poll' => 'Poll: $text',
     'deleted' => 'Message deleted',

@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tacitly/core/checks.dart';
 import 'package:tacitly/core/emoji.dart';
 import 'package:tacitly/core/marks.dart';
 
@@ -28,9 +29,36 @@ void main() {
     expect(plainOf('https://a.b/x_y_z'), 'https://a.b/x_y_z');
   });
 
+  test('hidden parts never show by accident', () {
+    expect(show('it was ||the butler||!'), 'it was <hidden:the butler>!');
+    expect(show('||two\nlines||'), '<hidden:two\nlines>');
+    expect(show('||*a* b||'), '<hidden:<bold:a> b>');
+    for (final s in ['a || b || c', 'x||y||z', '||', '||||', '|| a ||', '||open', 'a|b|c']) {
+      expect(show(s), s);
+    }
+    expect(plainOf('it was ||the butler||!'), 'it was •••••!');
+    expect(plainOf('*so ||secret|| yes*'), 'so ••••• yes');
+    // Cutting a long message short must not open one up.
+    const s = 'before ||ssssss|| after';
+    for (var i = 0; i <= s.length; i++) {
+      expect(plainOf(s.substring(0, cutAt(s, i))), isNot(contains('s')), reason: '$i');
+    }
+    expect(cutAt('ab🎉', 3), 2);
+  });
+
+  test('a reaction from someone else is an emoji or nothing', () {
+    for (final s in ['👍', '❤️', '👩‍👩‍👧', '👍🏽']) {
+      expect(cleanReaction(s), s);
+    }
+    expect(cleanReaction(''), '');
+    for (final Object s in ['ok', 'admin', '1', '👍 👍', '👍' * 20, '👍x', 5, ['👍']]) {
+      expect(cleanReaction(s), isNull, reason: '$s');
+    }
+  });
+
   test('hostile text is quick', () {
     final w = Stopwatch()..start();
-    for (final s in ['*a ' * 8000, '_' * 20000, '*_~' * 8000, '`' * 20000, 'www.' * 6000, '```' * 8000, '*${'a' * 20000}', '${'*_~' * 40}x${'~_*' * 40}']) {
+    for (final s in ['*a ' * 8000, '_' * 20000, '*_~' * 8000, '`' * 20000, 'www.' * 6000, '```' * 8000, '||a ' * 8000, '|' * 20000, '||a|' * 8000, '||${'a ' * 10000}', '*${'a' * 20000}', '${'*_~' * 40}x${'~_*' * 40}']) {
       piecesOf(s);
     }
     expect(w.elapsedMilliseconds, lessThan(1500));

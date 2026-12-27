@@ -7,7 +7,7 @@ import '../core/marks.dart';
 import 'widgets.dart';
 
 /// Message text: links open, and *bold*, _italic_, ~strike~ and `code` show as
-/// such. Very long messages are folded.
+/// such. ||Hidden|| parts show once tapped. Very long messages are folded.
 class Words extends StatefulWidget {
   const Words(this.text, {super.key, required this.style, this.named = const {}, this.us});
   final String text;
@@ -26,7 +26,7 @@ class _WordsState extends State<Words> {
   static const _fold = 900, _lines = 22;
   final _taps = <TapGestureRecognizer>[];
   late InlineSpan _span;
-  bool _open = false, _long = false;
+  bool _open = false, _long = false, _shown = false;
 
   RegExp? _names;
   List<InlineSpan> _withNames(String s) {
@@ -62,6 +62,16 @@ class _WordsState extends State<Words> {
         return within(const TextStyle(fontStyle: FontStyle.italic));
       case Look.strike:
         return within(TextStyle(decoration: TextDecoration.lineThrough, decorationColor: fg));
+      case Look.hidden:
+        final over = TextStyle(backgroundColor: fg.withValues(alpha: _shown ? .1 : .2));
+        if (_shown) return within(over);
+        final tap = TapGestureRecognizer()..onTap = () => setState(() {
+          _shown = true;
+          _build();
+        });
+        _taps.add(tap);
+        // The real text is not even laid out until it is asked for.
+        return TextSpan(text: ' ${'•' * p.text.length.clamp(4, 12)} ', semanticsLabel: 'Hidden text', recognizer: tap, style: over);
     }
   }
 
@@ -80,8 +90,7 @@ class _WordsState extends State<Words> {
       }
       final space = s.lastIndexOf(' ', end - 1 < 0 ? 0 : end - 1);
       if (end < s.length && space > end - 60) end = space;
-      if (end > 0 && (s.codeUnitAt(end - 1) & 0xfc00) == 0xd800) end--; // Never half an emoji.
-      s = '${s.substring(0, end)}…';
+      s = '${s.substring(0, cutAt(s, end))}…';
     }
     _span = TextSpan(style: widget.style, children: [for (final p in piecesOf(s)) _make(p)]);
   }
@@ -95,6 +104,7 @@ class _WordsState extends State<Words> {
   @override
   void didUpdateWidget(Words old) {
     super.didUpdateWidget(old);
+    if (old.text != widget.text) _shown = false;
     if (old.text != widget.text || old.style != widget.style) _build();
   }
 

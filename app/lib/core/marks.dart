@@ -1,6 +1,6 @@
 /// Pieces of a message with a style of their own. Links are found first where
 /// both would match, so an address with underscores stays whole.
-enum Look { plain, link, block, code, bold, italic, strike }
+enum Look { plain, link, block, code, bold, italic, strike, hidden }
 
 class Piece {
   const Piece(this.kind, this.text, [this.inner = const []]);
@@ -9,13 +9,28 @@ class Piece {
   final List<Piece> inner;
 }
 
+const _hiddenMark = r'(?<![\w|])\|\|(?=[^\s|])([^|]*[^\s|])\|\|(?![\w|])';
+final _hidden = RegExp(_hiddenMark);
+
+/// Where to cut [s] so that it is no longer than [end], and no hidden part or
+/// emoji is left half open. Half a hidden part would be shown to everyone.
+int cutAt(String s, int end) {
+  if (end >= s.length) return s.length;
+  for (final m in _hidden.allMatches(s)) {
+    if (m.start >= end) break;
+    if (m.end > end) return m.start;
+  }
+  return end > 0 && (s.codeUnitAt(end - 1) & 0xfc00) == 0xd800 ? end - 1 : end;
+}
+
 final _marks = RegExp(
   r'((?:https?://|www\.)[^\s<>"]*[^\s<>".,;:!?)\]}’”*~])' // 1 link
   r'|```\n?([^`]+?)\n?```' // 2 block
   r'|`([^`\n]+)`' // 3 code
   r'|(?<![\w*])\*(?=[^\s*])([^*\n]*[^\s*])\*(?![\w*])' // 4 bold
   r'|(?<![\w_])_(?=[^\s_])([^_\n]*[^\s_])_(?![\w_])' // 5 italic
-  r'|(?<![\w~])~(?=[^\s~])([^~\n]*[^\s~])~(?![\w~])', // 6 strike
+  r'|(?<![\w~])~(?=[^\s~])([^~\n]*[^\s~])~(?![\w~])' // 6 strike
+  '|$_hiddenMark', // 7 hidden
   caseSensitive: false,
 );
 
@@ -28,7 +43,7 @@ List<Piece> piecesOf(String s, [int depth = 0]) {
   }
 
   for (final m in _marks.allMatches(s)) {
-    final g = [for (var i = 1; i <= 6; i++) m[i]], i = g.indexWhere((v) => v != null);
+    final g = [for (var i = 1; i <= 7; i++) m[i]], i = g.indexWhere((v) => v != null);
     final kind = Look.values[i + 1], text = g[i]!;
     plain(m.start);
     at = m.end;
@@ -52,6 +67,7 @@ Set<String> namesFound(String s, Iterable<String> names) =>
     s.contains('@') ? {...?namesPattern(names)?.allMatches(s).map((m) => m[1]!)} : const {};
 
 /// The same text with the marks taken out, for previews and notifications.
+/// Hidden parts stay hidden there.
 String plainOf(String s) => s.contains(_mark) ? piecesOf(s).map(_flat).join() : s;
-final _mark = RegExp('[*_~`]');
-String _flat(Piece p) => p.inner.isEmpty ? p.text : p.inner.map(_flat).join();
+final _mark = RegExp('[*_~`|]');
+String _flat(Piece p) => p.kind == Look.hidden ? '•••••' : p.inner.isEmpty ? p.text : p.inner.map(_flat).join();

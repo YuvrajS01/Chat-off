@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'crypto.dart';
+import 'emoji.dart';
 import 'models.dart';
 import 'photo.dart';
 
@@ -133,3 +134,7 @@ GroupState? cleanGroup(Object? g, int maxGroup) {
   if (members.length > maxGroup) return null;
   return GroupState(g['id'] as String, cleanName(g['name']), members, g['ver'] as int);
 }
+
+/// A reaction from someone else: an emoji, or empty to take it back. Null for
+/// anything else, so words cannot be stuck to a message.
+String? cleanReaction(Object? v) => v == null || v == '' ? '' : (v is String && v.length <= 24 && !v.contains(RegExp(r'\s')) && onlyEmoji(v) ? v : null);

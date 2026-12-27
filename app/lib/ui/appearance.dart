@@ -1,3 +1,6 @@
+import 'dart:math';
+import 'dart:ui' show PointMode;
+
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -7,49 +10,100 @@ import 'widgets.dart';
 
 /// What is drawn behind messages.
 enum Backdrop {
-  plain('Plain'),
+  doodles('Doodles'),
   dots('Dots'),
-  grid('Grid');
+  grid('Grid'),
+  plain('Plain');
 
   const Backdrop(this.label);
   final String label;
 }
 
 /// The page colour of a chat with the chosen pattern on it. The pattern stays
-/// put while messages scroll over it.
+/// put while messages scroll over it, and is not drawn again for that.
 class ChatBackdrop extends StatelessWidget {
   const ChatBackdrop({super.key, required this.child});
   final Widget child;
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: App.i.backdrop,
-    builder: (c, b, child) => CustomPaint(painter: _Pattern(b, Tone.of(c).ink.withValues(alpha: b == Backdrop.dots ? .13 : .05)), child: child),
-    child: child,
-  );
+  Widget build(BuildContext context) => Stack(children: [
+    Positioned.fill(
+      child: ValueListenableBuilder(
+        valueListenable: App.i.backdrop,
+        builder: (c, b, _) => b == Backdrop.plain ? const SizedBox.shrink() : RepaintBoundary(child: CustomPaint(painter: _Pattern(b, Tone.of(c).ink.withValues(alpha: switch (b) { Backdrop.dots => .13, Backdrop.doodles => .06, _ => .05 })))),
+      ),
+    ),
+    child,
+  ]);
 }
 
 class _Pattern extends CustomPainter {
   const _Pattern(this.kind, this.color);
   final Backdrop kind;
   final Color color;
+
+  /// Small line drawings, each about 24 across and around its own middle.
+  static final _doodles = [
+    // A speech bubble, a heart, a star, a squiggle, a ring, a kite, a sun, a cup.
+    Path()..addRRect(RRect.fromRectAndCorners(const Rect.fromLTWH(-10, -10, 20, 18), topLeft: const Radius.circular(9), topRight: const Radius.circular(9), bottomRight: const Radius.circular(9), bottomLeft: const Radius.circular(2))),
+    Path()..moveTo(0, 9)..cubicTo(-14, -1, -9, -12, 0, -5)..cubicTo(9, -12, 14, -1, 0, 9),
+    () {
+      final p = Path();
+      for (var i = 0; i < 10; i++) {
+        final a = -pi / 2 + i * pi / 5, r = i.isEven ? 10.0 : 4.6;
+        i == 0 ? p.moveTo(cos(a) * r, sin(a) * r) : p.lineTo(cos(a) * r, sin(a) * r);
+      }
+      return p..close();
+    }(),
+    Path()..moveTo(-12, 0)..quadraticBezierTo(-8, -8, -4, 0)..quadraticBezierTo(0, 8, 4, 0)..quadraticBezierTo(8, -8, 12, 0),
+    Path()..addOval(const Rect.fromLTWH(-6, -6, 12, 12)),
+    Path()..moveTo(-11, 1)..lineTo(11, -9)..lineTo(3, 10)..lineTo(-1, 3)..close()..moveTo(-1, 3)..lineTo(11, -9),
+    () {
+      final p = Path()..addOval(const Rect.fromLTWH(-4.5, -4.5, 9, 9));
+      for (var i = 0; i < 8; i++) {
+        final d = Offset(cos(i * pi / 4), sin(i * pi / 4));
+        p..moveTo(d.dx * 8, d.dy * 8)..lineTo(d.dx * 11, d.dy * 11);
+      }
+      return p;
+    }(),
+    Path()..moveTo(-9, -5)..lineTo(-7, 8)..lineTo(4, 8)..lineTo(6, -5)..close()..moveTo(6, -2)..quadraticBezierTo(13, 0, 5, 5),
+  ];
+
   @override
   void paint(Canvas c, Size s) {
-    if (kind == Backdrop.plain) return;
-    final p = Paint()..color = color, step = kind == Backdrop.dots ? 22.0 : 32.0;
+    final p = Paint()..color = color;
     c.clipRect(Offset.zero & s);
-    if (kind == Backdrop.dots) {
-      for (var y = step / 2; y < s.height; y += step) {
-        for (var x = step / 2; x < s.width; x += step) {
-          c.drawCircle(Offset(x, y), 1, p);
+    switch (kind) {
+      case Backdrop.plain:
+        return;
+      case Backdrop.doodles:
+        p
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.5
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round;
+        const step = 62.0;
+        for (var j = 0; j * step < s.height + step; j++) {
+          for (var i = 0; i * step < s.width + step; i++) {
+            final n = i * 5 + j * 3;
+            c
+              ..save()
+              ..translate((i + (j.isOdd ? .5 : 0)) * step + 14, j * step + 26 + (i % 3) * 7)
+              ..rotate((n * 7 % 9 - 4) * .11)
+              ..drawPath(_doodles[n % _doodles.length], p)
+              ..restore();
+          }
         }
-      }
-      return;
-    }
-    for (var x = step; x < s.width; x += step) {
-      c.drawRect(Rect.fromLTWH(x, 0, 1, s.height), p);
-    }
-    for (var y = step; y < s.height; y += step) {
-      c.drawRect(Rect.fromLTWH(0, y, s.width, 1), p);
+      case Backdrop.dots:
+        const step = 22.0;
+        c.drawPoints(PointMode.points, [for (var y = step / 2; y < s.height; y += step) for (var x = step / 2; x < s.width; x += step) Offset(x, y)], p..strokeWidth = 2..strokeCap = StrokeCap.round);
+      case Backdrop.grid:
+        const step = 32.0;
+        for (var x = step; x < s.width; x += step) {
+          c.drawRect(Rect.fromLTWH(x, 0, 1, s.height), p);
+        }
+        for (var y = step; y < s.height; y += step) {
+          c.drawRect(Rect.fromLTWH(0, y, s.width, 1), p);
+        }
     }
   }
 
@@ -61,7 +115,7 @@ class Appearance extends StatelessWidget {
   const Appearance({super.key});
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([App.i.themeMode, App.i.accent, App.i.textSize, App.i.backdrop]),
+    listenable: Listenable.merge([App.i.themeMode, App.i.accent, App.i.textSize, App.i.backdrop, App.i.faces]),
     builder: (c, _) {
       final a = App.i, t = Tone.of(c), x = Theme.of(c).textTheme, accent = a.accent.value, at = App.textSizes.indexOf(a.textSize.value);
       return Panel(title: 'Appearance', children: [
@@ -122,11 +176,17 @@ class Appearance extends StatelessWidget {
             ]),
           ),
         ]),
+        Group(title: 'People without a photo', children: [
+          Padding(
+            padding: const EdgeInsets.all(14),
+            child: _Choice(const [(true, LucideIcons.smile, 'Faces'), (false, LucideIcons.type, 'Letters')], now: a.faces.value, onPick: a.setFaces),
+          ),
+        ]),
         Group(title: 'Chat background', children: [
           Padding(
             padding: const EdgeInsets.all(14),
             child: _Choice(
-              const [(Backdrop.plain, LucideIcons.square, 'Plain'), (Backdrop.dots, LucideIcons.grip, 'Dots'), (Backdrop.grid, LucideIcons.grid3x3, 'Grid')],
+              [for (final b in Backdrop.values) (b, null, b.label)],
               now: a.backdrop.value, onPick: a.setBackdrop, //
             ),
           ),
@@ -139,7 +199,7 @@ class Appearance extends StatelessWidget {
 /// One of a few, side by side.
 class _Choice<T> extends StatelessWidget {
   const _Choice(this.all, {required this.now, required this.onPick});
-  final List<(T, IconData, String)> all;
+  final List<(T, IconData?, String)> all;
   final T now;
   final void Function(T) onPick;
   @override
@@ -160,8 +220,7 @@ class _Choice<T> extends StatelessWidget {
                   constraints: const BoxConstraints(minHeight: 36), padding: const EdgeInsets.symmetric(vertical: 6), //
                   decoration: now == v ? BoxDecoration(color: t.dark ? const Color(0xFF3A3A3A) : t.paper, borderRadius: BorderRadius.circular(8), boxShadow: const [BoxShadow(color: Color(0x1A000000), blurRadius: 3, offset: Offset(0, 1))]) : null,
                   child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                    Icon(icon, size: 16, color: now == v ? t.ink : t.quiet),
-                    const SizedBox(width: 7),
+                    if (icon != null) Padding(padding: const EdgeInsets.only(right: 7), child: Icon(icon, size: 16, color: now == v ? t.ink : t.quiet)),
                     Flexible(child: Text(label, overflow: TextOverflow.ellipsis, style: x.labelMedium!.copyWith(color: now == v ? t.ink : t.quiet))),
                   ]),
                 ),
@@ -195,7 +254,10 @@ class _Preview extends StatelessWidget {
       child: ChatBackdrop(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 18),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [say('Did you find the tent?'), say('Yes, it was in the garage', mine: true), say('Then we leave at nine')]),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            say('Did you find the tent?'), say('Yes, it was in the garage', mine: true), //
+            Row(crossAxisAlignment: CrossAxisAlignment.end, children: [const Avatar('Asha', size: 30), const SizedBox(width: 8), Flexible(child: say('Then we leave at nine'))]),
+          ]),
         ),
       ),
     );

@@ -14,6 +14,7 @@ import 'details.dart';
 import 'help.dart';
 import 'settings.dart';
 import 'starred.dart';
+import 'play.dart';
 import 'theme.dart';
 import 'typing.dart';
 import 'widgets.dart';
@@ -446,7 +447,15 @@ class _ChatListState extends State<ChatList> {
                 if (i < requests.length) return _Request(requests[i]);
                 i -= requests.length;
                 if (i < shown.length) return _Row(shown[i], key: ValueKey(shown[i].id), selected: shown[i].id == selected, wide: wide);
-                if (shown.isEmpty && by != _Show.all) return Padding(padding: const EdgeInsets.all(28), child: Text(by == _Show.unread ? 'You are all caught up' : 'Nothing here', textAlign: TextAlign.center, style: x.bodySmall));
+                if (shown.isEmpty && by != _Show.all) {
+                  return Padding(
+                    padding: const EdgeInsets.all(28),
+                    child: Column(children: [
+                      if (by == _Show.unread) const Padding(padding: EdgeInsets.fromLTRB(0, 24, 0, 14), child: Pals(size: 72, emoji: '🎉')),
+                      Text(by == _Show.unread ? 'You are all caught up' : 'Nothing here', textAlign: TextAlign.center, style: x.bodySmall),
+                    ]),
+                  );
+                }
                 return away.isEmpty || by != _Show.all ? const SizedBox.shrink() : _Away(away, wide: wide);
               },
             );
@@ -587,12 +596,8 @@ class _Empty extends StatelessWidget {
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(28, 0, 28, 72),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Container(
-            width: 52, height: 52, //
-            decoration: BoxDecoration(color: t.raised, borderRadius: BorderRadius.circular(14), border: Border.all(color: t.line), boxShadow: [t.shadow.last]),
-            child: Icon(LucideIcons.userPlus, size: 22, color: t.ink),
-          ),
-          const SizedBox(height: 20),
+          const Pals(),
+          const SizedBox(height: 22),
           Text('Add your first contact', textAlign: TextAlign.center, style: x.titleLarge),
           const SizedBox(height: 6),
           Text('Send them your link, or let them scan your code if you are together.', textAlign: TextAlign.center, style: x.bodyMedium!.copyWith(color: t.quiet)),
@@ -639,7 +644,7 @@ class Archived extends StatelessWidget {
       builder: (c, all) {
         final away = [for (final k in all) if (k.archived) k];
         final note = Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 14), child: Text(away.isEmpty ? 'Nothing here. Hold a chat, or right-click it, to put it away.' : 'A new message brings a chat back to your list, unless it is muted.', style: Theme.of(c).textTheme.bodySmall));
-        return Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [note, for (final k in away) _Row(k, selected: false, wide: false)]));
+        return Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [note, for (final k in away) Semantics(container: true, child: _Row(k, selected: false, wide: false))]));
       },
     ),
   ]);

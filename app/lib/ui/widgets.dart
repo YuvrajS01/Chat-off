@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../app.dart';
 import '../core/models.dart' show notesTitle;
 import '../core/relay.dart';
+import 'play.dart';
 import 'theme.dart';
 
 /// Rebuilds from local data whenever the engine reports a change.
@@ -113,7 +114,7 @@ class _MarkPainter extends CustomPainter {
   bool shouldRepaint(_MarkPainter o) => o.color != color;
 }
 
-/// People are round and groups are square. [id] picks the tint.
+/// People are round and groups are square. [id] picks the tint and the face.
 class Avatar extends StatelessWidget {
   const Avatar(this.name, {super.key, this.id = '', this.size = 40, this.group = false});
   final String name, id;
@@ -144,6 +145,21 @@ class Avatar extends StatelessWidget {
         child: Icon(LucideIcons.bookmark, size: size * .44, color: tint.front),
       );
     }
+    if (group) return _letters(tint);
+    return ValueListenableBuilder(
+      valueListenable: App.i.faces,
+      builder: (_, faces, _) => faces
+          ? ExcludeSemantics(
+              child: DecoratedBox(
+                decoration: BoxDecoration(color: tint.back, shape: BoxShape.circle),
+                child: CustomPaint(size: Size.square(size), painter: FacePainter(id.isEmpty ? name : id, tint.front, tint.back)),
+              ),
+            )
+          : _letters(tint),
+    );
+  }
+
+  Widget _letters(({Color back, Color front}) tint) {
     // Brackets and other marks make poor initials.
     final plain = name.replaceAll(RegExp(r'[()\[\]{}<>"“”‘’.,_\-]+'), ' ').trim();
     final words = plain.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();

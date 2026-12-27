@@ -905,7 +905,9 @@ class Engine {
         await _tombstone(await _stored(from, m['id']), from);
       case 'react':
         if (!await _canSee(from, m['id'] as String)) return after;
-        await _react(m['id'] as String, from, m['e'] as String? ?? '');
+        final face = cleanReaction(m['e']);
+        if (face == null) return after;
+        await _react(m['id'] as String, from, face);
       case 'vote':
         if (!await _canSee(from, m['id'] as String)) return after;
         await _vote(m['id'] as String, from, m['p']);
@@ -1011,7 +1013,7 @@ class Engine {
   Future<void> _react(String id, String who, String e) => e.isEmpty
       ? db.run('DELETE FROM reacts WHERE msg=? AND uid=?', [id, who])
       : db.run('INSERT INTO reacts VALUES(?,?,?) ON CONFLICT(msg,uid) DO UPDATE SET emoji=excluded.emoji', [
-          id, who, e.length > 16 ? e.substring(0, 16) : e, //
+          id, who, e, //
         ]);
 
   Future<void> _vote(String id, String who, Object? picks) async {
