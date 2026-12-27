@@ -168,6 +168,8 @@ Future<void> keepAlive({required bool mesh, required bool call}) async {
   if (Platform.isAndroid) await _system.invokeMethod('keepAlive', {'mesh': mesh, 'call': call}).catchError((_) {});
 }
 
+Future<bool> phoneLocked() async => Platform.isAndroid && (await _system.invokeMethod<bool>('locked').catchError((_) => false) ?? false);
+
 /// True when the phone is locked, so that only the call may show.
 Future<bool> overLockScreen(bool on) async =>
     Platform.isAndroid && (await _system.invokeMethod<bool>('overLockScreen', on).catchError((_) => false) ?? false);

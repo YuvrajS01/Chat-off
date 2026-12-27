@@ -84,6 +84,10 @@ Map<String, dynamic>? cleanBody(Object? kind, Object? body, int maxText) {
     if (l == Luck.pick && opts.length < 2 || v.any((i) => i is! int || i < 0 || i >= sides)) return null;
     return {'text': cleanLine(body['text'], 300), 'g': l.name, 'v': [...v], if (opts.isNotEmpty) 'opts': opts};
   }
+  if (kind == 'ask') {
+    final q = cleanLine(body['text'], 300);
+    return q.isEmpty ? null : {'text': q};
+  }
   if (kind == 'poll') {
     final opts = _choices(body['opts']), q = cleanLine(body['text'], 300);
     if (q.isEmpty || opts.length < 2) return null;

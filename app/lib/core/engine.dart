@@ -46,6 +46,7 @@ enum _Got { done, later, broken }
 
 const maxGroup = 50;
 const maxText = 16000;
+const maxAnswer = 1000;
 const _day = 86400000;
 
 class Engine {
@@ -691,11 +692,54 @@ class Engine {
 
   // ------------------------------------------------------------------ receive
 
-  Future<void> _onMessages(List<({int seq, String body, int? age})> msgs) async {
+  List<CallSignal>? _heldCalls;
+
+  /// Passes on what calls say. While we catch up it is held back, because most
+  /// of it is out of date by then, and answering it all would take far longer
+  /// than reading it. Someone ringing or hanging up is never kept waiting.
+  void _heard(CallSignal s) {
+    final held = _heldCalls;
+    if (held == null) return _calls.add(s);
+    held.add(s);
+    if (const {'ring', 'end'}.contains(s.data['a'])) _releaseCalls();
+  }
+
+  void _releaseCalls() {
+    final held = _heldCalls;
+    if (held == null || held.isEmpty) return;
+    _heldCalls = [];
+    stillTrue(held).forEach(_calls.add);
+  }
+
+  /// One batch after another, even when a new connection brings the next while
+  /// we are still busy. Order matters: a message, then the word to delete it.
+  Future<void> _onMessages(List<({int seq, String body, int? age})> msgs) => _batches.run(() => _batch(msgs));
+  final _batches = Lock();
+
+  Future<void> _batch(List<({int seq, String body, int? age})> msgs) async {
+    if (msgs.length > 1) _heldCalls = [];
+    try {
+      await _takeAll(msgs);
+    } finally {
+      _releaseCalls();
+      _heldCalls = null;
+    }
+  }
+
+  Future<void> _takeAll(List<({int seq, String body, int? age})> msgs) async {
     final from = relay;
     final done = <int>[];
-    for (final m in msgs) {
-      if (await _take(m.body, age: m.age) == _Got.broken) {
+    // Several in one go. Taking turns with what we send ourselves, one by one,
+    // made catching up during a call take half a minute.
+    for (var i = 0; i < msgs.length; i += 20) {
+      final got = await _lock.run(() async {
+        for (final m in msgs.skip(i).take(20)) {
+          if (await _takeOne(m.body, age: m.age) == _Got.broken) return false;
+          done.add(m.seq);
+        }
+        return true;
+      });
+      if (!got) {
         // Our storage is full or damaged. Not acknowledged, so the relay keeps
         // the rest until we come back for it.
         problem = 'storage';
@@ -707,7 +751,6 @@ class Engine {
         });
         return;
       }
-      done.add(m.seq);
     }
     from?.ack(done);
     pump();
@@ -716,7 +759,10 @@ class Engine {
   /// Processes one sealed envelope, from the relay or from the mesh.
   Future<void> receive(String body, {bool mesh = false}) => _take(body, mesh: mesh);
 
-  Future<_Got> _take(String body, {bool mesh = false, int? age, bool stash = true}) => _lock.run(() async {
+  Future<_Got> _take(String body, {bool mesh = false, bool stash = true}) => _lock.run(() => _takeOne(body, mesh: mesh, stash: stash));
+
+  /// The same for whoever holds the lock.
+  Future<_Got> _takeOne(String body, {bool mesh = false, int? age, bool stash = true}) async {
     for (var tries = 0; ; tries++) {
       try {
         await _open(body, mesh, age);
@@ -741,7 +787,7 @@ class Engine {
         if (tries > 0) return _Got.done;
       }
     }
-  });
+  }
 
   Future<void> _retryStash() async {
     for (final r in await db.all('SELECT * FROM stash ORDER BY id')) {
@@ -948,6 +994,17 @@ class Engine {
           await db.run('UPDATE chats SET later=1 WHERE id=?', [game.chat]);
           after.add(() => _incoming.add(game));
         }
+      case 'ans':
+        if (isKey(m['h']) && await _canSee(from, '${m['id']}')) await _promised(m['id'] as String, from, m['h'] as String);
+      case 'open':
+        final id = '${m['id']}';
+        if (!await _canSee(from, id) || !await _opened(id, from, m['s'], m['text'])) return after;
+        final q = await message(id);
+        // The first one is news. More of them in a group are not.
+        if (q != null && !self && q.given.entries.where((g) => g.key != uid && g.value != null).length == 1) {
+          await db.run('UPDATE chats SET later=1 WHERE id=?', [q.chat]);
+          after.add(() => _incoming.add(q));
+        }
       // Strangers start with a request, not by changing a chat we never had.
       case 'pin' || 'timer' when m['g'] == null && !const {'contact', 'out', 'in'}.contains(state):
         return after;
@@ -995,7 +1052,7 @@ class Engine {
         }
         // How long the relay held it is certain. Two phones' clocks may disagree.
         final sent = age != null ? now - age * 1000 : intIn(m['ts'], 0, now, now);
-        after.add(() => _calls.add(CallSignal(from, dev, call, DateTime.fromMillisecondsSinceEpoch(sent))));
+        after.add(() => _heard(CallSignal(from, dev, call, DateTime.fromMillisecondsSinceEpoch(sent))));
       case 'resync':
         // Asked for at most once an hour, so more often is meant to wear us out.
         if (now - int.parse(await db.get('rsin:$dev') ?? '0') < 600000) return after;
@@ -1062,6 +1119,7 @@ class Engine {
     if (await db.one("SELECT 1 AS x FROM msgs WHERE id=? AND kind='deleted'", [id]) != null) {
       await db.run('DELETE FROM reacts WHERE msg=?', [id]);
       await db.run('DELETE FROM votes WHERE msg=?', [id]);
+      await db.run('DELETE FROM answers WHERE msg=?', [id]);
       await files.delete(id);
     }
   }
@@ -1073,7 +1131,7 @@ class Engine {
         ]);
 
   /// Everything people can say, as opposed to notes the app makes itself.
-  static const _said = "('text','file','poll','game','luck')";
+  static const _said = "('text','file','poll','ask','game','luck')";
 
   /// A vote in a poll, or all of someone's moves in a game so far.
   Future<void> _vote(String id, String who, Object? picks) async {
@@ -1092,6 +1150,39 @@ class Engine {
     p.isEmpty
         ? await db.run('DELETE FROM votes WHERE msg=? AND uid=?', [id, who])
         : await db.run('INSERT OR REPLACE INTO votes VALUES(?,?,?)', [id, who, p.join(',')]);
+  }
+
+  /// Ties an answer to its question and to whoever gave it, so that nobody can
+  /// change theirs after reading ours, or pass off somebody else's.
+  static String _bound(String id, String who, String salt, String text) => b64(sha256(utf8.encode('tacitly-answer-v1|$id|$who|$salt|$text')));
+
+  Future<Json?> _answerOf(String id, String who) => db.one('SELECT * FROM answers WHERE msg=? AND uid=?', [id, who]);
+
+  /// Somebody has settled on an answer. Now they may read ours, if there is one.
+  Future<void> _promised(String id, String who, String hash) async {
+    if (who == uid || await db.one("SELECT 1 AS x FROM msgs WHERE id=? AND kind='ask'", [id]) == null || await _answerOf(id, who) != null) return;
+    await db.run('INSERT INTO answers(msg,uid,hash) VALUES(?,?,?)', [id, who, hash]);
+    final ours = await _answerOf(id, uid);
+    if (ours != null) await _job(who, {'t': 'open', 'id': id, 's': ours['salt'], 'text': ours['text']}, wake: 'msg');
+  }
+
+  /// The words behind an answer. False unless they are the ones promised.
+  Future<bool> _opened(String id, String who, Object? salt, Object? text) async {
+    if (salt is! String || salt.length > 64 || text is! String || text.trim().isEmpty || text.length > maxAnswer) return false;
+    final hash = _bound(id, who, salt, text);
+    // Their promise can get here before the question, and is lost then. They have
+    // not read ours yet, so this is as good.
+    if (await _answerOf(id, who) == null) await _promised(id, who, hash);
+    final r = await _answerOf(id, who);
+    if (r == null || r['text'] != null || hash != r['hash']) return false;
+    await db.run('UPDATE answers SET salt=?, text=? WHERE msg=? AND uid=?', [salt, text, id, who]);
+    return true;
+  }
+
+  Map<String, String?> _given(Iterable<Json> rows) {
+    // Should one come early, it stays covered until we have answered.
+    final may = rows.any((r) => r['uid'] == uid);
+    return {for (final r in rows) r['uid'] as String: may ? r['text'] as String? : null};
   }
 
   /// False when it is not a message of this chat, or was there already.
@@ -1542,6 +1633,9 @@ class Engine {
         await _star([for (final i in m['ids'] as List) i as String], m['on'] == 1);
       case 'vote':
         await _vote(m['id'] as String, uid, m['p']);
+      case 'ans':
+        final id = m['id'] as String, s = m['s'] as String, text = m['text'] as String;
+        await db.run('INSERT OR IGNORE INTO answers VALUES(?,?,?,?,?)', [id, uid, _bound(id, uid, s, text), s, text]);
       case 'pin':
         await _keepOnTop(m['chat'] as String, m['id']);
       case 'read':
@@ -1598,6 +1692,27 @@ class Engine {
     if (body == null) throw const FormatException('A poll needs a question and at least two different answers.');
     return _post(chat, 'poll', body);
   }
+
+  /// Asks something that everyone answers before they can read the others.
+  Future<String> askFirst(String chat, String question) {
+    final body = cleanBody('ask', {'text': question}, maxText);
+    if (body == null) throw const FormatException('Write a question first.');
+    return _post(chat, 'ask', body);
+  }
+
+  /// Our answer, which is final. Everyone hears that we have one, and those who
+  /// have settled on theirs get to read it.
+  Future<void> answer(String id, String text) => _act(() async {
+    final m = await message(id), s = cut(text.trim(), maxAnswer);
+    if (m == null || m.kind != 'ask' || s.isEmpty || m.given.containsKey(uid)) return;
+    final salt = b64(randomBytes(16)), hash = _bound(id, uid, salt, s);
+    await db.run('INSERT INTO answers VALUES(?,?,?,?,?)', [id, uid, hash, salt, s]);
+    await _broadcast(m.chat, {'t': 'ans', 'id': id, 'h': hash}, sync: {'k': 'ans', 'id': id, 's': salt, 'text': s});
+    final there = await _audience(m.chat);
+    for (final who in m.given.keys.where(there.contains)) {
+      await _job(who, {'t': 'open', 'id': id, 's': salt, 'text': s}, wake: 'msg');
+    }
+  });
 
   /// Invites [rival] to a game. They begin.
   Future<String> startGame(String chat, Game g, String rival) => _post(chat, 'game', cleanBody('game', {'g': g.name, 'b': rival}, maxText)!);
@@ -1909,7 +2024,7 @@ class Engine {
   }
 
   Future<void> _erase(List<String> ids) async {
-    for (final q in const ['DELETE FROM msgs WHERE id IN', 'DELETE FROM reacts WHERE msg IN', 'DELETE FROM receipts WHERE msg IN', 'DELETE FROM votes WHERE msg IN']) {
+    for (final q in const ['DELETE FROM msgs WHERE id IN', 'DELETE FROM reacts WHERE msg IN', 'DELETE FROM receipts WHERE msg IN', 'DELETE FROM votes WHERE msg IN', 'DELETE FROM answers WHERE msg IN']) {
       await _each(q, ids);
     }
     for (final id in ids) {
@@ -2104,7 +2219,7 @@ class Engine {
       for (final e in await db.all('SELECT uid,emoji FROM reacts WHERE msg=?', [id])) e['uid'] as String: e['emoji'] as String, //
     }, votes: {
       if (_counted.contains(r['kind'])) for (final v in await db.all('SELECT uid,picks FROM votes WHERE msg=?', [id])) v['uid'] as String: _picks(v), //
-    });
+    }, given: r['kind'] == 'ask' ? _given(await db.all('SELECT uid,text FROM answers WHERE msg=? ORDER BY uid', [id])) : const {});
   }
 
   static String _marks(int n) => List.filled(n, '?').join(',');
@@ -2173,7 +2288,11 @@ class Engine {
     for (final v in await _in('SELECT * FROM votes WHERE msg IN', [for (final r in rows) if (_counted.contains(r['kind'])) r['id'] as String])) {
       (vs[v['msg'] as String] ??= {})[v['uid'] as String] = _picks(v);
     }
-    return [for (final r in rows) Msg(r, reacts: rs[r['id']] ?? const {}, votes: vs[r['id']] ?? const {})];
+    final said = <String, List<Json>>{};
+    for (final a in await _in('SELECT * FROM answers WHERE msg IN', [for (final r in rows) if (r['kind'] == 'ask') r['id'] as String])) {
+      (said[a['msg'] as String] ??= []).add(a);
+    }
+    return [for (final r in rows) Msg(r, reacts: rs[r['id']] ?? const {}, votes: vs[r['id']] ?? const {}, given: _given(said[r['id']] ?? const []))];
   }
 
   /// Photos and files in a chat, newest first.
@@ -2504,6 +2623,7 @@ class Engine {
     'msgs': await db.all("SELECT * FROM msgs WHERE ts>? AND json_extract(body,'\$.up') IS NULL AND json_extract(body,'\$.once') IS NULL ORDER BY ts DESC LIMIT ?", [since, limit]),
     'reacts': await db.all('SELECT r.* FROM reacts r JOIN msgs m ON m.id=r.msg WHERE m.ts>?', [since]),
     'votes': await db.all('SELECT v.* FROM votes v JOIN msgs m ON m.id=v.msg WHERE m.ts>?', [since]),
+    'answers': await db.all('SELECT a.* FROM answers a JOIN msgs m ON m.id=a.msg WHERE m.ts>?', [since]),
     'photos': [for (final r in await db.all('SELECT * FROM photos')) {'id': r['id'], 'p': b64(r['data'] as Uint8List), 'at': r['ts']}],
   };
 
@@ -2513,6 +2633,7 @@ class Engine {
     'msgs': ['id', 'chat', 'sender', 'ts', 'kind', 'body', 'reply', 'status', 'ttl', 'expires', 'edited', 'star'],
     'reacts': ['msg', 'uid', 'emoji'],
     'votes': ['msg', 'uid', 'picks'],
+    'answers': ['msg', 'uid', 'hash', 'salt', 'text'],
   };
 
   /// For backups made before these existed.

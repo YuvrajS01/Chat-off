@@ -111,7 +111,7 @@ class Chat {
 }
 
 class Msg {
-  Msg(Map<String, dynamic> r, {this.reacts = const {}, this.votes = const {}})
+  Msg(Map<String, dynamic> r, {this.reacts = const {}, this.votes = const {}, this.given = const {}})
     : id = r['id'] as String,
       chat = r['chat'] as String,
       sender = r['sender'] as String,
@@ -143,6 +143,8 @@ class Msg {
   /// Marked to find again, which only we see.
   final bool starred;
   final Map<String, List<int>> votes; // uid to the choices they made
+  /// Who answered an `ask`, and what they said. Null while we may not read it.
+  final Map<String, String?> given;
 
   /// What can be chosen in a poll.
   List<String> get choices => (body['opts'] as List? ?? const []).cast<String>();
@@ -207,6 +209,7 @@ class Msg {
     'text' => plainOf(text.substring(0, cutAt(text, 400))),
     'info' => text,
     'poll' => 'Poll: $text',
+    'ask' => 'Question: $text',
     'game' => text,
     // Not how it went, or a notification would give it away.
     'luck' => text.isEmpty ? luck?.did ?? '' : '${luck?.did ?? ''}: $text',
@@ -225,6 +228,20 @@ class CallSignal {
   final String uid, device;
   final Map<String, dynamic> data;
   final DateTime sentAt;
+}
+
+/// Leaves out what later signals from the same device made pointless: an offer
+/// when a newer one follows, and anything about a connection they then ended.
+List<CallSignal> stillTrue(List<CallSignal> all) {
+  const link = {'offer', 'answer', 'ice', 'restart', 'now', 'cheer', 'rung', 'wait'};
+  final ended = <String>{}, offered = <String>{}, out = <CallSignal>[];
+  for (final s in all.reversed) {
+    final a = s.data['a'], who = '${s.uid} ${s.device} ${s.data['c']}';
+    if (link.contains(a) && ended.contains(who) || a == 'offer' && !offered.add(who)) continue;
+    if (a == 'end') ended.add(who);
+    out.add(s);
+  }
+  return out.reversed.toList();
 }
 
 /// Invite links carry the account key itself, so adding someone from one does

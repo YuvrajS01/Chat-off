@@ -11,7 +11,7 @@ class Db extends GeneratedDatabase {
   Iterable<TableInfo<Table, dynamic>> get allTables => const [];
 
   @override
-  int get schemaVersion => 9;
+  int get schemaVersion => 10;
 
   /// Keeps counting unread messages quick however long the history gets.
   static const _unread = 'CREATE INDEX msgs_unread ON msgs(chat, sender) WHERE status=0';
@@ -33,6 +33,10 @@ class Db extends GeneratedDatabase {
 
   /// Who chose what in a poll, as numbers with commas between them.
   static const _votes = 'CREATE TABLE votes(msg TEXT NOT NULL, uid TEXT NOT NULL, picks TEXT NOT NULL, PRIMARY KEY(msg,uid)) WITHOUT ROWID';
+
+  /// What people said to a question that is answered before it is read. hash is
+  /// known first, text only once we have answered too.
+  static const _answers = 'CREATE TABLE answers(msg TEXT NOT NULL, uid TEXT NOT NULL, hash TEXT NOT NULL, salt TEXT, text TEXT, PRIMARY KEY(msg,uid)) WITHOUT ROWID';
 
   static const _schema = [
     'CREATE TABLE kv(k TEXT PRIMARY KEY, v TEXT NOT NULL) WITHOUT ROWID',
@@ -57,6 +61,7 @@ class Db extends GeneratedDatabase {
     _capsules,
     _photos,
     _votes,
+    _answers,
     'CREATE INDEX msgs_expires ON msgs(expires) WHERE expires IS NOT NULL',
     'CREATE TABLE receipts(msg TEXT NOT NULL, uid TEXT NOT NULL, state INTEGER NOT NULL, PRIMARY KEY(msg,uid)) WITHOUT ROWID',
     'CREATE TABLE reacts(msg TEXT NOT NULL, uid TEXT NOT NULL, emoji TEXT NOT NULL, PRIMARY KEY(msg,uid)) WITHOUT ROWID',
@@ -109,6 +114,7 @@ class Db extends GeneratedDatabase {
         await customStatement(_calls);
       }
       if (from < 9) await customStatement(_capsules);
+      if (from < 10) await customStatement(_answers);
     },
   );
 
@@ -133,7 +139,7 @@ class Db extends GeneratedDatabase {
     return v == null ? {} : jsonDecode(v) as Map<String, dynamic>;
   }
 
-  static const _wipe = ['kv', 'peers', 'sessions', 'chats', 'msgs', 'receipts', 'reacts', 'jobs', 'seen', 'stash', 'files', 'photos', 'votes'];
+  static const _wipe = ['kv', 'peers', 'sessions', 'chats', 'msgs', 'receipts', 'reacts', 'jobs', 'seen', 'stash', 'files', 'photos', 'votes', 'answers'];
 
   Future<void> wipe() async {
     await transaction(() async {

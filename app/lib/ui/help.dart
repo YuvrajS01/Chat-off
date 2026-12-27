@@ -32,6 +32,7 @@ class Help extends StatelessWidget {
     ]),
     ('Handy to know', [
       (LucideIcons.atSign, 'How do I get someone’s attention in a group?', 'Write @ and pick their name. They are notified even if they muted the group, and an @ appears beside the chat in their list.'),
+      (LucideIcons.messagesSquare, 'What is a question to answer first?', 'Tap the plus next to the message field, then “Question”. Nobody can read an answer before giving their own. Your phone keeps yours back and sends it only to people who have answered, and an answer cannot be changed afterwards.'),
       (LucideIcons.chartBarBig, 'How do polls work?', 'Tap the plus next to the message field, then “Poll”. Tap an answer to vote, and tap it again to take your vote back. Everyone in the chat can see who voted for what.'),
       (LucideIcons.pin, 'How do I keep a message at the top?', 'Hold a message, or right-click it, and choose “Pin”. Everyone in the chat sees it at the top, and anyone in the chat can unpin it.'),
       (LucideIcons.calendar, 'How do I get back to a certain day?', 'Scroll up a little in a chat. The day appears at the top. Tap it and pick another.'),

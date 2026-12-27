@@ -34,6 +34,40 @@ void main() {
 
   Future<List<({bool missed, bool out})>> log(Engine e) async => [for (final m in await e.callLog()) (missed: m.body['missed'] == 1, out: m.sender == e.uid)];
 
+  test('what a call said while we were away is cut down to what still matters', () {
+    CallSignal say(String a, {String who = 'u', String dev = 'd', String c = 'c', int? r}) => CallSignal(who, dev, {'c': c, 'a': a, 'r': ?r}, DateTime(2026));
+    List<String> left(List<CallSignal> l) => [for (final s in stillTrue(l)) '${s.uid}${s.data['a']}${s.data['r'] ?? ''}'];
+    // Only the newest offer, with everything that is not one kept in order.
+    expect(left([say('offer', r: 1), say('ice'), say('offer', r: 2), say('ice'), say('now')]), ['uice', 'uoffer2', 'uice', 'unow']);
+    expect(left([say('ring'), say('offer', r: 1), say('ice'), say('end')]), ['uring', 'uend']);
+    // Nobody speaks for another person, device or call.
+    expect(left([say('offer', r: 1), say('end', who: 'v'), say('offer', dev: 'e', r: 2), say('end', c: 'x')]), ['uoffer1', 'vend', 'uoffer2', 'uend']);
+    // What follows an end is new.
+    expect(left([say('end'), say('ring'), say('offer', r: 1)]), ['uend', 'uring', 'uoffer1']);
+  });
+
+  test('hanging up while changing calls never leaves the microphone on', () async {
+    final a = await join(s, 'A'), b = await join(s, 'B'), c = await join(s, 'C');
+    await befriend(a, b);
+    await befriend(a, c);
+    final ca = _Quiet(a), cb = _Quiet(b), cc = _Quiet(c);
+    for (final x in [ca, cb, cc]) {
+      addTearDown(x.dispose);
+    }
+    await cb.start(a.uid, withVideo: false);
+    await until(() => ca.phase == CallPhase.ringing, 'rings');
+    await ca.accept();
+    await cc.start(a.uid, withVideo: true);
+    await until(() => ca.waiting != null, 'waits');
+    expect(ca.opened, 1);
+    // Before the first call has quite closed.
+    final change = ca.answerWaiting();
+    await ca.hangUp();
+    await change;
+    await nap();
+    expect([ca.opened, ca.phase, ca.id], [1, CallPhase.idle, null]);
+  });
+
   test('someone who calls during a call waits, and can be declined', () async {
     final a = await join(s, 'A'), b = await join(s, 'B'), c = await join(s, 'C');
     await befriend(a, b);

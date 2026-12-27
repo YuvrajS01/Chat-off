@@ -19,6 +19,7 @@ import '../core/marks.dart' show cleanLinks, plainOf;
 import '../core/models.dart';
 import '../core/photo.dart';
 import '../platform/platform.dart';
+import 'ask.dart';
 import 'appearance.dart' show ChatBackdrop, ChatLookPage, Looked;
 import 'calls.dart';
 import 'details.dart';
@@ -1074,7 +1075,7 @@ class Bubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Tone.of(context), x = Theme.of(context).textTheme, wide = isWide(context);
     final fg = mine ? t.onMine : t.ink;
-    final deleted = m.kind == 'deleted', poll = m.kind == 'poll', toy = m.board != null || m.luck != null || m.sealed, card = poll || toy || m.kind == 'file' && !m.isVoice, faces = group && !mine;
+    final deleted = m.kind == 'deleted', poll = m.kind == 'poll', toy = m.board != null || m.luck != null || m.sealed || m.kind == 'ask', card = poll || toy || m.kind == 'file' && !m.isVoice, faces = group && !mine;
     final large = m.kind == 'text' && !m.sealed && m.reply == null && m.text.trim().characters.length <= 3 && onlyEmoji(m.text);
     final width = Pane.of(context), side = mine ? CrossAxisAlignment.end : CrossAxisAlignment.start;
     final most = (width * .78 - (faces ? _gutter : 0)).clamp(180.0, 520.0);
@@ -1124,6 +1125,8 @@ class Bubble extends StatelessWidget {
             ),
           if (poll)
             PollCard(m, width: most.clamp(0, 340), names: names, onVoters: onReacts, canVote: canVote)
+          else if (m.kind == 'ask')
+            AskCard(m, width: most.clamp(0, 340), names: names, group: group, canAnswer: canVote)
           else if (m.board != null)
             GameCard(m, width: most.clamp(0, 328), names: names, canPlay: canVote)
           else if (m.luck != null)
@@ -2003,6 +2006,7 @@ class _ComposerState extends State<Composer> {
       const Pick(LucideIcons.paperclip, 'File', 2),
       const Pick(LucideIcons.brush, 'Drawing', 4),
       const Pick(LucideIcons.chartBarBig, 'Poll', 3),
+      if (!widget.chat.isNotes) Pick(LucideIcons.messagesSquare, wide ? 'A question everyone answers first' : 'Question', 7),
       Pick(LucideIcons.gamepad2, wide ? 'Play something' : 'Play', 5),
       if (_text.text.trim().isNotEmpty && widget.editing == null) Pick(LucideIcons.partyPopper, wide ? 'Other ways to send' : 'Send as', 6),
     ]);
@@ -2015,6 +2019,10 @@ class _ComposerState extends State<Composer> {
     if (pick == 4) {
       final png = await go<Uint8List>(context, const DrawPad());
       if (png != null) await _offer([(name: 'Drawing.png', mime: 'image/png', data: png)]);
+      return;
+    }
+    if (pick == 7) {
+      if (await go<bool>(context, NewAsk(widget.chat.id)) ?? false) widget.onSent();
       return;
     }
     if (pick == 3) {

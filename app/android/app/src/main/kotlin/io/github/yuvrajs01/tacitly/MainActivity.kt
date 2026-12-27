@@ -148,6 +148,7 @@ class MainActivity : FlutterActivity() {
                     KeepAliveService.update(this, call.argument("mesh") ?: false, call.argument("call") ?: false)
                     result.success(null)
                 }
+                "locked" -> result.success(locked())
                 // Lets an incoming call show over the lock screen, only while it rings.
                 "overLockScreen" -> {
                     ringing = call.arguments as Boolean

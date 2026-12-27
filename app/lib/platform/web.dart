@@ -120,6 +120,7 @@ Future<int> uptime() async => 0;
 Future<bool?> screenLock() async => null;
 Future<bool> copySecret(String s) async => false;
 Future<void> keepAlive({required bool mesh, required bool call}) async {}
+Future<bool> phoneLocked() async => false;
 Future<bool> overLockScreen(bool on) async => false;
 Future<bool> answeredOverLock() async => false;
 Future<void> stayAwake(bool on) async {}
