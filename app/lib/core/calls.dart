@@ -368,7 +368,7 @@ class Calls extends ChangeNotifier {
   void hidden(bool away) {
     if (_away == away) return;
     _away = away;
-    if (video && phase == CallPhase.active) _shutter();
+    if (video && _stream != null) _shutter();
   }
 
   Future<void> toggleCamera() async {
@@ -414,7 +414,10 @@ class Calls extends ChangeNotifier {
       _stream = stream;
       local.srcObject = stream;
       _sharp = video && _people.length == 1;
-      micOn = true;
+      // Muting may have been quicker than the microphone.
+      for (final t in stream.getAudioTracks()) {
+        t.enabled = micOn;
+      }
       cameraOn = video;
       front = true;
       _starved = false;
@@ -740,6 +743,8 @@ class Calls extends ChangeNotifier {
 
   /// Rung for the call we are in: we fell out of it without noticing, or are
   /// still trying to get back. Our microphone and camera stay as they are.
+  /// Everyone is joined anew, even those who seem well: they may have let go of
+  /// us already, which we would only notice much later.
   Future<void> _rejoin(CallSignal s) async {
     final d = s.data, from = s.uid;
     final there = [from, for (final p in d['people'] as List) if (p is String && p != engine.uid && p != from) p, for (final p in d['with'] as List? ?? const []) p['u'] as String];
@@ -750,7 +755,6 @@ class Calls extends ChangeNotifier {
       engine.callGuests.add(u);
     }
     for (final u in there) {
-      if (u != from && joined(u) && !isLost(u)) continue;
       if (!_people.contains(u)) {
         if (_people.length + 1 >= maxPeople) continue;
         _people.add(u);
@@ -869,7 +873,8 @@ class Calls extends ChangeNotifier {
     _asked.clear();
     if (_agreed?.isCompleted == false) _agreed!.complete(false);
     _agreed = null;
-    _sharp = false;
+    _sharp = cameraOn = false;
+    micOn = true;
   }
 
   Future<void> _finish({bool missed = false, bool log = true}) async {

@@ -108,7 +108,9 @@ The app explains all of this too, under **Settings → How Tacitly works**.
 
 - **Voice and video calls**, for up to four people. They go directly between devices when they can.
 - **Add someone** while you talk. The others see who is coming, and the new person sees who is there before answering.
-- **Step out of a call** to read or write, and step back in.
+- **Step out of a call** to read or write, and step back in. On Android a video call shrinks to a small
+  window when you open another app.
+- **Dropped out?** The call looks for you by itself, and anyone in it can ring you again.
 - **A calls page** to call back and see what you missed.
 
 **People and groups**

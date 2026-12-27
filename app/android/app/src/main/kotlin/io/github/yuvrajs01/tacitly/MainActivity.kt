@@ -67,7 +67,9 @@ class MainActivity : FlutterActivity() {
             registerReceiver(events, present)
             registerReceiver(events, inside, "$packageName.INSIDE", null)
         }
-        system = MethodChannel(messenger, "tacitly/system").apply { setMethodCallHandler { call, result ->
+        val channel = MethodChannel(messenger, "tacitly/system")
+        system = channel
+        channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "keepAlive" -> {
                     KeepAliveService.update(this, call.argument("mesh") ?: false, call.argument("call") ?: false)
@@ -124,7 +126,7 @@ class MainActivity : FlutterActivity() {
                 }
                 else -> result.notImplemented()
             }
-        } }
+        }
     }
 
     private fun locked() = getSystemService(KeyguardManager::class.java).isKeyguardLocked

@@ -41,7 +41,7 @@ class Tile extends StatelessWidget {
         child: LayoutBuilder(builder: (_, k) {
           final face = (k.biggest.shortestSide * .34).clamp(28.0, 112.0), tiny = k.maxWidth < 130;
           return Stack(fit: StackFit.expand, children: [
-            const ColoredBox(color: Colors.black),
+            ColoredBox(color: Tone.night.side),
             // Stays in place even when covered: in a browser it plays the sound.
             ValueListenableBuilder(valueListenable: p.video, builder: (_, v, _) => RTCVideoView(p.video, objectFit: _fit(k.biggest, v))),
             if (!p.connected || !p.cam)
@@ -64,10 +64,11 @@ class Tile extends StatelessWidget {
   }
 
   /// Fills the space, unless that would cut away most of the picture.
-  static RTCVideoViewObjectFit _fit(Size box, RTCVideoValue v) {
+  /// In a group a full tile matters more, as faces are small there already.
+  RTCVideoViewObjectFit _fit(Size box, RTCVideoValue v) {
     if (v.width == 0 || v.height == 0 || box.isEmpty) return RTCVideoViewObjectFit.RTCVideoViewObjectFitCover;
     final a = box.aspectRatio, b = v.aspectRatio, seen = a < b ? a / b : b / a;
-    return seen < .42 ? RTCVideoViewObjectFit.RTCVideoViewObjectFitContain : RTCVideoViewObjectFit.RTCVideoViewObjectFitCover;
+    return seen < (label == null ? .42 : .28) ? RTCVideoViewObjectFit.RTCVideoViewObjectFitContain : RTCVideoViewObjectFit.RTCVideoViewObjectFitCover;
   }
 }
 
@@ -124,9 +125,10 @@ class SelfView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = App.i.calls;
+    // Drawn again whenever something changes, as the picture arrives later.
     return ClipRRect(
       borderRadius: BorderRadius.circular(radius),
-      child: Stack(fit: StackFit.expand, children: [
+      child: ListenableBuilder(listenable: c, builder: (_, _) => Stack(fit: StackFit.expand, children: [
         ColoredBox(color: Tone.night.raised),
         if (c.cameraOn)
           ExcludeSemantics(child: RTCVideoView(c.local, mirror: c.front, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover))
@@ -143,7 +145,7 @@ class SelfView extends StatelessWidget {
               ),
             ),
           ),
-      ]),
+      ])),
     );
   }
 }

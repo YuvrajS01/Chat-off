@@ -39,7 +39,7 @@ and it is dropped unless the text really contains it. It gets past a muted chat 
 themselves, that `at` is within five minutes, and that the sender is a contact or in the group. It shows for six seconds.
 
 **Calls** are set up with messages of type `call`, `{c: call id, a: action}`: `ring`, `accept`, `offer`, `answer`, `ice`, `restart`,
-`decline`, `busy`, `taken`, `end`. They expire after 45 seconds. Everyone connects to everyone, four people at most, and WebRTC
+`now`, `decline`, `busy`, `taken`, `end`. They expire after 45 seconds. Everyone connects to everyone, four people at most, and WebRTC
 encrypts sound and picture with keys whose fingerprints travel in these messages.
 
 Bringing a contact into a call that is under way:
@@ -50,6 +50,15 @@ Bringing a contact into a call that is under way:
    answering. A group's name or id is not passed on.
 4. They send `accept` with `x: 1` to everyone. Without the mark theirs is an older version, and the call to them ends.
 5. `{a: unadd, u}` takes it back when they decline or do not answer.
+
+`now` carries `cam` and `mic`, 0 or 1, so that others see a face instead of a frozen picture. `offer`, `answer` and `ice` carry `k`, which
+names the connection, and offers a count `r` that the answer repeats. Anything about a connection that has been replaced is ignored.
+
+Someone who loses their connection is looked for during 40 seconds, with new offers, and then let go. Any person in the call can bring them
+back in the same way as above, at any time. An `add` for someone the receiver is still connected to is agreed to and changes nothing. If
+they are rung for the very call their phone is still in, it joins everyone named in the `ring` anew without asking, with microphone and
+camera as they were. In a group call, when everyone in it is a member, the `ring` names the group instead of `with`, which also reaches
+members who are not contacts.
 
 Until the call ends, people in it who are not contacts may send each other `call` messages and nothing more. Their media goes through the
 server's call relay when it has one, as for group members who are not contacts.
