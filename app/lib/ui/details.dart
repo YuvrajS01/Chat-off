@@ -14,10 +14,37 @@ import 'pictures.dart';
 import 'starred.dart';
 import 'home.dart';
 import 'photo.dart';
+import 'play.dart' show Poke;
 import 'theme.dart';
 import 'widgets.dart';
 
 const _timers = {0: 'Off', 60: '1 minute', 3600: '1 hour', 86400: '1 day', 604800: '1 week', 2419200: '4 weeks'};
+
+/// How long new messages last in [chat].
+Future<void> pickTimer(BuildContext c, Chat chat) async {
+  final v = await showDialog<int>(
+    context: c,
+    builder: (c) => SimpleDialog(title: const Text('Disappearing messages'), children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(24, 0, 24, 10),
+        child: Text('New messages are erased for everyone this long after being read. Someone could still take a screenshot.', style: Theme.of(c).textTheme.bodySmall),
+      ),
+      for (final e in _timers.entries)
+        SimpleDialogOption(
+          onPressed: () => Navigator.pop(c, e.key),
+          child: Row(children: [Expanded(child: Text(e.value)), if (e.key == chat.timer) const Icon(LucideIcons.check, size: 17)]),
+        ),
+    ]),
+  );
+  if (v != null && v != chat.timer && c.mounted) await attempt(c, () => App.i.engine.setTimer(chat.id, v));
+}
+
+Future<void> saveText(BuildContext c, Chat chat) => attempt(c, () async {
+  final s = await App.i.engine.transcript(chat);
+  final name = chat.title.replaceAll(RegExp(r'[^\p{L}\p{N} _-]', unicode: true), '').trim();
+  final done = await FilePicker.saveFile(fileName: '${name.isEmpty ? 'chat' : name}.txt', bytes: utf8.encode(s));
+  if (done != null && c.mounted) toast(c, 'Saved');
+});
 
 Future<void> editNick(BuildContext c, Peer p) async {
   final n = await askText(
@@ -55,31 +82,6 @@ class Details extends StatelessWidget {
   /// Set when this stands beside the chat rather than on its own.
   final VoidCallback? onClose;
 
-  Future<void> _timer(BuildContext c, int now) async {
-    final v = await showDialog<int>(
-      context: c,
-      builder: (c) => SimpleDialog(title: const Text('Disappearing messages'), children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(24, 0, 24, 10),
-          child: Text('New messages are erased for everyone this long after being read. Someone could still take a screenshot.', style: Theme.of(c).textTheme.bodySmall),
-        ),
-        for (final e in _timers.entries)
-          SimpleDialogOption(
-            onPressed: () => Navigator.pop(c, e.key),
-            child: Row(children: [Expanded(child: Text(e.value)), if (e.key == now) const Icon(LucideIcons.check, size: 17)]),
-          ),
-      ]),
-    );
-    if (v != null && v != now && c.mounted) await attempt(c, () => App.i.engine.setTimer(id, v));
-  }
-
-  Future<void> _save(BuildContext c, Chat chat) => attempt(c, () async {
-    final s = await App.i.engine.transcript(chat);
-    final name = chat.title.replaceAll(RegExp(r'[^\p{L}\p{N} _-]', unicode: true), '').trim();
-    final done = await FilePicker.saveFile(fileName: '${name.isEmpty ? 'chat' : name}.txt', bytes: utf8.encode(s));
-    if (done != null && c.mounted) toast(c, 'Saved');
-  });
-
   @override
   Widget build(BuildContext context) => Live(
     empty: const Scaffold(),
@@ -110,7 +112,7 @@ class Details extends StatelessWidget {
               customBorder: g == null ? const CircleBorder() : RoundedRectangleBorder(borderRadius: BorderRadius.circular(25)),
               onTap: admin ? () => changePhoto(c, id, group: true) : (e.photo(id) == null ? null : () => viewPhoto(c, id, chat.title)),
               child: Stack(clipBehavior: Clip.none, children: [
-                FaceHero(chat, size: 96, on: onClose == null && !isWide(c)),
+                if (admin || e.photo(id) != null) FaceHero(chat, size: 96, on: onClose == null && !isWide(c)) else Poke(builder: (_, s) => FaceHero(chat, size: 96, on: onClose == null && !isWide(c), startled: s)),
                 if (admin) const Positioned(right: -4, bottom: -4, child: EditBadge()),
               ]),
             ),
@@ -143,7 +145,7 @@ class Details extends StatelessWidget {
           SwitchListTile(secondary: const Icon(LucideIcons.pin, size: 18), title: const Text('Pin to top'), value: chat.pinned, onChanged: (v) => e.setPinned(id, v)),
           if (!chat.isNotes) SwitchListTile(secondary: const Icon(LucideIcons.bellOff, size: 18), title: const Text('Mute notifications'), subtitle: chat.mutedUntil > 0 ? Text('Until ${untilTime(chat.mutedUntil)}') : null, value: chat.muted, onChanged: (_) => toggleMute(c, chat)),
           if (inside)
-            ListTile(leading: const Icon(LucideIcons.timer, size: 18), title: const Text('Disappearing messages'), trailing: Text(_timers[chat.timer] ?? '${chat.timer} s', style: x.bodyMedium!.copyWith(color: t.quiet)), onTap: () => _timer(c, chat.timer)),
+            ListTile(leading: const Icon(LucideIcons.timer, size: 18), title: const Text('Disappearing messages'), trailing: Text(_timers[chat.timer] ?? '${chat.timer} s', style: x.bodyMedium!.copyWith(color: t.quiet)), onTap: () => pickTimer(c, chat)),
           if (p != null && !p.isSelf) ListTile(leading: const Icon(LucideIcons.shieldCheck, size: 18), title: const Text('Safety code'), subtitle: const Text('Make sure this really is them'), trailing: more, onTap: () => go(c, Safety(p))),
           if (admin)
             ListTile(
@@ -170,7 +172,7 @@ class Details extends StatelessWidget {
                   ]),
           ),
         Group(children: [
-          ListTile(leading: const Icon(LucideIcons.fileText, size: 18), title: const Text('Save as text'), subtitle: const Text('A copy anyone can open, so keep it somewhere safe'), onTap: () => _save(c, chat)),
+          ListTile(leading: const Icon(LucideIcons.fileText, size: 18), title: const Text('Save as text'), subtitle: const Text('A copy anyone can open, so keep it somewhere safe'), onTap: () => saveText(c, chat)),
           if (g != null && inside)
             danger(LucideIcons.logOut, 'Leave group', () async {
               if (await confirm(c, title: 'Leave ${g.name}?', body: 'You will stop getting its messages.', action: 'Leave') && c.mounted) await attempt(c, () => e.leaveGroup(id));
@@ -235,13 +237,13 @@ class Details extends StatelessWidget {
 
 /// Someone's picture, which grows from the top of the chat into their page.
 class FaceHero extends StatelessWidget {
-  const FaceHero(this.c, {super.key, required this.size, required this.on});
+  const FaceHero(this.c, {super.key, required this.size, required this.on, this.startled = false});
   final Chat c;
   final double size;
-  final bool on;
+  final bool on, startled;
   @override
   Widget build(BuildContext context) {
-    final face = Avatar(c.title, id: c.id, size: size, group: c.isGroup);
+    final face = Avatar(c.title, id: c.id, size: size, group: c.isGroup, startled: startled);
     if (!on || MediaQuery.disableAnimationsOf(context)) return face;
     return Hero(
       tag: 'face${c.id}',

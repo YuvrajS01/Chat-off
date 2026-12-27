@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'crypto.dart';
 import 'emoji.dart';
+import 'games.dart';
 import 'models.dart';
 import 'photo.dart';
 
@@ -61,11 +62,21 @@ String cleanLine(Object? s, int max) => cut(cut(s, 400).replaceAll(RegExp(r'[\x0
 Map<String, dynamic>? cleanBody(Object? kind, Object? body, int maxText) {
   if (body is! Map) return null;
   final text = cut(body['text'], maxText);
-  if (kind == 'text') return {'text': text, if (body['fwd'] == 1) 'fwd': 1, ..._mentions(body['at'], text)};
+  if (kind == 'text') return {'text': text, if (body['fwd'] == 1) 'fwd': 1, if (effects.containsKey(body['fx'])) 'fx': body['fx'], ..._mentions(body['at'], text)};
+  if (kind == 'game') {
+    final g = Game.values.asNameMap()[body['g']];
+    return g == null || !isKey(body['b']) ? null : {'text': g.label, 'g': g.name, 'b': body['b']};
+  }
+  if (kind == 'luck') {
+    final l = Luck.values.asNameMap()[body['g']], v = body['v'];
+    if (l == null || v is! List || v.length != (l == Luck.dice ? 2 : 1)) return null;
+    final opts = l == Luck.pick ? _choices(body['opts']) : const <String>[], sides = l == Luck.pick ? opts.length : l.sides;
+    if (l == Luck.pick && opts.length < 2 || v.any((i) => i is! int || i < 0 || i >= sides)) return null;
+    return {'text': cleanLine(body['text'], 300), 'g': l.name, 'v': [...v], if (opts.isNotEmpty) 'opts': opts};
+  }
   if (kind == 'poll') {
-    final opts = [for (final o in (body['opts'] is List ? body['opts'] as List : const []).take(maxChoices)) cleanLine(o, 100)];
-    final q = cleanLine(body['text'], 300);
-    if (q.isEmpty || opts.length < 2 || opts.any((o) => o.isEmpty) || opts.toSet().length != opts.length) return null;
+    final opts = _choices(body['opts']), q = cleanLine(body['text'], 300);
+    if (q.isEmpty || opts.length < 2) return null;
     return {'text': q, 'opts': opts, if (body['multi'] == 1) 'multi': 1};
   }
   if (kind != 'file') return null;
@@ -85,6 +96,18 @@ Map<String, dynamic>? cleanBody(Object? kind, Object? body, int maxText) {
     if (body['fwd'] == 1) 'fwd': 1,
     if (isId(body['alb'])) 'alb': body['alb'],
   };
+}
+
+/// Different, and none of them empty. Nothing at all when that is not so.
+List<String> _choices(Object? v) {
+  final all = [for (final o in (v is List ? v : const []).take(maxChoices)) cleanLine(o, 100)];
+  return all.any((o) => o.isEmpty) || all.toSet().length != all.length ? const [] : all;
+}
+
+/// Someone's moves in a game. Whether each is allowed is up to [Board].
+List<int> cleanMoves(Object? v, Game g) {
+  if (v is! List || v.length > (g.cells + 1) ~/ 2 || v.any((i) => i is! int || i < 0 || i >= g.places)) return const [];
+  return [...v.cast<int>()];
 }
 
 /// The most choices a poll can have.

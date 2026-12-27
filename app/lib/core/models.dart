@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'games.dart';
 import 'marks.dart';
 
 /// What our own chat is called.
@@ -147,6 +148,29 @@ class Msg {
   List<String> get choices => (body['opts'] as List? ?? const []).cast<String>();
   bool get manyChoices => body['multi'] == 1;
 
+  /// What flies over the chat when it arrives, if anything.
+  String? get fx => kind == 'text' ? body['fx'] as String? : null;
+
+  /// A game goes between whoever sent it and [rival], who begins.
+  String get rival => body['b'] as String? ?? '';
+  late final Board? board = kind == 'game' ? Board(Game.values.asNameMap()[body['g']] ?? Game.tic, votes[rival] ?? const [], votes[sender] ?? const []) : null;
+
+  /// Whose turn it is, and who won. Null when nobody.
+  String? get turn => board == null || board!.over ? null : [rival, sender][board!.turn];
+  String? get winner => board?.winner == null ? null : [rival, sender][board!.winner!];
+
+  Luck? get luck => kind == 'luck' ? Luck.values.asNameMap()[body['g']] : null;
+  List<int> get rolled => (body['v'] as List? ?? const []).cast<int>();
+
+  /// How chance decided, in words.
+  String get outcome => switch (luck) {
+    null => '',
+    Luck.coin => rolled[0] == 0 ? 'Heads' : 'Tails',
+    Luck.dice => '${rolled[0] + 1} and ${rolled[1] + 1}',
+    Luck.pick => choices[rolled[0]],
+    Luck.ball => answers[rolled[0]],
+  };
+
   /// People named in it, by the name written there.
   Map<String, String> get mentions => {for (final p in body['at'] as List? ?? const []) '${(p as Map)['n']}': '${p['u']}'};
 
@@ -169,6 +193,9 @@ class Msg {
     'text' => plainOf(text.substring(0, cutAt(text, 400))),
     'info' => text,
     'poll' => 'Poll: $text',
+    'game' => text,
+    // Not how it went, or a notification would give it away.
+    'luck' => text.isEmpty ? luck?.did ?? '' : '${luck?.did ?? ''}: $text',
     'deleted' => 'Message deleted',
     'call' => body['missed'] == 1 ? 'Missed call' : 'Call',
     _ when isVoice => 'Voice message',
@@ -176,6 +203,8 @@ class Msg {
     _ => fileName,
   };
 }
+
+typedef Numbers = ({int total, Map<String, int> by, List<int> hours, int days, int streak, int photos, int voice, int first, Map<String, int> wins, String? reaction, int reactions});
 
 class CallSignal {
   CallSignal(this.uid, this.device, this.data, this.sentAt);

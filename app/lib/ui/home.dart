@@ -508,7 +508,7 @@ class _Tabs extends StatelessWidget {
                 duration: MediaQuery.disableAnimationsOf(c) ? Duration.zero : const Duration(milliseconds: 220), curve: Curves.easeOutCubic, //
                 width: on ? 54 : 34, height: 28,
                 decoration: BoxDecoration(color: on ? t.signal.withValues(alpha: .14) : t.signal.withValues(alpha: 0), borderRadius: BorderRadius.circular(14)),
-                child: Icon(k.icon, size: 19, color: on ? t.signal : color),
+                child: Spring(on: on, from: .55, child: Icon(k.icon, size: 19, color: on ? t.signal : color)),
               ),
               if (n > 0)
                 Positioned(

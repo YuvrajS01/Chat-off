@@ -120,10 +120,12 @@ class _MarkPainter extends CustomPainter {
 
 /// People are round and groups are square. [id] picks the tint and the face.
 class Avatar extends StatelessWidget {
-  const Avatar(this.name, {super.key, this.id = '', this.size = 40, this.group = false});
+  const Avatar(this.name, {super.key, this.id = '', this.size = 40, this.group = false, this.startled = false});
   final String name, id;
   final double size;
-  final bool group;
+
+  /// A drawn face looks surprised.
+  final bool group, startled;
   @override
   Widget build(BuildContext context) {
     final tint = Tone.of(context).tint(id.isEmpty ? name : id), notes = name == notesTitle && id == App.i.engine.uid, photo = notes ? null : App.i.engine.photo(id);
@@ -156,7 +158,7 @@ class Avatar extends StatelessWidget {
           ? ExcludeSemantics(
               child: DecoratedBox(
                 decoration: BoxDecoration(color: tint.back, shape: BoxShape.circle),
-                child: CustomPaint(size: Size.square(size), painter: FacePainter(id.isEmpty ? name : id, tint.front, tint.back)),
+                child: CustomPaint(size: Size.square(size), painter: FacePainter.of(startled ? poked(faceOf(id.isEmpty ? name : id)) : faceOf(id.isEmpty ? name : id), tint.front, tint.back)),
               ),
             )
           : _letters(tint),
@@ -198,7 +200,10 @@ class Tick extends StatelessWidget {
 
 /// A small icon button with a square hover area.
 class Tool extends StatelessWidget {
-  const Tool(this.tip, this.icon, this.onTap, {super.key, this.solid = false, this.size = 40, this.color});
+  const Tool(this.tip, this.icon, this.onTap, {super.key, this.solid = false, this.size = 40, this.color, this.onHold});
+
+  /// More, when held or right-clicked. Takes the place of the tooltip.
+  final VoidCallback? onHold;
   final String tip;
   final IconData icon;
   final VoidCallback onTap;
@@ -207,14 +212,18 @@ class Tool extends StatelessWidget {
   final Color? color;
   @override
   Widget build(BuildContext context) {
-    final t = Tone.of(context);
-    return IconButton(
-      tooltip: tip,
+    final t = Tone.of(context), hold = onHold;
+    void place() {
+      // Keyboards and screen readers press without a pointer, so a menu
+      // this opens belongs under the button either way.
+      final box = context.findRenderObject()! as RenderBox;
+      lastPointer = box.localToGlobal(Offset(0, box.size.height));
+    }
+
+    final button = IconButton(
+      tooltip: hold == null ? tip : null,
       onPressed: () {
-        // Keyboards and screen readers press without a pointer, so a menu
-        // this opens belongs under the button either way.
-        final box = context.findRenderObject()! as RenderBox;
-        lastPointer = box.localToGlobal(Offset(0, box.size.height));
+        place();
         onTap();
       },
       icon: Icon(icon, size: size < 34 ? 16 : 19), //
@@ -222,6 +231,20 @@ class Tool extends StatelessWidget {
         fixedSize: Size.square(size), minimumSize: Size.square(size), padding: EdgeInsets.zero, tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         backgroundColor: solid ? t.main : Colors.transparent, foregroundColor: solid ? t.onMain : (color ?? t.quiet), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(size < 34 ? 6 : 8)),
       ),
+    );
+    if (hold == null) return button;
+    void held() {
+      place();
+      hold();
+    }
+
+    return Semantics(
+      container: true, button: true, label: tip, excludeSemantics: true, onLongPress: held, //
+      onTap: () {
+        place();
+        onTap();
+      },
+      child: GestureDetector(onLongPress: held, onSecondaryTap: held, child: button),
     );
   }
 }
@@ -311,7 +334,8 @@ Future<T?> pickOne<T>(BuildContext c, List<Pick<T>> options, {Widget Function(Bu
       ),
     SizedBox(height: wide ? 4 : 12),
   ]);
-  return popover<T>(c, list);
+  // Large text can make it taller than the screen.
+  return popover<T>(c, (c) => SingleChildScrollView(child: list(c)));
 }
 
 class _Beside extends SingleChildLayoutDelegate {

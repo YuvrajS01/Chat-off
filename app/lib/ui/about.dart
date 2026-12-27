@@ -6,6 +6,7 @@ import '../core/checks.dart' show maxAbout;
 import '../core/emoji.dart';
 import 'appearance.dart' show ProfileTop;
 import 'emoji.dart';
+import 'photo.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -105,7 +106,14 @@ class _AboutPageState extends State<AboutPage> {
       ProfileTop(
         App.i.engine.uid,
         child: Stack(clipBehavior: Clip.none, children: [
-          Avatar(App.i.engine.name, id: App.i.engine.uid, size: 88),
+          Semantics(
+            container: true, button: true, label: 'Change your photo', excludeSemantics: true, onTap: () => changePhoto(context, App.i.engine.uid), //
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: () => changePhoto(context, App.i.engine.uid),
+              child: Live(query: () async => App.i.engine.name, builder: (_, n) => Avatar(n, id: App.i.engine.uid, size: 88)),
+            ),
+          ),
           Positioned(
             right: -6, bottom: -4, //
             child: AnimatedSwitcher(

@@ -48,6 +48,13 @@ class Help extends StatelessWidget {
       (LucideIcons.fileText, 'Can I keep a copy of a chat?', 'Yes. Open the chat, tap its name, then “Save as text”. Anyone who gets that file can read it, so keep it somewhere safe.'),
       (LucideIcons.archive, 'How do I tidy my chats?', 'Hold a chat, or right-click it, to pin, mute or archive it, or to mark it as unread so you come back to it. You can mute for an hour, 8 hours or a week. On a phone you can also swipe it: right to pin it or mark it as read, left to archive it. An archived chat comes back when someone writes, unless it is muted.'),
     ]),
+    ('Just for fun', [
+      (LucideIcons.gamepad2, 'What can we play?', 'Open a chat, tap ⋮ at the top, then “Play something”. There is tic-tac-toe and four in a row, a coin, dice, a ball that answers questions, and a way to let luck pick. Whoever is invited to a game goes first.\n\nCoins and dice are thrown on the device of whoever taps, so they are for fun and not for settling a bet with a stranger.'),
+      (LucideIcons.partyPopper, 'How do I send confetti?', 'Write something, then hold the send button, or right-click it. Pick confetti, hearts, balloons, faces or a nudge. It is under the plus too. Nothing flies about for people who asked for less motion.'),
+      (LucideIcons.smile, 'Can I make my own face?', 'Yes. Open Settings, tap your picture and choose “Make a face”. It becomes your photo.'),
+      (LucideIcons.palette, 'Can one chat look different?', 'Yes. Open it, tap ⋮, then “Look of this chat”. Only you see it.'),
+      (LucideIcons.chartColumn, 'Who counts our messages?', 'Only your own device. “In numbers”, under ⋮, adds up what is stored on it and sends nothing anywhere.'),
+    ]),
     ('When something is not working', [
       (LucideIcons.clock, 'What do the ticks mean?', 'A clock means it is waiting to be sent. One tick means the server has it. Two ticks mean it reached their device. Two coloured ticks mean they have read it, if they share that.'),
       (LucideIcons.bell, 'Why did I not get a notification?', 'On a phone, check that notifications are allowed for Tacitly, and that battery saving is not stopping it. On a computer, the browser tab has to stay open.'),

@@ -21,6 +21,9 @@ import 'ui/theme.dart' show Accent;
 
 bool get isAndroid => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
+/// How one chat looks, where that differs from the others.
+typedef ChatLook = ({Accent? accent, Backdrop? backdrop});
+
 /// Ties the engine to the device: notifications, push, nearby mode, lifecycle.
 class App with WidgetsBindingObserver {
   App._(this.engine) : calls = Calls(engine);
@@ -77,6 +80,19 @@ class App with WidgetsBindingObserver {
   Future<void> setBackdrop(Backdrop b) async {
     backdrop.value = b;
     await engine.db.set('backdrop', b.name);
+  }
+
+  /// Colours and backgrounds chosen for single chats. Only on this device.
+  final looks = ValueNotifier<Map<String, ChatLook>>(const {});
+  Future<void> setLook(String chat, ChatLook v) async {
+    final plain = v.accent == null && v.backdrop == null;
+    looks.value = {...looks.value, chat: v}..removeWhere((k, _) => plain && k == chat);
+    await engine.db.set('look:$chat', plain ? null : '${v.accent?.name ?? ''},${v.backdrop?.name ?? ''}');
+  }
+
+  static ChatLook _look(String s) {
+    final p = s.split(',');
+    return (accent: Accent.values.asNameMap()[p.first], backdrop: Backdrop.values.asNameMap()[p.last]);
   }
 
   /// True while the screen lock has to be passed first. Android only.
@@ -192,6 +208,7 @@ class App with WidgetsBindingObserver {
     final size = double.tryParse(await a.engine.db.get('text_size') ?? '');
     if (textSizes.contains(size)) a.textSize.value = size!;
     a.backdrop.value = Backdrop.values.asNameMap()[await a.engine.db.get('backdrop')] ?? Backdrop.doodles;
+    a.looks.value = {for (final r in await a.engine.db.all("SELECT k,v FROM kv WHERE k LIKE 'look:%'")) (r['k'] as String).substring(5): _look(r['v'] as String)};
     a.contrast.value = await a.engine.db.get('contrast') != null;
     a.still.value = await a.engine.db.get('still') != null;
     a.faces.value = await a.engine.db.get('letters') == null;
@@ -463,12 +480,15 @@ class Notices {
   static Future<void> message(Engine e, Msg m, Chat c) async {
     if (!isAndroid) return;
     final hide = await e.db.get('hide_preview') != null;
-    final who = c.isGroup ? '${(await e.peer(m.sender))?.label ?? 'Someone'}: ' : '';
+    // Told about a game again after a move, not when it is first sent.
+    final moved = (m.board?.moves ?? 0) > 0;
+    final who = c.isGroup && !moved ? '${(await e.peer(m.sender))?.label ?? 'Someone'}: ' : '';
+    final text = !moved ? m.summary : '${m.turn == e.uid ? 'Your turn' : m.winner == null ? 'A draw' : 'Game over'} in ${m.text}';
     final request = c.peer?.state == 'in';
     await _n.show(
       id: _id(m.chat),
       title: hide ? 'Tacitly' : c.title,
-      body: hide ? 'New message' : (request ? 'Wants to chat with you' : '$who${m.summary}'),
+      body: hide ? 'New message' : (request ? 'Wants to chat with you' : '$who$text'),
       payload: m.chat,
       notificationDetails: const NotificationDetails(
         android: AndroidNotificationDetails(

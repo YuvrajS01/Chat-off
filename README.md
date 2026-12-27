@@ -93,6 +93,10 @@ The app explains all of this too, under **Settings → How Tacitly works**.
 - **Select several messages** to copy, star, forward or delete them together.
 - **Groups**, with admins who can add and remove people. Write `@` and a name to call on someone, which reaches them even
   when they muted the group.
+- **Games in the chat**: tic-tac-toe and four in a row, with your own faces as the pieces, and a coin, dice, a ball that answers questions, or luck picking one of several.
+- **Effects**: hold the send button for confetti, hearts, balloons or faces, or nudge someone so their chat shakes.
+- **Make a face** as your picture, with hats, glasses and more.
+- **A look for each chat**, with its own colour and background, and **a chat in numbers**, counted on your device only.
 - **Polls**, with one answer or several. Everyone in the chat sees who voted for what.
 - **Pinned messages** stay at the top of a chat for everyone in it.
 - **Albums:** photos sent together are shown together, and you can swipe through all photos of a chat.

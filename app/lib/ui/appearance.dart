@@ -12,6 +12,9 @@ import 'widgets.dart';
 /// What is drawn behind messages.
 enum Backdrop {
   doodles('Doodles'),
+  space('Space'),
+  snacks('Snacks'),
+  sea('Sea'),
   dots('Dots'),
   grid('Grid'),
   plain('Plain');
@@ -23,14 +26,20 @@ enum Backdrop {
 /// The page colour of a chat with the chosen pattern on it. The pattern stays
 /// put while messages scroll over it, and is not drawn again for that.
 class ChatBackdrop extends StatelessWidget {
-  const ChatBackdrop({super.key, required this.child});
+  const ChatBackdrop({super.key, this.chat, required this.child});
+
+  /// Whose own background to use, if it has one.
+  final String? chat;
   final Widget child;
   @override
   Widget build(BuildContext context) => Stack(children: [
     Positioned.fill(
-      child: ValueListenableBuilder(
-        valueListenable: App.i.backdrop,
-        builder: (c, b, _) => b == Backdrop.plain ? const SizedBox.shrink() : RepaintBoundary(child: CustomPaint(painter: _Pattern(b, Tone.of(c).ink.withValues(alpha: switch (b) { Backdrop.dots => .13, Backdrop.doodles => .06, _ => .05 })))),
+      child: ListenableBuilder(
+        listenable: Listenable.merge([App.i.backdrop, App.i.looks]),
+        builder: (c, _) {
+          final b = App.i.looks.value[chat]?.backdrop ?? App.i.backdrop.value;
+          return b == Backdrop.plain ? const SizedBox.shrink() : RepaintBoundary(child: CustomPaint(painter: _Pattern(b, Tone.of(c).ink.withValues(alpha: switch (b) { Backdrop.dots => .13, Backdrop.grid => .05, _ => .06 }))));
+        },
       ),
     ),
     child,
@@ -38,11 +47,49 @@ class ChatBackdrop extends StatelessWidget {
 }
 
 class _Pattern extends CustomPainter {
-  const _Pattern(this.kind, this.color);
+  const _Pattern(this.kind, this.color, {this.small = false});
+
+  /// Half as large, to show more of it in a small space.
+  final bool small;
   final Backdrop kind;
   final Color color;
 
   /// Small line drawings, each about 24 across and around its own middle.
+  static Path _poly(List<(double, double)> p, {bool close = true}) => Path()..addPolygon([for (final (x, y) in p) Offset(x, y)], close);
+  static Path _ring(double x, double y, double r) => Path()..addOval(Rect.fromCircle(center: Offset(x, y), radius: r));
+  static final _sets = {
+    Backdrop.doodles: _doodles,
+    // A ringed planet, a moon, a rocket, a sparkle, a comet, a saucer, stars.
+    Backdrop.space: [
+      _ring(0, 0, 7)..moveTo(-6, 4)..cubicTo(-18, 10, -10, 8, 0, 2)..cubicTo(14, -6, 16, -10, 6, -5),
+      Path()..moveTo(4, -10)..arcToPoint(const Offset(4, 10), radius: const Radius.circular(10), largeArc: true, clockwise: false)..arcToPoint(const Offset(4, -10), radius: const Radius.circular(12)),
+      Path()..moveTo(0, -12)..quadraticBezierTo(7, -5, 5, 6)..lineTo(-5, 6)..quadraticBezierTo(-7, -5, 0, -12)..moveTo(-5, 1)..lineTo(-9, 8)..lineTo(-4, 6)..moveTo(5, 1)..lineTo(9, 8)..lineTo(4, 6)..moveTo(-2, 9)..lineTo(-2, 11)..moveTo(2, 9)..lineTo(2, 12)..addOval(const Rect.fromLTWH(-2, -5, 4, 4)),
+      Path()..moveTo(0, -10)..quadraticBezierTo(1, -1, 10, 0)..quadraticBezierTo(1, 1, 0, 10)..quadraticBezierTo(-1, 1, -10, 0)..quadraticBezierTo(-1, -1, 0, -10),
+      _ring(6, 6, 4)..moveTo(2, 4)..lineTo(-9, -4)..moveTo(4, 1)..lineTo(-3, -9)..moveTo(1, 0)..lineTo(-6, -7),
+      Path()..addOval(const Rect.fromLTWH(-12, -1, 24, 8))..moveTo(-6, 0)..cubicTo(-6, -11, 6, -11, 6, 0)..moveTo(-6, 9)..lineTo(-8, 12)..moveTo(6, 9)..lineTo(8, 12),
+      _ring(-6, -4, 1.5)..addPath(_ring(5, 2, 2.2), Offset.zero)..addPath(_ring(-2, 8, 1.2), Offset.zero),
+    ],
+    // Pizza, a doughnut, an ice cream, cherries, a cup, a boiled sweet, a cookie.
+    Backdrop.snacks: [
+      Path()..moveTo(0, 11)..lineTo(-9, -6)..quadraticBezierTo(0, -12, 9, -6)..close()..moveTo(-7.5, -3)..quadraticBezierTo(0, -8, 7.5, -3)..addOval(const Rect.fromLTWH(-3, -2, 3, 3))..addOval(const Rect.fromLTWH(0, 3, 2.6, 2.6)),
+      _ring(0, 0, 10)..addPath(_ring(0, 0, 3.4), Offset.zero)..moveTo(-6, -3)..lineTo(-5, -5)..moveTo(4, -6)..lineTo(6, -5)..moveTo(6, 3)..lineTo(5, 5)..moveTo(-5, 5)..lineTo(-3, 6.5),
+      Path()..moveTo(-6, 0)..lineTo(0, 12)..lineTo(6, 0)..moveTo(-7, 0)..lineTo(7, 0)..moveTo(-6, 0)..cubicTo(-9, -12, 9, -12, 6, 0),
+      _ring(-5, 6, 4.4)..addPath(_ring(5, 7, 4.4), Offset.zero)..moveTo(-5, 1.6)..quadraticBezierTo(-3, -6, 4, -10)..quadraticBezierTo(4, -3, 5, 2.6)..moveTo(4, -10)..quadraticBezierTo(10, -11, 11, -6)..quadraticBezierTo(6, -5, 4, -10),
+      Path()..moveTo(-9, -5)..lineTo(-7, 8)..lineTo(4, 8)..lineTo(6, -5)..close()..moveTo(6, -2)..quadraticBezierTo(13, 0, 5, 5)..moveTo(-4, -8)..quadraticBezierTo(-2, -10, -4, -12)..moveTo(1, -8)..quadraticBezierTo(3, -10, 1, -12),
+      _ring(0, 0, 5.4)..moveTo(-5, -2)..lineTo(-11, -6)..lineTo(-11, 5)..lineTo(-5, 2)..moveTo(5, -2)..lineTo(11, -5)..lineTo(11, 6)..lineTo(5, 2)..moveTo(-2, -5)..quadraticBezierTo(2, 0, -1, 5),
+      _ring(0, 0, 9)..addPath(_ring(-3, -3, 1.3), Offset.zero)..addPath(_ring(3, -1, 1.3), Offset.zero)..addPath(_ring(-1, 4, 1.3), Offset.zero),
+    ],
+    // A fish, waves, a boat, an anchor, bubbles, a shell, a whale's tail.
+    Backdrop.sea: [
+      Path()..moveTo(-10, 0)..quadraticBezierTo(-2, -9, 6, 0)..quadraticBezierTo(-2, 9, -10, 0)..moveTo(6, 0)..lineTo(12, -5)..lineTo(12, 5)..close()..addOval(const Rect.fromLTWH(-6.5, -2.5, 2, 2)),
+      Path()..moveTo(-12, -3)..quadraticBezierTo(-8, -8, -4, -3)..quadraticBezierTo(0, 2, 4, -3)..quadraticBezierTo(8, -8, 12, -3)..moveTo(-12, 4)..quadraticBezierTo(-8, -1, -4, 4)..quadraticBezierTo(0, 9, 4, 4)..quadraticBezierTo(8, -1, 12, 4),
+      _poly(const [(-11, 5), (11, 5), (7, 11), (-7, 11)])..addPath(_poly(const [(1, 3), (1, -12), (10, 3)]), Offset.zero)..addPath(_poly(const [(-2, 3), (-2, -7), (-8, 3)]), Offset.zero),
+      _ring(0, -9, 2.4)..moveTo(0, -6.6)..lineTo(0, 10)..moveTo(-5, -3)..lineTo(5, -3)..moveTo(-9, 3)..quadraticBezierTo(-7, 10, 0, 10)..quadraticBezierTo(7, 10, 9, 3),
+      _ring(-3, 4, 5)..addPath(_ring(5, -3, 3.2), Offset.zero)..addPath(_ring(-2, -7, 2), Offset.zero),
+      Path()..moveTo(-3, 9)..cubicTo(-20, -4, -6, -12, 0, -10)..cubicTo(6, -12, 20, -4, 3, 9)..close()..moveTo(-1, 9)..lineTo(-5, -7)..moveTo(0, 9)..lineTo(0, -9)..moveTo(1, 9)..lineTo(5, -7),
+      Path()..moveTo(-3, 11)..quadraticBezierTo(-1, 2, -3, 0)..cubicTo(-10, 1, -12, -4, -12, -9)..quadraticBezierTo(-4, -9, 0, -3)..quadraticBezierTo(4, -9, 12, -9)..cubicTo(12, -4, 10, 1, 3, 0)..quadraticBezierTo(1, 2, 3, 11),
+    ],
+  };
   static final _doodles = [
     // A speech bubble, a heart, a star, a squiggle, a ring, a kite, a sun, a cup.
     Path()..addRRect(RRect.fromRectAndCorners(const Rect.fromLTWH(-10, -10, 20, 18), topLeft: const Radius.circular(9), topRight: const Radius.circular(9), bottomRight: const Radius.circular(9), bottomLeft: const Radius.circular(2))),
@@ -73,10 +120,15 @@ class _Pattern extends CustomPainter {
   void paint(Canvas c, Size s) {
     final p = Paint()..color = color;
     c.clipRect(Offset.zero & s);
+    if (small) {
+      c.scale(.5);
+      s = s * 2;
+    }
     switch (kind) {
       case Backdrop.plain:
         return;
-      case Backdrop.doodles:
+      case Backdrop.doodles || Backdrop.space || Backdrop.snacks || Backdrop.sea:
+        final all = _sets[kind]!;
         p
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.5
@@ -90,7 +142,7 @@ class _Pattern extends CustomPainter {
               ..save()
               ..translate((i + (j.isOdd ? .5 : 0)) * step + 14, j * step + 26 + (i % 3) * 7)
               ..rotate((n * 7 % 9 - 4) * .11)
-              ..drawPath(_doodles[n % _doodles.length], p)
+              ..drawPath(all[n % all.length], p)
               ..restore();
           }
         }
@@ -109,7 +161,7 @@ class _Pattern extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_Pattern o) => o.kind != kind || o.color != color;
+  bool shouldRepaint(_Pattern o) => o.kind != kind || o.color != color || o.small != small;
 }
 
 /// The top of someone's page: their picture on a banner in their own tint.
@@ -152,7 +204,7 @@ class Appearance extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: Listenable.merge([App.i.themeMode, App.i.accent, App.i.textSize, App.i.backdrop, App.i.faces, App.i.contrast, App.i.still]),
     builder: (c, _) {
-      final a = App.i, t = Tone.of(c), x = Theme.of(c).textTheme, accent = a.accent.value, at = App.textSizes.indexOf(a.textSize.value);
+      final a = App.i, x = Theme.of(c).textTheme, accent = a.accent.value, at = App.textSizes.indexOf(a.textSize.value);
       return Panel(title: 'Appearance', children: [
         const Padding(padding: EdgeInsets.fromLTRB(16, 0, 16, 24), child: ExcludeSemantics(child: _Preview())),
         Group(title: 'Theme', children: [
@@ -163,30 +215,7 @@ class Appearance extends StatelessWidget {
               now: a.themeMode.value, onPick: (v) => v == a.themeMode.value ? null : Reveal.change(() => a.setThemeMode(v)), //
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.all(12),
-            child: Wrap(spacing: 4, runSpacing: 4, alignment: WrapAlignment.spaceBetween, children: [
-              for (final k in Accent.values)
-                Semantics(
-                  button: true, selected: k == accent, label: '${k.label} accent', excludeSemantics: true, onTap: () => k == accent ? null : Reveal.change(() => a.setAccent(k)), //
-                  child: Tooltip(
-                    message: k.label,
-                    child: InkWell(
-                      customBorder: const CircleBorder(),
-                      onTap: () => k == accent ? null : Reveal.change(() => a.setAccent(k)),
-                      child: Container(
-                        width: 40, height: 40, padding: const EdgeInsets.all(5), //
-                        decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: k == accent ? t.ink : Colors.transparent, width: 2)),
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(shape: BoxShape.circle, color: k == Accent.neutral ? t.quiet : k.fill),
-                          child: k == accent ? const Icon(LucideIcons.check, size: 15, color: Colors.white) : null,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-            ]),
-          ),
+          _Colours(accent, a.setAccent),
         ]),
         Group(title: 'Text size', note: 'Added to the text size your device is set to.', children: [
           Padding(
@@ -222,14 +251,131 @@ class Appearance extends StatelessWidget {
           ),
         ]),
         Group(title: 'Chat background', children: [
-          Padding(
-            padding: const EdgeInsets.all(14),
-            child: _Choice(
-              [for (final b in Backdrop.values) (b, null, b.label)],
-              now: a.backdrop.value, onPick: a.setBackdrop, //
+          _Backdrops(a.backdrop.value, (b) => a.setBackdrop(b!)),
+        ]),
+      ]);
+    },
+  );
+}
+
+class _Colours extends StatelessWidget {
+  const _Colours(this.now, this.onPick);
+
+  /// Null when it is up to something else.
+  final Accent? now;
+  final void Function(Accent) onPick;
+  @override
+  Widget build(BuildContext context) {
+    final t = Tone.of(context);
+    return Padding(
+      padding: const EdgeInsets.all(12),
+      child: Wrap(spacing: 4, runSpacing: 4, alignment: WrapAlignment.spaceBetween, children: [
+        for (final k in Accent.values)
+          Semantics(
+            button: true, selected: k == now, label: '${k.label} accent', excludeSemantics: true, onTap: () => k == now ? null : Reveal.change(() => onPick(k)), //
+            child: Tooltip(
+              message: k.label,
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: () => k == now ? null : Reveal.change(() => onPick(k)),
+                child: Container(
+                  width: 40, height: 40, padding: const EdgeInsets.all(5), //
+                  decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: k == now ? t.ink : Colors.transparent, width: 2)),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(shape: BoxShape.circle, color: k == Accent.neutral ? t.quiet : k.fill),
+                    child: k == now ? const Icon(LucideIcons.check, size: 15, color: Colors.white) : null,
+                  ),
+                ),
+              ),
             ),
           ),
+      ]),
+    );
+  }
+}
+
+/// Backgrounds to choose from, each shown as it is.
+class _Backdrops extends StatelessWidget {
+  const _Backdrops(this.now, this.onPick, {this.none = false});
+  final Backdrop? now;
+  final void Function(Backdrop?) onPick;
+
+  /// Offers leaving it to the setting for all chats.
+  final bool none;
+  @override
+  Widget build(BuildContext context) {
+    final t = Tone.of(context), x = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.all(12),
+      child: LayoutBuilder(builder: (c, k) {
+        final n = k.maxWidth > 420 ? 4 : 3, w = (k.maxWidth - 8 * (n - 1)) / n;
+        return Wrap(spacing: 8, runSpacing: 10, children: [
+          for (final b in [if (none) null, ...Backdrop.values])
+            Semantics(
+              button: true, selected: b == now, label: b?.label ?? 'Same as other chats', excludeSemantics: true, onTap: () => onPick(b), //
+              child: InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: () => onPick(b),
+                child: SizedBox(
+                  width: w,
+                  child: Column(children: [
+                    Container(
+                      height: 64, clipBehavior: Clip.antiAlias, alignment: Alignment.center, //
+                      decoration: BoxDecoration(color: t.paper, borderRadius: BorderRadius.circular(10)),
+                      foregroundDecoration: BoxDecoration(borderRadius: BorderRadius.circular(10), border: Border.all(color: b == now ? t.ink : t.line, width: b == now ? 2 : 1)),
+                      child: b == null ? Icon(LucideIcons.equal, size: 18, color: t.quiet) : RepaintBoundary(child: CustomPaint(size: Size.infinite, painter: _Pattern(b, t.ink.withValues(alpha: b == Backdrop.dots ? .3 : b == Backdrop.grid ? .12 : .4), small: true))),
+                    ),
+                    const SizedBox(height: 5),
+                    Text(b?.label ?? 'Same', maxLines: 1, overflow: TextOverflow.ellipsis, style: x.labelSmall!.copyWith(color: b == now ? t.ink : t.quiet, fontWeight: b == now ? FontWeight.w600 : null)),
+                  ]),
+                ),
+              ),
+            ),
+        ]);
+      }),
+    );
+  }
+}
+
+/// Shows what is inside in the colour chosen for [chat], if there is one.
+class Looked extends StatelessWidget {
+  const Looked(this.chat, {super.key, required this.child});
+  final String chat;
+  final Widget child;
+  static final _made = <(Brightness, Accent, bool), ThemeData>{};
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: App.i.looks,
+    child: child,
+    builder: (c, all, child) {
+      final a = all[chat]?.accent;
+      // The same shape either way, so a change does not start the page over.
+      if (a == null) return Theme(data: Theme.of(c), child: child!);
+      final b = Theme.of(c).brightness, strong = App.i.contrast.value || MediaQuery.highContrastOf(c);
+      return Theme(data: _made[(b, a, strong)] ??= buildTheme(b, a, strong: strong), child: child!);
+    },
+  );
+}
+
+/// A colour and a background for one chat.
+class ChatLookPage extends StatelessWidget {
+  const ChatLookPage(this.chat, {super.key});
+  final String chat;
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: App.i.looks,
+    builder: (c, all, _) {
+      final now = all[chat] ?? const (accent: null, backdrop: null);
+      return Panel(title: 'Look of this chat', children: [
+        Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 24), child: ExcludeSemantics(child: Looked(chat, child: _Preview(chat: chat)))),
+        Group(title: 'Colour', children: [
+          _Colours(now.accent, (a) => App.i.setLook(chat, (accent: a, backdrop: now.backdrop))),
         ]),
+        Group(title: 'Background', note: 'Only you see this, and only on this device.', children: [
+          _Backdrops(now.backdrop, (b) => App.i.setLook(chat, (accent: now.accent, backdrop: b)), none: true),
+        ]),
+        if (now.accent != null || now.backdrop != null)
+          Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: OutlinedButton(onPressed: () => Reveal.change(() => App.i.setLook(chat, const (accent: null, backdrop: null))), child: const Text('Same as other chats'))),
       ]);
     },
   );
@@ -273,7 +419,8 @@ class _Choice<T> extends StatelessWidget {
 
 /// A few messages that follow every choice below them.
 class _Preview extends StatelessWidget {
-  const _Preview();
+  const _Preview({this.chat});
+  final String? chat;
   @override
   Widget build(BuildContext context) {
     final t = Tone.of(context), x = Theme.of(context).textTheme;
@@ -291,6 +438,7 @@ class _Preview extends StatelessWidget {
       decoration: BoxDecoration(color: t.paper, borderRadius: BorderRadius.circular(12)),
       foregroundDecoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: t.line)),
       child: ChatBackdrop(
+        chat: chat,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 18),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [

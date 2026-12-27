@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math' show max, min;
+import 'dart:math' show Random, max, min;
 import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
@@ -9,6 +9,7 @@ import 'package:vodozemac/vodozemac.dart' as vod;
 import 'checks.dart';
 import 'crypto.dart';
 import 'db.dart';
+import 'games.dart';
 import 'marks.dart';
 import 'models.dart';
 import 'relay.dart';
@@ -917,7 +918,14 @@ class Engine {
         await _react(m['id'] as String, from, face);
       case 'vote':
         if (!await _canSee(from, m['id'] as String)) return after;
+        final was = await message(m['id'] as String);
         await _vote(m['id'] as String, from, m['p']);
+        final game = was?.board == null ? null : await message(was!.id);
+        // Our turn, or it is over. Worth coming back for.
+        if (game != null && !self && state != 'blocked' && game.board!.moves > was!.board!.moves && (game.turn == uid || game.board!.over && (game.sender == uid || game.rival == uid))) {
+          await db.run('UPDATE chats SET later=1 WHERE id=?', [game.chat]);
+          after.add(() => _incoming.add(game));
+        }
       case 'pin':
         final chat = await _chatFor(from, m);
         if (chat == null || state == 'blocked' || !await _keepOnTop(chat, m['id'])) return after;
@@ -1023,10 +1031,23 @@ class Engine {
           id, who, e, //
         ]);
 
+  /// Everything people can say, as opposed to notes the app makes itself.
+  static const _said = "('text','file','poll','game','luck')";
+
+  /// A vote in a poll, or all of someone's moves in a game so far.
   Future<void> _vote(String id, String who, Object? picks) async {
-    final r = await db.one("SELECT * FROM msgs WHERE id=? AND kind='poll'", [id]);
+    final r = await db.one("SELECT * FROM msgs WHERE id=? AND kind IN ('poll','game')", [id]);
     if (r == null) return;
-    final m = Msg(r), p = cleanVote(picks, m.choices.length, multi: m.manyChoices);
+    final m = Msg(r);
+    if (m.board case final b?) {
+      if (who != m.sender && who != m.rival || m.sender == m.rival) return;
+      final p = cleanMoves(picks, b.game), was = await db.one('SELECT picks FROM votes WHERE msg=? AND uid=?', [id, who]);
+      final had = was == null ? const <int>[] : _picks(was);
+      // Moves are only ever added. Nobody can take one back.
+      if (p.length <= had.length || had.indexed.any((h) => p[h.$1] != h.$2)) return;
+      return db.run('INSERT OR REPLACE INTO votes VALUES(?,?,?)', [id, who, p.join(',')]);
+    }
+    final p = cleanVote(picks, m.choices.length, multi: m.manyChoices);
     p.isEmpty
         ? await db.run('DELETE FROM votes WHERE msg=? AND uid=?', [id, who])
         : await db.run('INSERT OR REPLACE INTO votes VALUES(?,?,?)', [id, who, p.join(',')]);
@@ -1034,7 +1055,7 @@ class Engine {
 
   /// False when it is not a message of this chat, or was there already.
   Future<bool> _keepOnTop(String chat, Object? id) async {
-    if (id != '' && await db.one("SELECT 1 AS x FROM msgs WHERE id=? AND chat=? AND kind IN ('text','file','poll')", [id is String ? id : '', chat]) == null) return false;
+    if (id != '' && await db.one("SELECT 1 AS x FROM msgs WHERE id=? AND chat=? AND kind IN $_said", [id is String ? id : '', chat]) == null) return false;
     final was = (await db.one('SELECT top FROM chats WHERE id=?', [chat]))?['top'];
     if (was == id) return false;
     await db.run('UPDATE chats SET top=? WHERE id=?', [id == '' ? null : id, chat]);
@@ -1059,7 +1080,7 @@ class Engine {
   /// was sent to that person at the time: they may have joined a group since.
   Future<void> _resend(String to, String dev) async {
     final rows = await db.all(
-      '''SELECT * FROM msgs WHERE sender=? AND ts>? AND kind IN ('text','file','poll') AND json_extract(body,'\$.up') IS NULL
+      '''SELECT * FROM msgs WHERE sender=? AND ts>? AND kind IN $_said AND json_extract(body,'\$.up') IS NULL
          AND id NOT IN (SELECT msg FROM receipts WHERE uid=?3 AND state>=2)
          AND (chat=?3 OR id IN (SELECT msg FROM receipts WHERE uid=?3)) ORDER BY ts LIMIT 500''',
       [uid, now - 14 * _day, to],
@@ -1069,6 +1090,15 @@ class Engine {
       if (chat != to && !((await group(chat))?.has(to) ?? false)) continue;
       // Between our own devices, messages travel as what we wrote, not received.
       await _job(to, to == uid ? {'t': 'sync', 'k': 'msg', 'chat': chat, 'm': _content(r)} : _content(r), dev: dev);
+    }
+    // Votes and moves have no receipts, but repeating them changes nothing.
+    for (final v in await db.all('SELECT v.msg,v.picks,m.chat FROM votes v JOIN msgs m ON m.id=v.msg WHERE v.uid=? AND m.ts>? ORDER BY m.ts DESC LIMIT 100', [uid, now - 14 * _day])) {
+      final chat = v['chat'] as String, p = _picks(v);
+      if (to == uid) {
+        await _job(to, {'t': 'sync', 'k': 'vote', 'id': v['msg'], 'p': p}, dev: dev);
+      } else if (chat == to || ((await group(chat))?.has(to) ?? false)) {
+        await _job(to, {'t': 'vote', 'id': v['msg'], 'p': p}, dev: dev);
+      }
     }
   }
 
@@ -1478,25 +1508,25 @@ class Engine {
     if (sync != null) await _sync(sync);
   }
 
-  Future<String> sendText(String chat, String text, {String? reply}) async {
+  Future<String> sendText(String chat, String text, {String? reply, String? fx}) async {
     final kept = (chat, _cap(text.trim()));
     _unsent.add(kept);
     unawaited(_saveDrafts().catchError((_) {}));
     try {
-      return await _sendText(chat, kept.$2, reply);
+      return await _sendText(chat, kept.$2, reply, fx);
     } finally {
       _unsent.removeWhere((u) => identical(u, kept));
       unawaited(_saveDrafts().catchError((_) {}));
     }
   }
 
-  Future<String> _sendText(String chat, String s, String? reply) async {
+  Future<String> _sendText(String chat, String s, String? reply, [String? fx]) async {
     final g = await group(chat);
     // Names as the group knows them: a nickname is nobody else's business.
     final found = g == null ? const <String>{} : namesFound(s, [for (final m in g.members) m.name]);
     final at = [for (final m in g?.members ?? const <Member>[]) if (m.uid != uid && found.contains(m.name)) m];
     return _post(chat, 'text', {
-      'text': s, if (at.isNotEmpty) 'at': [for (final m in at.take(20)) {'u': m.uid, 'n': m.name}], //
+      'text': s, 'fx': ?fx, if (at.isNotEmpty) 'at': [for (final m in at.take(20)) {'u': m.uid, 'n': m.name}], //
     }, reply: reply);
   }
 
@@ -1505,6 +1535,26 @@ class Engine {
     final body = cleanBody('poll', {'text': question, 'opts': choices, if (many) 'multi': 1}, maxText);
     if (body == null) throw const FormatException('A poll needs a question and at least two different answers.');
     return _post(chat, 'poll', body);
+  }
+
+  /// Invites [rival] to a game. They begin.
+  Future<String> startGame(String chat, Game g, String rival) => _post(chat, 'game', cleanBody('game', {'g': g.name, 'b': rival}, maxText)!);
+
+  /// Our next move. Does nothing when it is not our turn, or not allowed.
+  Future<void> move(String id, int place) => _act(() async {
+    final m = await message(id);
+    if (m == null || m.turn != uid || m.board!.land(place) == null) return;
+    final p = [...?m.votes[uid], place];
+    await _vote(id, uid, p);
+    await _broadcast(m.chat, {'t': 'vote', 'id': id, 'p': p}, sync: {'k': 'vote', 'id': id, 'p': p}, wake: 'msg');
+  });
+
+  /// Lets chance decide, and shows everyone how it went.
+  Future<String> tryLuck(String chat, Luck l, {String text = '', List<String> choices = const []}) {
+    final r = Random.secure(), sides = l == Luck.pick ? choices.length.clamp(1, maxChoices) : l.sides;
+    final body = cleanBody('luck', {'text': text, 'g': l.name, 'v': [for (var i = 0; i < (l == Luck.dice ? 2 : 1); i++) r.nextInt(sides)], 'opts': choices}, maxText);
+    if (body == null) throw const FormatException('Write at least two different choices, and ten at most.');
+    return _post(chat, 'luck', body);
   }
 
   /// Our vote in a poll. Choosing the same again takes it back.
@@ -1653,7 +1703,7 @@ class Engine {
     await _sync({'k': 'star', 'ids': ids, 'on': on ? 1 : 0});
   });
 
-  Future<void> _star(List<String> ids, bool on) => _each("UPDATE msgs SET star=${on ? 1 : 0} WHERE kind IN ('text','file','poll') AND id IN", ids);
+  Future<void> _star(List<String> ids, bool on) => _each("UPDATE msgs SET star=${on ? 1 : 0} WHERE kind IN $_said AND id IN", ids);
 
   Future<List<Msg>> starred({String? chat}) async => [
     for (final r in await db.all('SELECT * FROM msgs WHERE star=1 ${chat == null ? '' : 'AND chat=? '}ORDER BY ts DESC LIMIT 500', [?chat])) Msg(r), //
@@ -1873,6 +1923,7 @@ class Engine {
     setDraft(id, '');
     if ((await group(id))?.has(uid) ?? false) return;
     await db.run('DELETE FROM chats WHERE id=?', [id]);
+    await db.set('look:$id', null);
     if (!isGroupId(id)) return;
     await db.run('DELETE FROM photos WHERE id=?', [id]);
     _photos.remove(id);
@@ -1906,7 +1957,7 @@ class Engine {
     return r == null ? null : Msg(r, reacts: {
       for (final e in await db.all('SELECT uid,emoji FROM reacts WHERE msg=?', [id])) e['uid'] as String: e['emoji'] as String, //
     }, votes: {
-      if (r['kind'] == 'poll') for (final v in await db.all('SELECT uid,picks FROM votes WHERE msg=?', [id])) v['uid'] as String: _picks(v), //
+      if (_counted.contains(r['kind'])) for (final v in await db.all('SELECT uid,picks FROM votes WHERE msg=?', [id])) v['uid'] as String: _picks(v), //
     });
   }
 
@@ -1950,13 +2001,16 @@ class Engine {
     final like = words.replaceAllMapped(RegExp(r'[\\%_]'), (m) => '\\${m[0]}');
     return [
       for (final r in await db.all(
-        "SELECT m.* FROM msgs m LEFT JOIN peers p ON p.uid=m.chat WHERE m.kind IN ('text','file','poll') AND coalesce(p.state,'')<>'blocked' ${chat == null ? '' : 'AND m.chat=? '}"
+        "SELECT m.* FROM msgs m LEFT JOIN peers p ON p.uid=m.chat WHERE m.kind IN $_said AND coalesce(p.state,'')<>'blocked' ${chat == null ? '' : 'AND m.chat=? '}"
         "AND json_extract(m.body,'\$.text') LIKE ? ESCAPE '\\' ORDER BY m.ts DESC LIMIT ?",
         [?chat, '%$like%', limit],
       ))
         Msg(r),
     ];
   }
+
+  /// Messages with something of each person beside them.
+  static const _counted = {'poll', 'game'};
 
   static List<int> _picks(Json v) => [for (final i in (v['picks'] as String).split(',')) int.parse(i)];
 
@@ -1969,7 +2023,7 @@ class Engine {
       (rs[r['msg'] as String] ??= {})[r['uid'] as String] = r['emoji'] as String;
     }
     final vs = <String, Map<String, List<int>>>{};
-    for (final v in await _in('SELECT * FROM votes WHERE msg IN', [for (final r in rows) if (r['kind'] == 'poll') r['id'] as String])) {
+    for (final v in await _in('SELECT * FROM votes WHERE msg IN', [for (final r in rows) if (_counted.contains(r['kind'])) r['id'] as String])) {
       (vs[v['msg'] as String] ??= {})[v['uid'] as String] = _picks(v);
     }
     return [for (final r in rows) Msg(r, reacts: rs[r['id']] ?? const {}, votes: vs[r['id']] ?? const {})];
@@ -2032,9 +2086,36 @@ class Engine {
     for (final m in all) {
       if (m.sender.isNotEmpty && m.sender != uid && !names.containsKey(m.sender)) names[m.sender] = (await peer(m.sender))?.label ?? 'Someone';
       final d = DateTime.fromMillisecondsSinceEpoch(m.ts), who = m.kind == 'info' || m.sender.isEmpty ? '' : '${m.sender == uid ? name : names[m.sender]}: ';
-      out.writeln('${d.year}-${two(d.month)}-${two(d.day)} ${two(d.hour)}:${two(d.minute)}  $who${m.kind == 'text' ? m.text : m.summary}');
+      out.writeln('${d.year}-${two(d.month)}-${two(d.day)} ${two(d.hour)}:${two(d.minute)}  $who${m.kind == 'text' ? m.text : [m.summary, if (m.luck != null) m.outcome].join(', ')}');
     }
     return '$out';
+  }
+
+  /// What a chat adds up to. Counted here, and told to nobody.
+  Future<Numbers> numbers(String chat) async {
+    final by = <String, int>{}, hours = List.filled(24, 0), days = <int>{}, wins = <String, int>{};
+    var total = 0, photos = 0, voice = 0, first = 0;
+    for (final r in await db.all("SELECT ts,sender,kind,json_extract(body,'\$.voice') AS v,json_extract(body,'\$.mime') AS t FROM msgs WHERE chat=? AND sender<>'' AND kind IN $_said ORDER BY ts", [chat])) {
+      final ts = r['ts'] as int, d = DateTime.fromMillisecondsSinceEpoch(ts);
+      if (total++ == 0) first = ts;
+      by[r['sender'] as String] = (by[r['sender']] ?? 0) + 1;
+      hours[d.hour]++;
+      // As dates alone, so clocks going forward or back lose no day.
+      days.add(DateTime.utc(d.year, d.month, d.day).millisecondsSinceEpoch ~/ _day);
+      if (r['v'] == 1) voice++;
+      if ('${r['t']}'.startsWith('image/')) photos++;
+    }
+    var run = 0, best = 0, before = -2;
+    for (final d in days) {
+      run = d == before + 1 ? run + 1 : 1;
+      before = d;
+      best = max(best, run);
+    }
+    for (final r in await db.all("SELECT id FROM msgs WHERE chat=? AND kind='game'", [chat])) {
+      if ((await message(r['id'] as String))?.winner case final w?) wins[w] = (wins[w] ?? 0) + 1;
+    }
+    final face = await db.one('SELECT r.emoji,count(*) AS n FROM reacts r JOIN msgs m ON m.id=r.msg WHERE m.chat=? GROUP BY r.emoji ORDER BY n DESC, r.emoji LIMIT 1', [chat]);
+    return (total: total, by: by, hours: hours, days: days.length, streak: best, photos: photos, voice: voice, first: first, wins: wins, reaction: face?['emoji'] as String?, reactions: face?['n'] as int? ?? 0);
   }
 
   /// How far a message of ours got with each person: 0 sent, 2 delivered, 3 read.

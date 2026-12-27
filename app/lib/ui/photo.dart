@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app.dart';
 import '../core/checks.dart';
+import 'face.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -22,17 +23,32 @@ Future<ui.Image> decodeWithin(Uint8List raw, int side) async {
   return (await c.getNextFrame()).image;
 }
 
+/// A picture as a JPEG small enough for a profile.
+Future<Uint8List> jpegOf(ui.Image p) async {
+  final raw = (await p.toByteData(format: ui.ImageByteFormat.rawRgba))!;
+  final pixels = img.Image.fromBytes(width: p.width, height: p.height, bytes: raw.buffer, numChannels: 4);
+  Uint8List data;
+  var quality = 88;
+  do {
+    data = img.encodeJpg(pixels, quality: quality);
+    quality -= 12;
+  } while (data.length > maxPhoto && quality > 10);
+  return data;
+}
+
 /// Changes our own photo, or a group's. Shows what is possible first.
 Future<void> changePhoto(BuildContext c, String id, {bool group = false}) async {
   final e = App.i.engine;
   final pick = await pickOne(c, [
     const Pick(LucideIcons.image, 'Choose a photo', 0),
     if (!kIsWeb) const Pick(LucideIcons.camera, 'Take a photo', 1),
+    const Pick(LucideIcons.smile, 'Make a face', 4),
     if (e.photo(id) != null) const Pick(LucideIcons.expand, 'View photo', 3),
     if (e.photo(id) != null) const Pick(LucideIcons.trash2, 'Remove photo', 2, danger: true),
   ]);
   if (pick == null || !c.mounted) return;
   if (pick == 3) return viewPhoto(c, id, '');
+  if (pick == 4) return go(c, FaceMaker(id));
   await attempt(c, () async {
     if (pick == 2) return e.setPhoto(id, null);
     final f = await ImagePicker().pickImage(source: pick == 1 ? ImageSource.camera : ImageSource.gallery, maxWidth: 2048, maxHeight: 2048, requestFullMetadata: false);
@@ -107,16 +123,9 @@ class _CropState extends State<_Crop> {
       ..drawRect(to, Paint()..color = Colors.white)
       ..drawImageRect(p, Rect.fromLTRB(a.dx * k, a.dy * k, b.dx * k, b.dy * k), to, Paint()..filterQuality = FilterQuality.high);
     final small = await rec.endRecording().toImage(_out, _out);
-    final raw = (await small.toByteData(format: ui.ImageByteFormat.rawRgba))!;
-    small.dispose();
-    final pixels = img.Image.fromBytes(width: _out, height: _out, bytes: raw.buffer, numChannels: 4);
     // Redrawn from its pixels, so nothing hidden in the original comes along.
-    Uint8List data;
-    var quality = 88;
-    do {
-      data = img.encodeJpg(pixels, quality: quality);
-      quality -= 12;
-    } while (data.length > maxPhoto && quality > 10);
+    final data = await jpegOf(small);
+    small.dispose();
     if (mounted) Navigator.pop(context, data);
   }
 
