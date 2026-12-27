@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Tacitly: private chat for people you know</title>
+<meta name="description" content="Messages, photos, calls and games for family and friends. Locked on your device, unlocked on theirs. No phone number and no email.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0a0a0a" media="(prefers-color-scheme: dark)">
+<meta property="og:title" content="Tacitly: private chat for people you know">
+<meta property="og:description" content="Talk freely. The server can't read a word.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://yuvrajs01.github.io/tacitly/">
+<meta property="og:image" content="https://yuvrajs01.github.io/tacitly/img/share.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://yuvrajs01.github.io/tacitly/">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="Geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script src="page.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the page</a>
+
+<header class="bar glass">
+  <a class="home" href="#top" aria-label="Tacitly, top of the page">
+    <svg viewBox="0 0 62 62" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M21 3a21 21 0 0 1 21 21a21 21 0 0 1-21 21H3.8A3.8 3.8 0 0 1 0 41.2V24A21 21 0 0 1 21 3ZM41 17H58.2A3.8 3.8 0 0 1 62 20.8V38a21 21 0 0 1-42 0A21 21 0 0 1 41 17Z"/></svg>
+    <span>Tacitly</span>
+  </a>
+  <nav aria-label="Page">
+    <a href="#privacy">Privacy</a>
+    <a href="#start">Get started</a>
+    <a href="#questions">Questions</a>
+  </nav>
+  <a class="button small" href="https://github.com/YuvrajS01/tacitly/releases/latest">Download</a>
+</header>
+
+<main id="main">
+  <section class="hero" id="top">
+    <h1>Talk freely. <br>The server can’t read a word.</h1>
+    <div class="lead">
+      <p>Tacitly is a private chat app for family and friends. Messages, photos, calls and games, with no phone number, no email and no ads.</p>
+      <div class="actions">
+        <a class="button" href="https://github.com/YuvrajS01/tacitly/releases/latest">Download for Android</a>
+        <a class="button plain" href="https://github.com/YuvrajS01/tacitly">See the source</a>
+      </div>
+    </div>
+
+    <div class="stage" id="stage" role="group" aria-label="Try it: send a message and see what the server sees">
+      <div class="side you">
+        <div class="who"><span class="face"></span>You</div>
+        <ol class="log" id="you" aria-label="Your messages"></ol>
+        <form class="composer glass" id="composer">
+          <label class="hidden" for="say">Message to Ben</label>
+          <input id="say" maxlength="80" autocomplete="off" placeholder="Write to Ben" enterkeyhint="send">
+          <button class="send" aria-label="Send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5"/></svg></button>
+        </form>
+      </div>
+      <div class="pane glass" id="pane">
+        <strong>The server</strong>
+        <p class="cipher" id="cipher" aria-hidden="true"></p>
+        <p class="state" id="state">Waiting for a message</p>
+      </div>
+      <div class="side ben">
+        <div class="who"><span class="face" id="ben-face"></span>Ben</div>
+        <ol class="log" id="ben" aria-label="What Ben sees" aria-live="polite"></ol>
+      </div>
+    </div>
+    <p class="note">The scrambling is real. Your browser locks each message with a new key, and what you write never leaves this page. Ben is only pretending.</p>
+  </section>
+
+  <section class="look">
+    <h2>One chat, on your phone and your computer</h2>
+    <div class="devices">
+      <picture class="computer"><source srcset="img/computer-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/computer-light.webp" width="2000" height="1258" loading="lazy" alt="Tacitly on a computer, with a list of chats beside a group planning a weekend at a lake"></picture>
+      <picture class="phone"><source srcset="img/group-dark.webp" media="(prefers-color-scheme: dark)"><img src="img/group-light.webp" width="640" height="1346" loading="lazy" alt="The same group chat on a phone, with a photo of the lake"></picture>
+    </div>
+    <dl class="does">
+      <div><dt>Say it any way you like</dt><dd>Text, photos, voice messages, drawings, polls, and files up to 100 MB. Changed your mind? Edit it, or delete it for everyone.</dd></div>
+      <div><dt>Call up to four people</dt><dd>With voice or video. Step out of a call to read a message, then step back in.</dd></div>
+      <div><dt>Let messages disappear</dt><dd>From one minute to four weeks after they are read. You choose for each chat.</dd></div>
+      <div><dt>Find it again</dt><dd>Search, stars and pinned messages. Searching happens on your device, so nobody learns what you looked for.</dd></div>
+    </dl>
+  </section>
+
+  <section class="play">
+    <div class="words">
+      <h2>Private doesn’t have to mean serious</h2>
+      <p>Play tic-tac-toe or four in a row inside the chat, with your own faces as the pieces. Send a message with confetti. Give your chat a nudge. Let the ball decide who does the dishes.</p>
+      <p>Go on, Ben is not very good at this.</p>
+      <fieldset class="swatches">
+        <legend>Seven colours come with the app. Try one on this page.</legend>
+        <div id="swatches"></div>
+      </fieldset>
+    </div>
+    <div class="game">
+      <p class="turn" id="turn" role="status">Your turn</p>
+      <div class="board" id="board" role="group" aria-label="Tic-tac-toe against Ben"></div>
+      <div class="actions">
+        <button class="button plain small" id="again" type="button">Start over</button>
+        <button class="button plain small" id="newface" type="button">Change my face</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="privacy" id="privacy">
+    <h2>What the server knows about you</h2>
+    <p class="intro">Every message is locked on your device for the devices of the person you write to. The server passes it on and deletes it once it arrives. To do that it still has to know a few things.</p>
+    <div class="knows">
+      <div class="never">
+        <h3>It can’t see</h3>
+        <ul><li>Your messages</li><li>Your photos and files</li><li>Your calls</li><li>Your name</li><li>Your groups</li></ul>
+      </div>
+      <div class="does-know">
+        <h3>It does see</h3>
+        <ul>
+          <li>Your account’s public keys, and which devices belong to it.</li>
+          <li>Where to send your notifications.</li>
+          <li>Locked messages that are still waiting, for 14 days at most. Locked photos and files stay for up to 14 days.</li>
+        </ul>
+        <p>Whoever runs it could also watch it work: internet addresses, when you are connected, how big messages are, and which device is sending to which. From that they could guess who is in a group. So use a server run by someone you trust.</p>
+      </div>
+    </div>
+    <p class="honest">Tacitly uses the same kind of encryption as Signal, through the open source vodozemac library. It is a young project, and no independent expert has checked it yet. Please don’t rely on it where someone’s safety is at stake. <a href="https://github.com/YuvrajS01/tacitly/blob/main/docs/PROTOCOL.md">Read how it works in detail</a></p>
+  </section>
+
+  <section class="start" id="start">
+    <h2>Get started</h2>
+    <p class="intro">Tacitly is by invitation. Ask the person who runs your server for a join code and their invite link.</p>
+    <ol class="steps">
+      <li><h3>Install the app</h3><p>Download the file on your Android phone and open it. Android asks you to allow it, because it doesn’t come from the Play Store.</p></li>
+      <li><h3>Make an account</h3><p>All it takes is a name and the join code. Then open your friend’s invite link to add them.</p></li>
+      <li><h3>Write down twelve words</h3><p>They are in Settings, under Recovery phrase. If you lose your phone, they are the only way back in.</p></li>
+    </ol>
+    <div class="actions">
+      <a class="button" href="https://github.com/YuvrajS01/tacitly/releases/latest">Download for Android</a>
+      <a class="button plain" href="https://github.com/YuvrajS01/tacitly/blob/main/deploy/README.md">Run your own server</a>
+    </div>
+  </section>
+
+  <section class="questions" id="questions">
+    <h2>Questions</h2>
+    <div class="answers">
+      <details><summary>What does it cost?</summary><p>Nothing. The only cost is the server, for the person who runs it.</p></details>
+      <details><summary>Is there an iPhone app?</summary><p>Not yet. You can open your server’s web address in Safari, but nobody has tested that.</p></details>
+      <details><summary>How do I use it on a computer?</summary><p>Open your server’s web address in a browser and choose “Link with your phone”. You see the same chats in both places.</p></details>
+      <details><summary>I lost my phone. What now?</summary><p>Install Tacitly on the new one and enter your twelve words. The lost phone is signed out. The words bring back your account but not your old messages, so save a backup now and then.</p></details>
+      <details><summary>Can people on different servers chat with each other?</summary><p>No. Everyone in a conversation has to be on the same server.</p></details>
+      <details><summary>Does this page track me?</summary><p>No. It has no cookies, no analytics and nothing from other companies built in. It is hosted on GitHub, which sees your internet address like any website does.</p></details>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <p>Tacitly is free and open source, under the AGPL-3.0 licence.</p>
+  <ul>
+    <li><a href="https://github.com/YuvrajS01/tacitly">Source</a></li>
+    <li><a href="https://github.com/YuvrajS01/tacitly/releases">All versions</a></li>
+    <li><a href="https://github.com/YuvrajS01/tacitly/issues">Report a problem</a></li>
+  </ul>
+</footer>
+</body>
+</html>
