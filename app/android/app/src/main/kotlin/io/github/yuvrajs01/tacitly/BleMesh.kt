@@ -338,7 +338,15 @@ class BleMesh(private val context: Context, messenger: BinaryMessenger) {
             main.post {
                 if (state == BluetoothProfile.STATE_CONNECTED) {
                     // Also reported for connections we made; those never introduce themselves here.
-                    if (servers.size < MAX_LINKS * 2) servers.getOrPut(device.address) { Link(device.address, device) }
+                    if (servers.size < MAX_LINKS * 2) servers.getOrPut(device.address) {
+                        Link(device.address, device).also { link ->
+                            // Whoever stays silent would keep others out. One that we connected to is let be.
+                            main.postDelayed({
+                                if (link.up || servers[link.address] !== link) return@postDelayed
+                                if (clients.containsKey(link.address)) servers.remove(link.address) else drop(link)
+                            }, 20_000)
+                        }
+                    }
                 } else {
                     servers[device.address]?.let { drop(it) }
                 }

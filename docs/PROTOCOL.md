@@ -34,6 +34,11 @@ and it is dropped unless the text really contains it. It gets past a muted chat 
 
 **Albums.** Photos sent together carry the same random `alb`. Each is still a message of its own.
 
+**Answer first** is a message of kind `ask`. An answer comes in two parts. `{t: ans, id, h}` goes to everyone in the chat and settles it:
+`h` is the SHA-256 of the JSON array `["tacitly-answer-v1", id, account, question, salt, answer]`, in base64. `{t: open, id, s, text}` has the salt
+(16 random bytes) and the words, and goes only to those who have sent their own `ans`. The first `ans` counts. An `open` that does not match it is
+dropped. One that comes without any is accepted, because its sender cannot have read ours yet.
+
 **Photos that open once** are files with `once: 1`. The receiver's app keeps them out of its photo pages, exports and backups, shows them once, and then
 deletes the key and the file. It tells its own other devices, and, with read receipts on, the sender: `{t: once, id}`.
 
@@ -71,6 +76,8 @@ they are rung for the very call their phone is still in, it joins everyone named
 camera as they were. In a group call, when everyone in it is a member, the `ring` names the group instead of `with`, which also reaches
 members who are not contacts.
 
+`end` may carry `lost: 1`: given up on after a lost connection, not hung up, so they may be brought back.
+
 Until the call ends, people in it who are not contacts may send each other `call` messages and nothing more. Their media goes through the
 server's call relay when it has one, as for group members who are not contacts.
 
@@ -93,9 +100,15 @@ sign-up form can check before an account exists. Ten wrong guesses an hour are a
 Packet: `version(1) hops(1) expiry-minute(4) destination(8) sealed-message`. At most 7 hops, 6 hours and 12 KB.
 - The destination is SHA-256(`tacitly-mesh-v1|device|day`), first 8 bytes, so it changes daily and means nothing to anyone who does not know the device.
 - The packet id is a hash of its contents, so it cannot be forged to suppress another packet. Hops and expiry are outside
-  the hash, so a copy with clearly more of either is passed on again.
+  the hash, so a copy with clearly more of either is passed on again, with the better of both.
+- A phone takes one hop off what it passes on. While all 7 are left it does so only every other time, and messages start with 5 to 6
+  hours, so neither number says that a phone wrote the message itself.
+- A message at its last hop is passed on but not carried along.
+- What a phone carries can still tell it apart from others. Someone near, twice, with their own radio can compare it, even though the
+  advertised number has changed in between.
 - The phone a packet is for passes it on like every other phone, so keeping quiet does not give it away.
-- When two phones connect, each lists the ids it holds and the other sends what is missing.
+- When two phones connect, each lists the ids it holds, once, and the other sends what is missing. A phone takes 120 packets a minute
+  from a neighbour, also when that one keeps coming back.
 - Bluetooth LE service `7a1c0de5-0001-4c1e-9a5e-7ac171ee0001`. Phones advertise a random number that changes every 15 minutes.
 - It works between devices that have already exchanged a message online, because the first contact needs a one-time key from the relay.
 

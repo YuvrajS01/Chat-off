@@ -796,6 +796,17 @@ class Engine {
     }
   }
 
+  int _asked = 0, _askedAt = 0;
+
+  /// Anyone near can name people we do not know. Looking them all up would use
+  /// up what the server allows us.
+  bool _mayAsk() {
+    final m = now ~/ 60000;
+    if (m != _askedAt) _asked = 0;
+    _askedAt = m;
+    return ++_asked <= 5;
+  }
+
   Future<void> _open(String body, bool mesh, int? age) async {
     final o = jsonDecode(utf8.decode(await Seal.open(_sealKey, unb64(body)))) as Json;
     final from = o['u'] as String, dev = o['d'] as String, curve = o['c'] as String;
@@ -804,11 +815,14 @@ class Engine {
     if (phase != Phase.ready) return;
     if (o['y'] == _live) return _openLive(from, dev, curve, o);
 
-    final p = await db.one('SELECT state FROM peers WHERE uid=?', [from]);
+    final p = await db.one('SELECT state,list FROM peers WHERE uid=?', [from]), list = p?['list'] as String? ?? '';
     if (p?['state'] == 'blocked') return;
     // The account key vouches for the device, and the device list for its curve key.
     bool listed(List<Json> l) => l.any((d) => d['id'] == dev && d['c'] == curve);
-    if (!listed(await _devicesOf(from)) && !listed(await _devicesOf(from, refresh: true))) return;
+    if (list == '' || !listed(_devices(jsonDecode(list)['l'] as String))) {
+      if (mesh && online && !_mayAsk()) return;
+      if (!listed(await _devicesOf(from, refresh: true))) return;
+    }
 
     final type = o['y'] as int, ct = o['b'] as String;
     var after = <void Function()>[];
@@ -1154,7 +1168,11 @@ class Engine {
 
   /// Ties an answer to its question and to whoever gave it, so that nobody can
   /// change theirs after reading ours, or pass off somebody else's.
-  static String _bound(String id, String who, String salt, String text) => b64(sha256(utf8.encode('tacitly-answer-v1|$id|$who|$salt|$text')));
+  /// The question is part of it, so that no answer can be put under another.
+  Future<String> _bound(String id, String who, String salt, String text) async {
+    final q = await db.one("SELECT json_extract(body,'\$.text') AS q FROM msgs WHERE id=?", [id]);
+    return b64(sha256(utf8.encode(jsonEncode(['tacitly-answer-v1', id, who, q?['q'] ?? '', salt, text]))));
+  }
 
   Future<Json?> _answerOf(String id, String who) => db.one('SELECT * FROM answers WHERE msg=? AND uid=?', [id, who]);
 
@@ -1168,8 +1186,8 @@ class Engine {
 
   /// The words behind an answer. False unless they are the ones promised.
   Future<bool> _opened(String id, String who, Object? salt, Object? text) async {
-    if (salt is! String || salt.length > 64 || text is! String || text.trim().isEmpty || text.length > maxAnswer) return false;
-    final hash = _bound(id, who, salt, text);
+    if (salt is! String || !isId(salt) || text is! String || text.trim().isEmpty || text.length > maxAnswer) return false;
+    final hash = await _bound(id, who, salt, text);
     // Their promise can get here before the question, and is lost then. They have
     // not read ours yet, so this is as good.
     if (await _answerOf(id, who) == null) await _promised(id, who, hash);
@@ -1635,7 +1653,7 @@ class Engine {
         await _vote(m['id'] as String, uid, m['p']);
       case 'ans':
         final id = m['id'] as String, s = m['s'] as String, text = m['text'] as String;
-        await db.run('INSERT OR IGNORE INTO answers VALUES(?,?,?,?,?)', [id, uid, _bound(id, uid, s, text), s, text]);
+        await db.run('INSERT OR IGNORE INTO answers VALUES(?,?,?,?,?)', [id, uid, await _bound(id, uid, s, text), s, text]);
       case 'pin':
         await _keepOnTop(m['chat'] as String, m['id']);
       case 'read':
@@ -1705,7 +1723,7 @@ class Engine {
   Future<void> answer(String id, String text) => _act(() async {
     final m = await message(id), s = cut(text.trim(), maxAnswer);
     if (m == null || m.kind != 'ask' || s.isEmpty || m.given.containsKey(uid)) return;
-    final salt = b64(randomBytes(16)), hash = _bound(id, uid, salt, s);
+    final salt = b64(randomBytes(16)), hash = await _bound(id, uid, salt, s);
     await db.run('INSERT INTO answers VALUES(?,?,?,?,?)', [id, uid, hash, salt, s]);
     await _broadcast(m.chat, {'t': 'ans', 'id': id, 'h': hash}, sync: {'k': 'ans', 'id': id, 's': salt, 'text': s});
     final there = await _audience(m.chat);
@@ -1919,7 +1937,7 @@ class Engine {
 
   /// Brings a message up again at [when], or no longer when that is null.
   Future<void> remind(String id, DateTime? when) => _act(() => when == null
-      ? db.run("UPDATE msgs SET body=json_remove(body,'\$.remind') WHERE id=?", [id])
+      ? db.run("UPDATE msgs SET body=json_remove(body,'\$.remind','\$.reminded') WHERE id=?", [id])
       : db.run("UPDATE msgs SET body=json_set(json_remove(body,'\$.reminded'),'\$.remind',?) WHERE id=? AND kind IN $_said", [when.millisecondsSinceEpoch, id]));
 
   Future<List<Msg>> _due() async {
@@ -1962,7 +1980,7 @@ class Engine {
   }
 
   Future<void> edit(String id, String text) => _act(() async {
-    final r = await db.one('SELECT chat FROM msgs WHERE id=? AND sender=?', [id, uid]);
+    final r = await db.one("SELECT chat FROM msgs WHERE id=? AND sender=? AND kind IN ('text','file')", [id, uid]);
     if (r == null) return;
     await db.run("UPDATE msgs SET body=json_set(body,'\$.text',?), edited=1 WHERE id=?", [_cap(text.trim()), id]);
     final m = {'id': id, 'text': _cap(text.trim())};

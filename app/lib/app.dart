@@ -374,6 +374,8 @@ class App with WidgetsBindingObserver {
     var pushed = false;
     Timer? soon;
     a.engine.changes.listen((_) {
+      // The next account must not carry on with the packets of this one.
+      if (a._mesh != null && a.engine.phase == Phase.signedOut) unawaited(a.setMesh(false));
       if (isAndroid) {
         soon ??= Timer(const Duration(seconds: 1), () {
           soon = null;
@@ -809,6 +811,18 @@ class Notices {
 
   static List<({int at, bool capsule})>? _planned;
 
+  /// Whether Android lets us be on time while closed. Newer phones may let a
+  /// reminder wait, nearly as long again as it was set for, unless told otherwise.
+  static Future<bool> punctual() async => !isAndroid || (await _android?.canScheduleExactNotifications() ?? false);
+
+  /// Opens the page of Android where that is allowed.
+  static Future<bool> askPunctual(Engine e) async {
+    final ok = await _android?.requestExactAlarmsPermission() ?? false;
+    _planned = null;
+    await plan(e);
+    return ok;
+  }
+
   /// Leaves the next few moments with Android, which can tell about them while
   /// we are closed. It keeps them where others might look, so they say nothing
   /// about who or what.
@@ -816,6 +830,7 @@ class Notices {
     if (!isAndroid) return;
     final next = await e.upcoming();
     if (listEquals(next, _planned)) return;
+    final exact = await punctual();
     // Until all of it is in place, the next change tries again.
     _planned = null;
     for (var i = 0; i < 20; i++) {
@@ -826,7 +841,7 @@ class Notices {
         id: 10 + i, title: 'Tacitly', body: m.capsule ? 'A time capsule can be opened' : 'You wanted to be reminded of a message', //
         // A little later than ourselves, who can say more if we are running.
         scheduledDate: TZDateTime.fromMillisecondsSinceEpoch(UTC, m.at + 15000),
-        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+        androidScheduleMode: exact ? AndroidScheduleMode.exactAllowWhileIdle : AndroidScheduleMode.inexactAllowWhileIdle,
         notificationDetails: const NotificationDetails(android: AndroidNotificationDetails('reminders', 'Reminders and time capsules', importance: Importance.high, priority: Priority.high, category: AndroidNotificationCategory.reminder)),
       );
     }

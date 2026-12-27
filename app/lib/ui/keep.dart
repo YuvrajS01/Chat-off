@@ -38,7 +38,9 @@ Future<DateTime?> pickMoment(BuildContext c, String title, String note, {bool fa
     if (!far) Pick(LucideIcons.clock4, 'In 20 minutes', n.add(const Duration(minutes: 20))),
     Pick(LucideIcons.clock, 'In an hour', n.add(const Duration(hours: 1))),
     if (evening.isAfter(n.add(const Duration(hours: 1)))) Pick(LucideIcons.moon, 'Tonight at ${clock(evening.millisecondsSinceEpoch)}', evening),
-    Pick(LucideIcons.sun, 'Tomorrow morning', DateTime(n.year, n.month, n.day + 1, 8)),
+    // Late at night, tomorrow is the morning that is about to come.
+    if (n.hour < 5) Pick(LucideIcons.sun, 'This morning at ${clock(today.add(const Duration(hours: 8)).millisecondsSinceEpoch)}', DateTime(n.year, n.month, n.day, 8))
+    else Pick(LucideIcons.sun, 'Tomorrow morning', DateTime(n.year, n.month, n.day + 1, 8)),
     Pick(LucideIcons.calendarDays, 'In a week', DateTime(n.year, n.month, n.day + 7, n.hour, n.minute)),
     if (far) Pick(LucideIcons.cake, 'In a year', DateTime(n.year + 1, n.month, n.day, n.hour, n.minute)),
     Pick(LucideIcons.calendar, 'Pick a day and time', DateTime(0)),

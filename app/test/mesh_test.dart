@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -50,10 +51,20 @@ class FakeRadio extends MeshTransport {
   Future<void> stop() async {}
 }
 
-({MeshRouter r, List<String> got}) node(Air air, String name, {DateTime Function()? clock}) {
+/// Always says no, so that every phone takes a hop off.
+class _No implements Random {
+  @override
+  bool nextBool() => false;
+  @override
+  int nextInt(int max) => 0;
+  @override
+  double nextDouble() => 0;
+}
+
+({MeshRouter r, List<String> got}) node(Air air, String name, {DateTime Function()? clock, Random? lot}) {
   final got = <String>[];
   return (
-    r: MeshRouter(transport: FakeRadio(air, name), device: 'dev-$name', deliver: (b) async => got.add(b), clock: clock),
+    r: MeshRouter(transport: FakeRadio(air, name), device: 'dev-$name', deliver: (b) async => got.add(b), clock: clock, lot: lot),
     got: got,
   );
 }
@@ -65,7 +76,7 @@ void main() {
 
   test('crosses several hops, once, and stops at the hop limit', () async {
     final air = Air();
-    final n = [for (var i = 0; i < 10; i++) node(air, 'n$i')];
+    final n = [for (var i = 0; i < 10; i++) node(air, 'n$i', lot: _No())];
     for (var i = 0; i < 9; i++) {
       air.join('n$i', 'n${i + 1}');
     }
@@ -111,6 +122,80 @@ void main() {
     await settle();
     expect(b.got.length, 1, reason: 'no repeat on reconnect');
     expect(m.got, isEmpty);
+  });
+
+  /// A neighbour that speaks for itself: hears what is sent, and sends anything.
+  ({List<Uint8List> heard, void Function(Uint8List) say, void Function(bool) link}) spy(Air air, String to) {
+    final heard = <Uint8List>[], radio = FakeRadio(air, 'spy');
+    var part = <int>[];
+    radio.onChunk = (_, c) {
+      if (c[0] & 1 != 0) part = [];
+      part.addAll(c.sublist(1));
+      if (c[0] & 2 != 0 && c[0] & 4 != 0) heard.add(Uint8List.fromList(part));
+    };
+    radio.onLink = (_, _) {};
+    return (
+      heard: heard,
+      say: (p) => air.nodes[to]!.onChunk!('spy', Uint8List.fromList([7, ...p])),
+      link: (on) {
+        on ? air.join(to, 'spy') : air.part(to, 'spy');
+        if (on) air.nodes[to]!.onChunk!('spy', Uint8List.fromList([3]));
+      },
+    );
+  }
+
+  Uint8List packet(int hops, int minutes, [int fill = 1]) => Uint8List.fromList([1, hops, ...(ByteData(4)..setUint32(0, DateTime.now().millisecondsSinceEpoch ~/ 60000 + minutes)).buffer.asUint8List(), ...List.filled(8, 9), ...List.generate(60, (i) => fill >> (8 * (i % 4)) & 255)]);
+
+  test('the hops of a message do not say who wrote it', () async {
+    final air = Air(), a = node(air, 'a');
+    final s = spy(air, 'a');
+    air.nodes['b'] = FakeRadio(air, 'b')..onLink = ((_, _) {})..onChunk = (_, _) {};
+    air.join('a', 'b');
+    for (var i = 0; i < 60; i++) {
+      air.nodes['a']!.onChunk!('b', Uint8List.fromList([7, ...packet(7, 300, i + 1)]));
+    }
+    s.link(true);
+    await settle();
+    final full = s.heard.where((p) => p[1] == 7).length;
+    expect(full, inInclusiveRange(10, 50), reason: 'some of what was only passed on looks fresh too');
+    expect(a.got, isEmpty);
+  });
+
+  test('a poorer copy does not push out a message, and the last hop is not carried', () async {
+    final air = Air();
+    node(air, 'a', lot: _No());
+    final s = spy(air, 'a');
+    s.link(true);
+    s.say(packet(6, 300));
+    s.say(packet(7, 1)); // More hops, but gone in a minute.
+    s.say(packet(2, 300, 2)); // Would only ever be found here.
+    s.link(false);
+    s.heard.clear();
+    s.link(true);
+    await settle();
+    expect(s.heard.length, 1);
+    final left = ByteData.sublistView(s.heard.single).getUint32(2) - DateTime.now().millisecondsSinceEpoch ~/ 60000;
+    expect(left, greaterThan(290));
+  });
+
+  test('leaving and coming back does not start the count again', () async {
+    final air = Air();
+    var t = DateTime.now();
+    node(air, 'a', clock: () => t, lot: _No());
+    final s = spy(air, 'a');
+    var n = 0;
+    for (var round = 0; round < 4; round++) {
+      s.link(true);
+      for (var i = 0; i < 100; i++) {
+        s.say(packet(6, 300, ++n));
+      }
+      s.link(false);
+    }
+    t = t.add(const Duration(minutes: 1));
+    s.heard.clear();
+    s.link(true);
+    await settle();
+    expect({for (final p in s.heard) b64(p)}.length, inInclusiveRange(100, 120));
   });
 
   test('expired, oversized, flooding and malformed traffic is dropped', () async {

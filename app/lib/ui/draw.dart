@@ -8,7 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-typedef _Stroke = ({Color color, double width, List<Offset> points});
+typedef Stroke = ({Color color, double width, List<Offset> points});
 
 /// A sheet of paper to draw on. Gives back a picture, made on this device.
 class DrawPad extends StatefulWidget {
@@ -26,10 +26,10 @@ class _DrawPadState extends State<DrawPad> {
 
   /// Finished lines are kept as one recording, so a long drawing stays as quick
   /// as a short one.
-  final _done = <_Stroke>[];
+  final _done = <Stroke>[];
   ui.Picture? _kept;
   final _now = ValueNotifier<int>(0);
-  _Stroke? _line;
+  Stroke? _line;
   int? _finger;
   Color _ink = _inks.first.$2;
   double _width = _widths[1].$2;
@@ -39,7 +39,7 @@ class _DrawPadState extends State<DrawPad> {
     _kept?.dispose();
     final r = ui.PictureRecorder(), c = Canvas(r);
     for (final s in _done) {
-      _paintStroke(c, s);
+      paintStroke(c, s);
     }
     _kept = r.endRecording();
   }
@@ -182,7 +182,7 @@ class _DrawPadState extends State<DrawPad> {
   }
 }
 
-void _paintStroke(Canvas c, _Stroke s) {
+void paintStroke(Canvas c, Stroke s) {
   final p = s.points, paint = Paint()
     ..color = s.color
     ..strokeWidth = s.width
@@ -210,7 +210,7 @@ class _Paper extends CustomPainter {
   @override
   void paint(Canvas c, Size s) {
     if (kept != null) c.drawPicture(kept!);
-    if (pad._line case final l?) _paintStroke(c, l);
+    if (pad._line case final l?) paintStroke(c, l);
   }
 
   @override

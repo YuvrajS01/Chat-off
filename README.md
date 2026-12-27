@@ -101,8 +101,11 @@ The app explains all of this too, under **Settings → How Tacitly works**.
 - **Messages:** text, photos, files and voice messages, with replies, reactions, forwarding, editing and deleting for everyone.
 - **Styled text:** `*bold*`, `_italic_`, `~struck out~` and `` `code` ``. Write `||like this||` to cover a part until it is tapped.
 - **Albums:** photos sent together are shown together, and you can swipe through all photos of a chat.
+- **Edit a photo** before sending: cut it, turn it, draw on it, or rub over faces and numbers. What you rub over is replaced, not
+  blurred, so nobody can work it out afterwards.
 - **Drawings:** sketch something and send it as a picture.
 - **Polls**, with one answer or several. Everyone in the chat sees who voted for what.
+- **Answer first:** ask a question where nobody sees an answer before giving their own.
 - **Disappearing messages**, from one minute to four weeks after being read.
 - **Photos that open once**, and are then gone from their device. On Android, screenshots are blocked while one is open.
 - **Time capsules:** a message that stays shut until the moment you pick.
@@ -120,6 +123,7 @@ The app explains all of this too, under **Settings → How Tacitly works**.
 - **Arrange the call:** drag people to other places, enlarge one, switch cameras, and send emoji that float over the picture.
 - **Step out of a call** to read or write, and step back in. On Android a video call shrinks to a small
   window when you open another app.
+- **See who is talking:** a ring glows around them.
 - **Dropped out?** The call looks for you by itself, and anyone in it can ring you again.
 - **A calls page** to call back and see what you missed.
 
@@ -138,6 +142,7 @@ The app explains all of this too, under **Settings → How Tacitly works**.
 - **Pinned messages** stay at the top of a chat for everyone in it. **Starred messages** are only for you.
 - **Pin, archive or mute** a chat, mark it as unread, or show only unread chats or groups. On a phone, swipe a chat to pin or archive it.
 - **Select several messages** to copy, star, forward or delete them together.
+- **Remind me:** pick a message and a time, and it comes back to you. Only your device knows.
 - **Notes to self:** a chat with only you in it, on all your devices.
 - **Storage:** see which chats take up space and free some. Save a chat as plain text.
 
@@ -245,6 +250,11 @@ A few more things worth knowing:
   but not in a browser, and nothing stops a second camera.
 - **Time capsules** are kept shut by the app, not by a lock that only time can open. The message is already on their device, so
   someone with a changed app could read it early.
+- **Answer first:** nobody can change their answer after reading yours, but someone with a changed app could read yours and
+  keep theirs to themselves.
+- **Reminders** are kept by Android while Tacitly is closed. It learns the time, and not which message or chat.
+- **Nearby mode:** someone within Bluetooth range can tell that your phone uses Tacitly. A patient person with the right
+  equipment could recognise it again later by the locked messages it carries, though not read them.
 - **Ringing:** the person calling you learns that your phone rings, or that you are on another call. Nobody else does.
 - **Screen sharing** shows everything on the screen you pick, notifications too. On Android, Tacitly itself stays black.
 - **Nobody independent has checked the security of this project.** Version 0.5.0 fixed nine problems found in a review

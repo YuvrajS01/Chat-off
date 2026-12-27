@@ -38,6 +38,7 @@ import 'play.dart';
 import 'poll.dart';
 import 'shortcuts.dart' show hasKeyboard;
 import 'starred.dart';
+import 'retouch.dart';
 import 'theme.dart';
 import 'typing.dart';
 import 'widgets.dart';
@@ -759,7 +760,7 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
         if (m.kind == 'file' && one && !m.once) const Pick(LucideIcons.download, 'Save to device', 'save'),
         if (mine && m.kind == 'text' && !m.sealed) const Pick(LucideIcons.pencil, 'Edit', 'edit'),
         all.any((p) => !p.starred) ? const Pick(LucideIcons.star, 'Star', 'star') : const Pick(LucideIcons.starOff, 'Remove star', 'unstar'),
-        if (one) m.remind > 0 ? const Pick(LucideIcons.bellOff, 'Remove reminder', 'forget') : const Pick(LucideIcons.bellPlus, 'Remind me', 'remind'),
+        if (one) m.remind > 0 || m.reminded ? const Pick(LucideIcons.bellOff, 'Remove reminder', 'forget') : const Pick(LucideIcons.bellPlus, 'Remind me', 'remind'),
         if (all.every(_canForward)) Pick(LucideIcons.forward, one ? 'Forward' : 'Forward all', 'fwd'),
         if (!chat.isNotes && m.kind != 'poll') const Pick(LucideIcons.info, 'Info', 'info'),
         const Pick(LucideIcons.circleCheck, 'Select', 'pick'),
@@ -832,6 +833,12 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
           final at = await pickMoment(c, 'Remind me', 'Only you will know. The chat is marked as unread then.');
           if (at == null) return;
           await e.remind(m.id, at);
+          if (!await Notices.punctual() && await e.db.get('asked_punctual') == null && c.mounted) {
+            await e.db.set('asked_punctual', '1');
+            if (!c.mounted) return;
+            final yes = await confirm(c, title: 'Be on time?', body: 'While Tacitly is closed, Android may hold reminders back for a while. You can allow Tacitly to be exact.', action: 'Allow', danger: false);
+            if (yes) await Notices.askPunctual(e);
+          }
           if (c.mounted) toast(c, 'You will be reminded ${dayLabel(at.millisecondsSinceEpoch).toLowerCase()} at ${clock(at.millisecondsSinceEpoch)}');
         case 'forget':
           await e.remind(m.id, null);
@@ -1208,10 +1215,11 @@ class Bubble extends StatelessWidget {
                 ),
               ),
             ),
-          if (last || showStatus || m.starred || m.remind > 0)
+          if (last || showStatus || m.starred || m.remind > 0 || m.reminded)
             Padding(
               padding: EdgeInsets.fromLTRB(faces ? _gutter + 12 : 12, 5, 12, 0),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
+                if (m.reminded) Padding(padding: const EdgeInsets.only(right: 5), child: Icon(LucideIcons.bellRing, size: 12, color: Theme.of(context).colorScheme.primary, semanticLabel: 'You wanted to be reminded of this')),
                 if (m.remind > 0) Padding(padding: const EdgeInsets.only(right: 5), child: Icon(LucideIcons.bell, size: 11, color: t.quiet, semanticLabel: 'Reminder at ${clock(m.remind)}')),
                 if (m.starred || photos.any((p) => p.starred)) Padding(padding: const EdgeInsets.only(right: 5), child: Icon(LucideIcons.star, size: 11, color: t.quiet, semanticLabel: 'Starred')),
                 if (m.quiet) Padding(padding: const EdgeInsets.only(right: 5), child: Icon(LucideIcons.bellOff, size: 11, color: t.quiet, semanticLabel: 'Sent quietly')),
@@ -1361,6 +1369,16 @@ class SendPreview extends StatefulWidget {
 
 class _SendPreviewState extends State<SendPreview> {
   bool _once = false;
+  late final _all = [...widget.all];
+
+  /// Not a moving picture, of which only the first moment would be left.
+  static bool _canEdit(Outgoing f) => f.mime.startsWith('image/') && f.mime != 'image/gif';
+
+  Future<void> _edit(int i) => attempt(context, () async {
+    final f = _all[i], png = f.mime == 'image/png', d = await Retouch.open(context, f.data, png: png);
+    if (d == null || !mounted) return;
+    setState(() => _all[i] = (name: '${f.name.replaceAll(RegExp(r'\.[^.]*$'), '')}.${png ? 'png' : 'jpg'}', mime: png ? f.mime : 'image/jpeg', data: d));
+  });
   final _caption = TextEditingController();
 
   @override
@@ -1369,8 +1387,8 @@ class _SendPreviewState extends State<SendPreview> {
     super.dispose();
   }
 
-  Widget _one(BuildContext c, Outgoing f, {bool alone = false}) {
-    final t = Tone.of(c), x = Theme.of(c).textTheme;
+  Widget _one(BuildContext c, int i, {bool alone = false}) {
+    final f = _all[i], t = Tone.of(c), x = Theme.of(c).textTheme;
     final row = Row(children: [
       Container(width: 42, height: 42, decoration: BoxDecoration(color: t.fill, borderRadius: BorderRadius.circular(10)), child: Icon(LucideIcons.fileText, size: 19, color: t.quiet)),
       const SizedBox(width: 12),
@@ -1383,17 +1401,38 @@ class _SendPreviewState extends State<SendPreview> {
       ),
     ]);
     if (!f.mime.startsWith('image/')) return Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: row);
-    return ClipRRect(
+    final picture = ClipRRect(
       borderRadius: BorderRadius.circular(12),
-      child: Image.memory(f.data, fit: alone ? BoxFit.contain : BoxFit.cover, cacheWidth: alone ? 1200 : 500, semanticLabel: f.name, errorBuilder: (_, _, _) => row),
+      child: Image.memory(f.data, fit: alone ? BoxFit.contain : BoxFit.cover, cacheWidth: alone ? 1200 : 500, gaplessPlayback: true, semanticLabel: f.name, errorBuilder: (_, _, _) => row),
+    );
+    if (!_canEdit(f)) return picture;
+    return Semantics(
+      button: true, label: 'Edit ${f.name}', excludeSemantics: true, onTap: () => _edit(i), //
+      child: GestureDetector(
+        onTap: () => _edit(i),
+        child: Stack(fit: alone ? StackFit.loose : StackFit.expand, children: [
+          picture,
+          Positioned(
+            right: alone ? 10 : 6, bottom: alone ? 10 : 6, //
+            child: Container(
+              padding: EdgeInsets.symmetric(horizontal: alone ? 14 : 8, vertical: alone ? 9 : 8), //
+              decoration: BoxDecoration(color: const Color(0xB3000000), borderRadius: BorderRadius.circular(20)),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(LucideIcons.brush, size: alone ? 15 : 13, color: Colors.white),
+                if (alone) Padding(padding: const EdgeInsets.only(left: 7), child: Text('Edit', style: x.labelMedium!.copyWith(color: Colors.white))),
+              ]),
+            ),
+          ),
+        ]),
+      ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final all = widget.all, photos = all.every((f) => f.mime.startsWith('image/'));
+    final all = _all, photos = all.every((f) => f.mime.startsWith('image/'));
     final what = photos ? (all.length == 1 ? 'photo' : '${all.length} photos') : (all.length == 1 ? 'file' : '${all.length} files');
-    void send() => Navigator.pop(context, (caption: _caption.text.trim(), once: _once));
+    void send() => Navigator.pop(context, (all: _all, caption: _caption.text.trim(), once: _once));
     return Scaffold(
       appBar: panelBar(context, 'Send $what to ${widget.to}'),
       body: SafeArea(
@@ -1402,10 +1441,10 @@ class _SendPreviewState extends State<SendPreview> {
             child: Padding(
               padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
               child: all.length == 1
-                  ? Center(child: _one(context, all.single, alone: true))
+                  ? Center(child: _one(context, 0, alone: true))
                   : photos
-                  ? GridView.count(crossAxisCount: 3, mainAxisSpacing: 6, crossAxisSpacing: 6, children: [for (final f in all) _one(context, f)])
-                  : ListView(children: [for (final f in all) _one(context, f)]),
+                  ? GridView.count(crossAxisCount: 3, mainAxisSpacing: 6, crossAxisSpacing: 6, children: [for (var i = 0; i < all.length; i++) _one(context, i)])
+                  : ListView(children: [for (var i = 0; i < all.length; i++) _one(context, i)]),
             ),
           ),
           if (photos && widget.once)
@@ -1946,11 +1985,11 @@ class _ComposerState extends State<Composer> {
   }
 
   /// Shows what is about to be sent, with room for a caption.
-  Future<void> _offer(List<Outgoing> all) async {
-    if (all.isEmpty || !mounted) return;
-    final said = await go<({String caption, bool once})>(context, SendPreview(all, to: widget.chat.title, once: !widget.chat.isNotes));
+  Future<void> _offer(List<Outgoing> picked) async {
+    if (picked.isEmpty || !mounted) return;
+    final said = await go<({List<Outgoing> all, String caption, bool once})>(context, SendPreview(picked, to: widget.chat.title, once: !widget.chat.isNotes));
     if (said == null) return;
-    final caption = await _tidy(said.caption);
+    final all = said.all, caption = await _tidy(said.caption);
     // Photos picked together are shown together.
     final album = !said.once && all.where((f) => f.mime.startsWith('image/')).length > 1 ? newId() : null;
     for (final (i, f) in all.indexed) {
