@@ -1,21 +1,27 @@
 # Tacitly
 
-**Private chat for you and the people you know.** Messages, photos, voice notes, groups, and voice and
+**Private chat for you and the people you know.** Messages, photos, voice notes, groups, games, and voice and
 video calls, on Android and on your computer. No phone number, no email, no ads, no tracking.
 
-![Tacitly on a computer: a list of chats on the left and a group conversation on the right](docs/img/computer.png)
+**[See the website](https://yuvrajs01.github.io/tacitly/)**
+**[Download for Android](../../releases/latest)**
+**[Run your own server](#run-your-own-server)**
 
-| Your chats | A group, in dark mode | A call |
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/computer-dark.png">
+  <img src="docs/img/computer.png" alt="Tacitly on a computer: a list of chats on the left and a group conversation on the right">
+</picture>
+
+| Your chats | A group, in dark mode | A game in the chat |
 |---|---|---|
-| ![The chat list on a phone](docs/img/chats.png) | ![A group chat in dark mode with violet as the accent colour](docs/img/chat-dark.png) | ![A voice call on a phone](docs/img/call.png) |
+| ![The chat list on a phone](docs/img/chats.png) | ![A group chat in dark mode, with a photo and a pinned message](docs/img/chat-dark.png) | ![Tic-tac-toe inside a chat, with profile pictures as the pieces](docs/img/game.png) |
 
-| Pick your colour | Find anything | Add a friend |
+| Make it yours | A call | Add a friend |
 |---|---|---|
-| ![Settings, with a choice of light or dark and seven accent colours](docs/img/settings.png) | ![Searching messages](docs/img/search.png) | ![A code and a link for adding someone](docs/img/add.png) |
-
-![The same group conversation on a computer in dark mode, with orange as the accent colour](docs/img/computer-dark.png)
+| ![Appearance settings: light or dark, seven accent colours, glass and text size](docs/img/appearance.png) | ![A voice call on a phone](docs/img/call.png) | ![A code and a link for adding someone](docs/img/add.png) |
 
 - [Why it exists](#why-it-exists)
+- [Where it stands](#where-it-stands)
 - [Get started](#get-started)
 - [The words you will come across](#the-words-you-will-come-across)
 - [What it can do](#what-it-can-do)
@@ -35,6 +41,18 @@ and the server in the middle only passes locked messages along.
 
 It is made for small circles, such as family and friends. One person runs the server and invites the others.
 
+## Where it stands
+
+Tacitly is young. It has been tried in browsers and on an Android emulator, and automatic tests cover the app
+and the server. What that does not tell you yet:
+
+- It has not been tried on a range of real phones. Video from the other person showed black on the emulator, and
+  nobody has checked it on a real phone.
+- Nearby mode has not been tested between real phones.
+- No independent expert has checked its security.
+
+If something does not work on your phone, [please say so](../../issues).
+
 ## Get started
 
 You need two things from the person who invited you: a **join code** and their **invite link**.
@@ -46,6 +64,8 @@ You need two things from the person who invited you: a **join code** and their *
 2. Tap **Create an account**, then enter your name and the join code.
 3. Open your friend's invite link, or tap the pencil and **Add someone** to scan their code.
 4. Go to **Settings → Recovery phrase** and write the twelve words on paper. Do not skip this one.
+
+The app does not update itself. To update, download the newer file and open it; your account and messages stay.
 
 **On a computer**
 
@@ -74,45 +94,63 @@ The app explains all of this too, under **Settings → How Tacitly works**.
 
 ## What it can do
 
-- **Chat:** text, photos, files and voice messages, with replies, reactions, forwarding, editing and deleting for everyone.
-  Write `*bold*`, `_italic_`, `~struck out~` or `` `code` `` to style your text.
-  Write `||like this||` to cover a part until it is tapped.
+**Say it**
+
+- **Messages:** text, photos, files and voice messages, with replies, reactions, forwarding, editing and deleting for everyone.
+- **Styled text:** `*bold*`, `_italic_`, `~struck out~` and `` `code` ``. Write `||like this||` to cover a part until it is tapped.
+- **Albums:** photos sent together are shown together, and you can swipe through all photos of a chat.
 - **Drawings:** sketch something and send it as a picture.
-- **Quick hearts:** tap a message twice on a phone. Reactions and large emoji pop when they arrive, unless your device
-  asks for less motion.
-- **Profile photos** for you and your groups. Only people you have added get yours.
-- **An about line** beside your name, with an emoji, that can clear itself after a while. Only people you have added see it.
-- **Calls and people** have pages of their own: call back, see what you missed, or find someone by name.
+- **Polls**, with one answer or several. Everyone in the chat sees who voted for what.
+- **Disappearing messages**, from one minute to four weeks after being read.
 - **Typing indicator**, which you can turn off. Unsent text is kept as a draft.
-- **Notes to self:** a chat with only you in it, on all your devices.
-- **Tidy chats:** pin the ones that matter, archive the ones that do not, and see all photos and files of a chat in one place.
-  Show only unread chats or groups, and swipe a chat on a phone to pin or archive it.
-  Mute a chat for an hour, 8 hours, a week or for good, and mark one as unread to come back to it.
-- **Go to a day:** the date shows while you scroll through a chat. Tap it to pick another.
-- **Starred messages** are easy to find again. Only you see your stars.
-- **Select several messages** to copy, star, forward or delete them together.
+
+**Call**
+
+- **Voice and video calls**, for up to four people. They go directly between devices when they can.
+- **Step out of a call** to read or write, and step back in.
+- **A calls page** to call back and see what you missed.
+
+**People and groups**
+
+- **Profile photos** for you and your groups, or **a drawn face** with hats, glasses and more. Only people you have added get yours.
+- **An about line** beside your name, with an emoji, that can clear itself after a while. Only people you have added see it.
 - **Groups**, with admins who can add and remove people. Write `@` and a name to call on someone, which reaches them even
   when they muted the group.
-- **Games in the chat**: tic-tac-toe and four in a row, with your own faces as the pieces, and a coin, dice, a ball that answers questions, or luck picking one of several.
-- **Effects**: hold the send button for confetti, hearts, balloons or faces, or nudge someone so their chat shakes.
-- **Make a face** as your picture, with hats, glasses and more.
-- **A look for each chat**, with its own colour and background, and **a chat in numbers**, counted on your device only.
-- **Polls**, with one answer or several. Everyone in the chat sees who voted for what.
-- **Pinned messages** stay at the top of a chat for everyone in it.
-- **Albums:** photos sent together are shown together, and you can swipe through all photos of a chat.
-- **Voice and video calls**, for up to four people. They go directly between devices when they can.
-  You can step out of a call to read or write, and step back in.
-- **Disappearing messages**, from one minute to four weeks after being read.
-- **Search** through your chats and messages. It happens on your device.
 - **Nicknames**, and a heads-up when two contacts have the same name.
-- **Light and dark**, matching your device or set by hand, with seven accent colours.
-  Pick your own text size and chat background too, and give people without a photo a drawn face or their letters.
-- **Glass bars** that float over messages and lists, which turn solid with one switch or with high contrast.
-- **Easier to see and use:** high contrast, less motion, larger text, and the main buttons within reach of a thumb.
+
+**Find it and keep it tidy**
+
+- **Search** through your chats and messages. It happens on your device.
+- **Go to a day:** the date shows while you scroll through a chat. Tap it to pick another.
+- **Pinned messages** stay at the top of a chat for everyone in it. **Starred messages** are only for you.
+- **Pin, archive or mute** a chat, mark it as unread, or show only unread chats or groups. On a phone, swipe a chat to pin or archive it.
+- **Select several messages** to copy, star, forward or delete them together.
+- **Notes to self:** a chat with only you in it, on all your devices.
 - **Storage:** see which chats take up space and free some. Save a chat as plain text.
-- **App lock** on Android, with your fingerprint, face or screen lock, and a blank preview in the app switcher.
-- **Nearby mode** on Android (experimental): texts travel by Bluetooth and hop through other phones with Tacitly.
-- **On a computer:** paste or drag files into a chat, and press <kbd>Ctrl</kbd> <kbd>K</kbd> to jump anywhere.
+
+**Have some fun**
+
+- **Games in the chat:** tic-tac-toe and four in a row, with your own faces as the pieces.
+- **Luck:** a coin, dice, a ball that answers questions, or a pick from your own list.
+- **Effects:** hold the send button for confetti, hearts, balloons or faces, or nudge someone so their chat shakes.
+- **Quick hearts:** tap a message twice on a phone.
+- **A chat in numbers**, counted on your device only.
+
+**Make it yours**
+
+- **Light and dark**, matching your device or set by hand, with seven accent colours.
+- **A look for each chat**, with its own colour and background.
+- **Glass bars** that float over messages and lists. One switch turns them solid, and so does high contrast.
+- **Easier to see and use:** high contrast, less motion, larger text, and the main buttons within reach of a thumb.
+
+**On Android**
+
+- **App lock** with your fingerprint, face or screen lock, and a blank preview in the app switcher.
+- **Nearby mode** (experimental): texts travel by Bluetooth and hop through other phones with Tacitly.
+
+**On a computer**
+
+- **Paste or drag files** into a chat, and press <kbd>Ctrl</kbd> <kbd>K</kbd> to jump anywhere.
   <kbd>Ctrl</kbd> <kbd>/</kbd> lists all shortcuts.
 
 **Good to know:** files can be up to 100 MB, calls have room for four people, and the server you use may set lower limits.
@@ -190,7 +228,8 @@ A few more things worth knowing:
 - **The web version** is sent by the server each time you open it, so you are trusting the server to send
   honest code. The Android app does not have this weakness.
 - **Disappearing messages** cannot stop someone taking a screenshot.
-- **Nobody independent has checked the security of this project.** It uses well-known building blocks (the
+- **Nobody independent has checked the security of this project.** Version 0.5.0 fixed nine problems found in a review
+  done with AI help, which is not the same as a professional audit. Tacitly uses well-known building blocks (the
   [vodozemac](https://github.com/matrix-org/vodozemac) encryption library), but please do not rely on it where
   someone's safety is at stake.
 
@@ -204,6 +243,8 @@ A few more things worth knowing:
   slip in one of its own.
 - **On your phone, the message database is encrypted**, with its key in Android's keystore. In a browser it is not,
   because the key would have to sit right next to it. Only link computers you trust, and lock them.
+- **Your recovery phrase stays behind your screen lock.** On a phone that has one, showing the phrase, linking a device and
+  turning off the app lock all ask for it first.
 - **You are told when a contact starts using a new device**, so a surprise can be questioned.
 - **Photos are cleaned before they are sent.** Location, camera details and hidden leftovers are removed. If Tacitly cannot
   do that for a file, it asks you first.
@@ -212,6 +253,13 @@ A few more things worth knowing:
 - **The server has limits for each account**, so one person cannot fill it up or slow it down for the rest.
 
 The [protocol notes](docs/PROTOCOL.md) have the details.
+
+**Check your download.** Every release lists the SHA-256 of its file. The app is always signed with the same
+certificate, and Android refuses an update signed with another one. `apksigner verify --print-certs` should show:
+
+```
+c9ff28698c1e0b173356bb4a815efcffe74a2fc0fcddf03f8382cf26170018b8
+```
 
 ## Speed
 
@@ -246,7 +294,8 @@ flutter build apk --release --split-per-abi --dart-define=RELAY=https://chat.exa
 | `app/` | The Flutter app for Android and the web |
 | `server/` | The server: one small Go program with SQLite |
 | `deploy/` | Docker Compose files, web server examples and [setup steps](deploy/README.md) |
-| `docs/` | [How the protocol works](docs/PROTOCOL.md) |
+| `docs/` | [How the protocol works](docs/PROTOCOL.md), and the pictures on this page |
+| `site/` | The [website](https://yuvrajs01.github.io/tacitly/): plain HTML, CSS and JavaScript, with nothing to build |
 
 You need Flutter 3.50.4, Go 1.27, and for Android also Rust and the Android SDK with its NDK.
 
@@ -260,6 +309,9 @@ flutter build apk --release --split-per-abi
 
 cd ../server && go test -race ./...
 ```
+
+The website is on GitHub Pages, from the `gh-pages` branch. After committing a change in `site/`, publish it with
+`git subtree push --prefix site origin gh-pages`.
 
 Release signing is read from `app/android/key.properties`. Without it, release builds use the debug key,
 which is fine for trying things out but not for sharing.
