@@ -46,8 +46,8 @@ It is made for small circles, such as family and friends. One person runs the se
 Tacitly is young. It has been tried in browsers and on an Android emulator, and automatic tests cover the app
 and the server. What that does not tell you yet:
 
-- It has not been tried on a range of real phones. Video from the other person showed black on the emulator, and
-  nobody has checked it on a real phone.
+- It has not been tried on a range of real phones. On the emulator, the other person's video could stay black in the
+  first video call after installing. 0.6.0 has a fix for that, but the fix has not been confirmed on a phone yet.
 - Nearby mode has not been tested between real phones.
 - No independent expert has checked its security.
 
