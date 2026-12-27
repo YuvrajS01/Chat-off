@@ -47,6 +47,9 @@ void main() {
   });
 
   test('hanging up while changing calls never leaves the microphone on', () async {
+    // Its own server, as each lets only twenty people sign up in an hour.
+    final s = await TestServer.start();
+    addTearDown(s.stop);
     final a = await join(s, 'A'), b = await join(s, 'B'), c = await join(s, 'C');
     await befriend(a, b);
     await befriend(a, c);
@@ -202,6 +205,7 @@ void main() {
     await ca.hangUp();
     await until(() => cb.phase == CallPhase.idle, 'stops');
     await a.signal(b.uid, {'c': id, 'a': 'missed', 'v': 0}, keep: true);
+    await eventually(() async => (await log(b)).isNotEmpty, 'noted');
     await nap();
     expect(await log(b), hasLength(1));
   });
