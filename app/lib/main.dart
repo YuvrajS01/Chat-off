@@ -119,14 +119,18 @@ class _TacitlyAppState extends State<TacitlyApp> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([App.i.themeMode, App.i.accent]),
+    listenable: Listenable.merge([App.i.themeMode, App.i.accent, App.i.textSize]),
     builder: (_, _) => MaterialApp(
     themeMode: App.i.themeMode.value, title: 'Tacitly', navigatorKey: navigator, debugShowCheckedModeBanner: false, //
     theme: buildTheme(Brightness.light, App.i.accent.value), darkTheme: buildTheme(Brightness.dark, App.i.accent.value),
     // Menus open where the pointer last was.
     builder: (c, child) {
       use24 = prefers24 ?? MediaQuery.alwaysUse24HourFormatOf(c);
-      return Listener(onPointerDown: (e) => lastPointer = e.position, behavior: HitTestBehavior.translucent, child: LockGate(child: CallAside(child: child!)));
+      final system = MediaQuery.textScalerOf(c).scale(14) / 14;
+      return Listener(onPointerDown: (e) => lastPointer = e.position, behavior: HitTestBehavior.translucent, child: MediaQuery(
+        data: MediaQuery.of(c).copyWith(textScaler: App.i.textSize.value == 1 ? null : TextScaler.linear(system * App.i.textSize.value)),
+        child: LockGate(child: CallAside(child: child!)),
+      ));
     },
     home: switch (_phase) {
       Phase.loading => const Scaffold(),

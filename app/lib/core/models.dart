@@ -94,7 +94,8 @@ class Msg {
       status = r['status'] as int,
       ttl = r['ttl'] as int,
       expires = (r['expires'] as num?)?.toInt(),
-      edited = r['edited'] == 1;
+      edited = r['edited'] == 1,
+      starred = r['star'] == 1;
   /// One damaged row must not hide the whole chat.
   static Map<String, dynamic> _body(String s) {
     try {
@@ -111,6 +112,8 @@ class Msg {
   final Map<String, dynamic> body;
   final String? reply;
   final Map<String, String> reacts; // uid to emoji
+  /// Marked to find again, which only we see.
+  final bool starred;
   final Map<String, List<int>> votes; // uid to the choices they made
 
   /// What can be chosen in a poll.

@@ -1000,7 +1000,7 @@ class Engine {
   }
 
   Future<void> _tombstone(String id, String sender) async {
-    await db.run("UPDATE msgs SET kind='deleted', body='{}', reply=NULL WHERE id=? AND sender=?", [id, sender]);
+    await db.run("UPDATE msgs SET kind='deleted', body='{}', reply=NULL, star=0 WHERE id=? AND sender=?", [id, sender]);
     if (await db.one("SELECT 1 AS x FROM msgs WHERE id=? AND kind='deleted'", [id]) != null) {
       await db.run('DELETE FROM reacts WHERE msg=?', [id]);
       await db.run('DELETE FROM votes WHERE msg=?', [id]);
@@ -1390,6 +1390,8 @@ class Engine {
         await _erase([m['id'] as String]);
       case 'react':
         await _react(m['id'] as String, uid, m['e'] as String? ?? '');
+      case 'star':
+        await _star([for (final i in m['ids'] as List) i as String], m['on'] == 1);
       case 'vote':
         await _vote(m['id'] as String, uid, m['p']);
       case 'pin':
@@ -1585,6 +1587,18 @@ class Engine {
     await _erase([id]);
     await _sync({'k': 'hide', 'id': id});
   });
+
+  /// Marks messages to find again. Only our own devices know.
+  Future<void> setStarred(List<String> ids, bool on) => _act(() async {
+    await _star(ids, on);
+    await _sync({'k': 'star', 'ids': ids, 'on': on ? 1 : 0});
+  });
+
+  Future<void> _star(List<String> ids, bool on) => _each("UPDATE msgs SET star=${on ? 1 : 0} WHERE kind IN ('text','file','poll') AND id IN", ids);
+
+  Future<List<Msg>> starred({String? chat}) async => [
+    for (final r in await db.all('SELECT * FROM msgs WHERE star=1 ${chat == null ? '' : 'AND chat=? '}ORDER BY ts DESC LIMIT 500', [?chat])) Msg(r), //
+  ];
 
   Future<void> react(String id, String emoji) => _act(() async {
     final r = await db.one('SELECT chat FROM msgs WHERE id=?', [id]);
@@ -2112,13 +2126,13 @@ class Engine {
   static const _columns = {
     'peers': ['uid', 'name', 'state', 'verified', 'list', 'ver', 'nick'],
     'chats': ['id', 'kind', 'state', 'timer', 'last', 'muted', 'pinned', 'archived', 'top'],
-    'msgs': ['id', 'chat', 'sender', 'ts', 'kind', 'body', 'reply', 'status', 'ttl', 'expires', 'edited'],
+    'msgs': ['id', 'chat', 'sender', 'ts', 'kind', 'body', 'reply', 'status', 'ttl', 'expires', 'edited', 'star'],
     'reacts': ['msg', 'uid', 'emoji'],
     'votes': ['msg', 'uid', 'picks'],
   };
 
   /// For backups made before these existed.
-  static const _defaults = {'nick': '', 'pinned': 0, 'archived': 0};
+  static const _defaults = {'nick': '', 'pinned': 0, 'archived': 0, 'star': 0};
 
   Future<void> _import(Json s) async {
     for (final Map r in s['photos'] as List? ?? const []) {

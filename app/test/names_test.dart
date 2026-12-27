@@ -103,6 +103,6 @@ void main() {
     expect(await db.all('SELECT * FROM votes'), isEmpty);
     expect(await db.all('SELECT * FROM photos'), isEmpty);
     final bad = Msg((await db.one('SELECT * FROM msgs'))!);
-    expect((bad.text, bad.ttl, bad.expires), ('', 0, null));
+    expect((bad.text, bad.ttl, bad.expires, bad.starred), ('', 0, null, false));
   });
 }

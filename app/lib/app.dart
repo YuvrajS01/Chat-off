@@ -16,6 +16,7 @@ import 'core/engine.dart';
 import 'core/mesh.dart';
 import 'core/models.dart';
 import 'platform/platform.dart';
+import 'ui/appearance.dart' show Backdrop;
 import 'ui/theme.dart' show Accent;
 
 bool get isAndroid => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
@@ -41,6 +42,20 @@ class App with WidgetsBindingObserver {
   Future<void> setAccent(Accent a) async {
     accent.value = a;
     await engine.db.set('accent', a.name);
+  }
+
+  /// How much larger or smaller than usual all text is.
+  static const textSizes = [.85, .92, 1.0, 1.1, 1.2, 1.3];
+  final textSize = ValueNotifier(1.0);
+  Future<void> setTextSize(double v) async {
+    textSize.value = v;
+    await engine.db.set('text_size', v == 1 ? null : '$v');
+  }
+
+  final backdrop = ValueNotifier(Backdrop.plain);
+  Future<void> setBackdrop(Backdrop b) async {
+    backdrop.value = b;
+    await engine.db.set('backdrop', b.name);
   }
 
   /// True while the screen lock has to be passed first. Android only.
@@ -153,6 +168,9 @@ class App with WidgetsBindingObserver {
     });
     a.themeMode.value = ThemeMode.values.asNameMap()[await a.engine.db.get('theme')] ?? ThemeMode.system;
     a.accent.value = Accent.values.asNameMap()[await a.engine.db.get('accent')] ?? Accent.blue;
+    final size = double.tryParse(await a.engine.db.get('text_size') ?? '');
+    if (textSizes.contains(size)) a.textSize.value = size!;
+    a.backdrop.value = Backdrop.values.asNameMap()[await a.engine.db.get('backdrop')] ?? Backdrop.plain;
     a._lock = a.locked.value = isAndroid && await a.engine.db.get('lock') != null;
     if (await a.engine.db.get('private_screen') != null) a.setPrivateScreen(true);
     await a.engine.open();

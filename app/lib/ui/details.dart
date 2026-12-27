@@ -7,6 +7,7 @@ import '../core/calls.dart';
 import 'add.dart';
 import 'chat.dart' show FileCard;
 import 'pictures.dart';
+import 'starred.dart';
 import 'home.dart';
 import 'photo.dart';
 import 'theme.dart';
@@ -41,8 +42,11 @@ class Namesake extends StatelessWidget {
 }
 
 class Details extends StatelessWidget {
-  const Details(this.id, {super.key});
+  const Details(this.id, {super.key, this.onClose});
   final String id;
+
+  /// Set when this stands beside the chat rather than on its own.
+  final VoidCallback? onClose;
 
   Future<void> _timer(BuildContext c, int now) async {
     final v = await showDialog<int>(
@@ -83,7 +87,7 @@ class Details extends StatelessWidget {
       final canCall = g == null ? p!.state == 'contact' : inside && g.members.length > 1 && g.members.length <= Calls.maxPeople;
       void call(bool video) => e.online ? App.i.calls.start(id, withVideo: video) : toast(c, 'Calls need a connection.');
 
-      return Panel(title: chat.isNotes ? 'Notes to self' : g == null ? 'Contact' : 'Group', children: [
+      return Panel(title: chat.isNotes ? 'Notes to self' : g == null ? 'Contact' : 'Group', onClose: onClose, children: [
         Center(
           child: Semantics(
             container: true, button: admin || e.photo(id) != null, label: admin ? 'Change group photo' : 'View photo', //
@@ -109,6 +113,7 @@ class Details extends StatelessWidget {
               if (canCall) (LucideIcons.video, 'Video', () => call(true)),
               (LucideIcons.search, 'Search', () => openCommands(c, within: chat)),
               (LucideIcons.images, 'Media', () => go(c, Media(chat))),
+              (LucideIcons.star, 'Starred', () => go(c, Starred(within: chat))),
             ].indexed) ...[if (i > 0) const SizedBox(width: 8), Expanded(child: _Quick(icon, label, tap))],
           ]),
         ),
@@ -233,7 +238,10 @@ class _Quick extends StatelessWidget {
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 12),
-          child: Column(children: [Icon(icon, size: 19, color: t.ink), const SizedBox(height: 7), Text(label, style: Theme.of(context).textTheme.labelMedium)]),
+          child: Column(children: [
+            Icon(icon, size: 19, color: t.ink), const SizedBox(height: 7), //
+            Padding(padding: const EdgeInsets.symmetric(horizontal: 6), child: FittedBox(fit: BoxFit.scaleDown, child: Text(label, style: Theme.of(context).textTheme.labelMedium))),
+          ]),
         ),
       ),
     );

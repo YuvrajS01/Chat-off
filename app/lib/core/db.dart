@@ -11,7 +11,7 @@ class Db extends GeneratedDatabase {
   Iterable<TableInfo<Table, dynamic>> get allTables => const [];
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   /// Keeps counting unread messages quick however long the history gets.
   static const _unread = 'CREATE INDEX msgs_unread ON msgs(chat, sender) WHERE status=0';
@@ -23,6 +23,8 @@ class Db extends GeneratedDatabase {
 
   /// Profile and group photos, by person or group. Empty once taken away.
   static const _photos = 'CREATE TABLE photos(id TEXT PRIMARY KEY, data BLOB NOT NULL, ts INTEGER NOT NULL) WITHOUT ROWID';
+
+  static const _stars = 'CREATE INDEX msgs_star ON msgs(ts) WHERE star=1';
 
   /// Who chose what in a poll, as numbers with commas between them.
   static const _votes = 'CREATE TABLE votes(msg TEXT NOT NULL, uid TEXT NOT NULL, picks TEXT NOT NULL, PRIMARY KEY(msg,uid)) WITHOUT ROWID';
@@ -40,10 +42,11 @@ class Db extends GeneratedDatabase {
     // status: 0 queued, 1 sent, 2 delivered, 3 read (outgoing); 0 unread, 3 read (incoming)
     '''CREATE TABLE msgs(id TEXT PRIMARY KEY, chat TEXT NOT NULL, sender TEXT NOT NULL, ts INTEGER NOT NULL,
        kind TEXT NOT NULL, body TEXT NOT NULL, reply TEXT, status INTEGER NOT NULL DEFAULT 0,
-       ttl INTEGER NOT NULL DEFAULT 0, expires INTEGER, edited INTEGER NOT NULL DEFAULT 0)''',
+       ttl INTEGER NOT NULL DEFAULT 0, expires INTEGER, edited INTEGER NOT NULL DEFAULT 0, star INTEGER NOT NULL DEFAULT 0)''',
     'CREATE INDEX msgs_chat ON msgs(chat, ts)',
     _unread,
     _up,
+    _stars,
     _photos,
     _votes,
     'CREATE INDEX msgs_expires ON msgs(expires) WHERE expires IS NOT NULL',
@@ -85,6 +88,10 @@ class Db extends GeneratedDatabase {
         // The message kept at the top of a chat.
         await customStatement('ALTER TABLE chats ADD COLUMN top TEXT');
         await customStatement(_votes);
+      }
+      if (from < 6) {
+        await customStatement('ALTER TABLE msgs ADD COLUMN star INTEGER NOT NULL DEFAULT 0');
+        await customStatement(_stars);
       }
     },
   );

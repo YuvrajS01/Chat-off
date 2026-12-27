@@ -138,4 +138,30 @@ void main() {
     final alb = newId(), m = Msg({'id': 'x', 'chat': 'c', 'sender': a.uid, 'ts': 1, 'kind': 'file', 'body': '{"mime":"image/png","alb":"$alb"}', 'reply': null, 'status': 1, 'ttl': 0, 'expires': null, 'edited': 0});
     expect(m.album, alb);
   });
+
+  test('stars are found again, stay private, and go with the message', () async {
+    final a = await join(s, 'A'), b = await join(s, 'B');
+    await befriend(a, b);
+    final one = await a.sendText(b.uid, 'one'), two = await a.sendText(b.uid, 'two');
+    await eventually(() async => (await texts(b, a.uid)).length == 2, 'arrive');
+    await b.setStarred([one, two], true);
+    expect([for (final m in await b.starred()) m.text], ['two', 'one']);
+    expect((await b.starred(chat: a.uid)).length, 2);
+    expect(await b.starred(chat: b.uid), isEmpty);
+    expect((await a.message(one))!.starred, false);
+    expect(await b.db.all('SELECT * FROM jobs'), isEmpty, reason: 'nobody is told');
+    await b.setStarred([two], false);
+    await a.deleteForEveryone(one);
+    await eventually(() async => (await b.starred()).isEmpty, 'gone with the message');
+    await evil(a, b.uid, {'t': 'star', 'ids': [two], 'on': 1});
+    await a.sendText(b.uid, 'later');
+    await eventually(() async => (await texts(b, a.uid)).contains('later'), 'later message');
+    expect(await b.starred(), isEmpty);
+    // Last, because restoring an account signs its old device out.
+    await b.setStarred([two], true);
+    final file = await b.exportBackup(), again = newUser().e;
+    await again.open();
+    await again.createAccount(displayName: '', srv: s.uri, entropy: phrase.decode(b.recoveryPhrase), backup: file);
+    expect((await again.starred()).single.text, 'two');
+  });
 }

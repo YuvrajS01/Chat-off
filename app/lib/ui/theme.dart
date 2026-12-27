@@ -192,6 +192,10 @@ ThemeData buildTheme(Brightness b, Accent accent) {
       thumbIcon: const WidgetStatePropertyAll(Icon(null)), // Keeps the knob one size.
       overlayColor: const WidgetStatePropertyAll(Colors.transparent),
     ),
+    sliderTheme: SliderThemeData(
+      activeTrackColor: t.main, inactiveTrackColor: t.line, thumbColor: t.main, overlayColor: t.main.withValues(alpha: .12), trackHeight: 3, //
+      activeTickMarkColor: t.onMain.withValues(alpha: .5), inactiveTickMarkColor: t.quiet.withValues(alpha: .6),
+    ),
     checkboxTheme: CheckboxThemeData(shape: box(5), side: BorderSide(color: t.quiet, width: 1.4)),
     textSelectionTheme: TextSelectionThemeData(cursorColor: t.signal, selectionColor: t.signal.withValues(alpha: .28), selectionHandleColor: t.signal),
     listTileTheme: ListTileThemeData(contentPadding: const EdgeInsets.symmetric(horizontal: 16), minVerticalPadding: 11, titleTextStyle: text.bodyLarge!.copyWith(fontWeight: FontWeight.w500), subtitleTextStyle: text.bodySmall, iconColor: t.quiet, horizontalTitleGap: 14),

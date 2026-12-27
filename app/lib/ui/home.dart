@@ -13,6 +13,7 @@ import 'chat.dart';
 import 'details.dart';
 import 'help.dart';
 import 'settings.dart';
+import 'starred.dart';
 import 'theme.dart';
 import 'typing.dart';
 import 'widgets.dart';
@@ -50,6 +51,17 @@ class HomeState extends State<Home> {
 
   bool get wide => isWide(context);
 
+  /// Whether the details of the open chat stand beside it.
+  bool _info = false;
+  static const _list = 320.0, _side = 340.0;
+
+  /// Shows or hides the details beside the chat. False when there is no room.
+  bool toggleInfo() {
+    if (MediaQuery.sizeOf(context).width < 1200) return false;
+    setState(() => _info = !_info);
+    return true;
+  }
+
   // Ctrl+K or Cmd+K, from anywhere on the main screen.
   bool _key(KeyEvent e) {
     final k = HardwareKeyboard.instance;
@@ -68,11 +80,12 @@ class HomeState extends State<Home> {
   @override
   Widget build(BuildContext context) {
     if (!wide) return const Scaffold(body: SafeArea(bottom: false, child: ChatList()));
-    final t = Tone.of(context), x = Theme.of(context).textTheme;
+    final t = Tone.of(context), x = Theme.of(context).textTheme, room = MediaQuery.sizeOf(context).width;
+    final side = _info && _selected != null && room >= 1200;
     return Scaffold(
       body: Row(children: [
         Container(
-          width: 320,
+          width: _list,
           decoration: BoxDecoration(color: t.side, border: Border(right: BorderSide(color: t.line))),
           child: Material(type: MaterialType.transparency, child: SafeArea(child: ChatList(selected: _selected, wide: true))),
         ),
@@ -92,8 +105,14 @@ class HomeState extends State<Home> {
                     ]),
                   ]),
                 )
-              : ChatScreen(_selected!, key: ValueKey((_selected, _opened)), at: _at, pane: true),
+              : Pane(width: room - _list - (side ? _side : 0), child: ChatScreen(_selected!, key: ValueKey((_selected, _opened)), at: _at, pane: true)),
         ),
+        if (side)
+          Container(
+            width: _side,
+            decoration: BoxDecoration(border: Border(left: BorderSide(color: t.line))),
+            child: Details(_selected!, key: ValueKey('info$_selected'), onClose: toggleInfo),
+          ),
       ]),
     );
   }
@@ -128,6 +147,7 @@ Future<void> openCommands(BuildContext c, {Chat? within}) async {
     _Command('Add someone', () => go(c, const AddPerson()), icon: LucideIcons.userPlus),
     _Command('New group', () => go(c, const NewGroup()), icon: LucideIcons.users),
     if (!chats.any((k) => k.isNotes)) _Command('Notes to self', () => openNotes(c), icon: LucideIcons.bookmark),
+    _Command('Starred messages', () => go(c, const Starred()), icon: LucideIcons.star),
     _Command(dark ? 'Switch to light' : 'Switch to dark', () => App.i.setThemeMode(dark ? ThemeMode.light : ThemeMode.dark), icon: dark ? LucideIcons.sun : LucideIcons.moon),
     _Command('Settings', () => go(c, const Settings()), icon: LucideIcons.settings),
     _Command('How Tacitly works', () => go(c, const Help()), icon: LucideIcons.circleQuestionMark),
@@ -307,10 +327,43 @@ class _Match extends StatelessWidget {
   }
 }
 
-class ChatList extends StatelessWidget {
+enum _Show { all, unread, groups }
+
+class ChatList extends StatefulWidget {
   const ChatList({super.key, this.selected, this.wide = false});
   final String? selected;
   final bool wide;
+  @override
+  State<ChatList> createState() => _ChatListState();
+}
+
+class _ChatListState extends State<ChatList> {
+  String? get selected => widget.selected;
+  bool get wide => widget.wide;
+  _Show _show = _Show.all;
+
+  /// Only worth its space once there is something to sort out.
+  Widget _filters(BuildContext c, List<Chat> all) {
+    final t = Tone.of(c), x = Theme.of(c).textTheme, n = all.where((k) => k.unread > 0).length;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+      child: Wrap(spacing: 6, runSpacing: 6, children: [
+        for (final (s, label) in [(_Show.all, 'All'), (_Show.unread, n == 0 ? 'Unread' : 'Unread $n'), (_Show.groups, 'Groups')])
+          Semantics(
+            button: true, selected: s == _show, label: label, excludeSemantics: true, onTap: () => setState(() => _show = s), //
+            child: Material(
+              color: s == _show ? t.ink : Colors.transparent,
+              shape: StadiumBorder(side: BorderSide(color: s == _show ? t.ink : t.line)),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () => setState(() => _show = s),
+                child: Padding(padding: EdgeInsets.symmetric(horizontal: wide ? 11 : 14, vertical: wide ? 5 : 8), child: Text(label, style: x.labelMedium!.copyWith(color: s == _show ? t.paper : t.quiet))),
+              ),
+            ),
+          ),
+      ]),
+    );
+  }
 
   Future<void> _new(BuildContext c) async {
     final v = await pickOne(c, const [Pick(LucideIcons.userPlus, 'Add someone', 0), Pick(LucideIcons.users, 'New group', 1), Pick(LucideIcons.bookmark, 'Notes to self', 2)]);
@@ -372,16 +425,29 @@ class ChatList extends StatelessWidget {
             final (all, requests) = d;
             final chats = [for (final k in all) if (k.peer?.state != 'in') k];
             if (chats.isEmpty && requests.isEmpty) return const _Empty();
-            final shown = [for (final k in chats) if (!k.archived) k], away = [for (final k in chats) if (k.archived) k];
+            final here = [for (final k in chats) if (!k.archived) k];
+            // Counts archived ones too, so archiving never makes the filters vanish.
+            final sort = chats.length > 3 && chats.any((k) => k.isGroup);
+            final by = sort ? _show : _Show.all;
+            // The open chat stays in place while it is being read.
+            final shown = switch (by) {
+              _Show.all => here,
+              _Show.unread => [for (final k in here) if (k.unread > 0 || k.id == selected) k],
+              _Show.groups => [for (final k in here) if (k.isGroup) k],
+            };
+            final away = [for (final k in chats) if (k.archived) k];
             // Built as they scroll into view, however many there are.
             return ListView.builder(
               padding: const EdgeInsets.fromLTRB(8, 0, 8, 24),
-              itemCount: requests.length + shown.length + (away.isEmpty ? 0 : 1),
+              itemCount: 2 + requests.length + shown.length,
               itemBuilder: (c, i) {
+                if (i == 0) return sort ? _filters(c, here) : const SizedBox.shrink();
+                i--;
                 if (i < requests.length) return _Request(requests[i]);
                 i -= requests.length;
                 if (i < shown.length) return _Row(shown[i], key: ValueKey(shown[i].id), selected: shown[i].id == selected, wide: wide);
-                return _Away(away, wide: wide);
+                if (shown.isEmpty && by != _Show.all) return Padding(padding: const EdgeInsets.all(28), child: Text(by == _Show.unread ? 'You are all caught up' : 'Nothing here', textAlign: TextAlign.center, style: x.bodySmall));
+                return away.isEmpty || by != _Show.all ? const SizedBox.shrink() : _Away(away, wide: wide);
               },
             );
           },
@@ -608,6 +674,50 @@ class _Request extends StatelessWidget {
   }
 }
 
+/// Puts a chat away, or brings it back, with a way to change one's mind.
+Future<void> _archive(BuildContext context, Chat c) async {
+  final e = App.i.engine;
+  // The row is gone by then, so its own context cannot be used.
+  final page = Navigator.of(context, rootNavigator: true).context;
+  if (!await attempt(page, () => e.setArchived(c.id, !c.archived)) || !page.mounted) return;
+  toast(page, c.archived ? 'Moved back to your chats' : 'Archived', undo: () => attempt(page, () => e.setArchived(c.id, c.archived)));
+}
+
+/// On phones: to the right marks a chat as read or pins it, to the left
+/// archives it.
+class _Swipe extends StatelessWidget {
+  const _Swipe(this.c, {required this.on, required this.child});
+  final Chat c;
+  final bool on;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!on) return child;
+    final t = Tone.of(context), x = Theme.of(context).textTheme, e = App.i.engine, read = c.unread > 0;
+    Widget under(IconData i, String s, {required bool left}) => Container(
+      margin: const EdgeInsets.only(bottom: 1), padding: const EdgeInsets.symmetric(horizontal: 20), alignment: left ? Alignment.centerLeft : Alignment.centerRight, //
+      decoration: BoxDecoration(color: Color.alphaBlend(t.ink.withValues(alpha: .1), t.paper), borderRadius: BorderRadius.circular(8)),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [Icon(i, size: 18, color: t.ink), const SizedBox(height: 5), Text(s, style: x.labelSmall!.copyWith(color: t.ink))]),
+    );
+    return Dismissible(
+      key: ValueKey('w${c.id}'),
+      direction: c.archived ? DismissDirection.endToStart : DismissDirection.horizontal,
+      dismissThresholds: const {DismissDirection.startToEnd: .22, DismissDirection.endToStart: .22},
+      background: read ? under(LucideIcons.checkCheck, 'Read', left: true) : under(c.pinned ? LucideIcons.pinOff : LucideIcons.pin, c.pinned ? 'Unpin' : 'Pin', left: true),
+      secondaryBackground: under(c.archived ? LucideIcons.archiveRestore : LucideIcons.archive, c.archived ? 'Move back' : 'Archive', left: false),
+      // The list itself says what happened, so the row always slides back.
+      confirmDismiss: (d) async {
+        unawaited(HapticFeedback.selectionClick());
+        await (d == DismissDirection.endToStart ? _archive(context, c) : attempt(context, () => read ? e.markRead(c.id) : e.setPinned(c.id, !c.pinned)));
+        return false;
+      },
+      // Solid, or what lies under it would show through.
+      child: ColoredBox(color: t.paper, child: child),
+    );
+  }
+}
+
 class _Row extends StatelessWidget {
   const _Row(this.c, {super.key, required this.selected, required this.wide});
   final Chat c;
@@ -635,8 +745,7 @@ class _Row extends StatelessWidget {
       case 4:
         await App.i.engine.setPinned(c.id, !c.pinned);
       case 5:
-        await App.i.engine.setArchived(c.id, !c.archived);
-        if (context.mounted) toast(context, c.archived ? 'Moved back to your chats' : 'Archived');
+        await _archive(context, c);
     }
   }
 
@@ -663,7 +772,7 @@ class _Row extends StatelessWidget {
         : p.kind == 'file'
         ? LucideIcons.paperclip
         : null;
-    return Padding(
+    return _Swipe(c, on: !wide, child: Padding(
       padding: const EdgeInsets.only(bottom: 1),
       child: Material(
         color: selected ? t.fill : Colors.transparent,
@@ -720,6 +829,6 @@ class _Row extends StatelessWidget {
           ),
         ),
       ),
-    );
+    ));
   }
 }

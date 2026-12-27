@@ -61,7 +61,7 @@ class MessageInfo extends StatelessWidget {
 class ForwardTo extends StatefulWidget {
   const ForwardTo(this.all, {super.key});
 
-  /// One message, or the photos of an album.
+  /// In the order they should arrive.
   final List<Msg> all;
   @override
   State<ForwardTo> createState() => _ForwardToState();
@@ -78,10 +78,11 @@ class _ForwardToState extends State<ForwardTo> {
     setState(() => _busy = true);
     final ok = await attempt(context, () async {
       for (final id in _to.toList()) {
-        final album = widget.all.length > 1 ? newId() : null, sent = _sent[id] ??= {};
+        // Photos that belong together stay together, under a new link of their own.
+        final albums = <String, String>{}, sent = _sent[id] ??= {};
         for (final m in widget.all) {
           if (sent.contains(m.id)) continue; // Trying again must not send it twice.
-          await App.i.engine.forward(m, id, album: album);
+          await App.i.engine.forward(m, id, album: m.album == null ? null : albums[m.album!] ??= newId());
           sent.add(m.id);
         }
         _to.remove(id);

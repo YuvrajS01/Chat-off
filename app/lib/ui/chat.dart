@@ -18,6 +18,7 @@ import '../core/emoji.dart';
 import '../core/models.dart';
 import '../core/photo.dart';
 import '../platform/platform.dart';
+import 'appearance.dart' show ChatBackdrop;
 import 'details.dart';
 import 'emoji.dart';
 import 'home.dart';
@@ -47,6 +48,83 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
   final _scroll = ScrollController();
   int _limit = 60;
   Msg? _reply, _editing;
+
+  /// The messages chosen to do something with, or null when not choosing.
+  Set<String>? _picked;
+
+  void _toggle(List<Msg> all) => setState(() {
+    final p = _picked ??= {}, ids = [for (final m in all) m.id];
+    p.containsAll(ids) ? p.removeAll(ids) : p.addAll(ids);
+    if (p.isEmpty) _picked = null;
+  });
+
+  AppBar _choosing(BuildContext c, Chat chat, List<Msg> every, Map<String, String> names) {
+    final t = Tone.of(c), e = App.i.engine;
+    // Oldest first, as they read.
+    final all = [for (final m in every.reversed) if (_picked!.contains(m.id)) m];
+    void done() => mounted ? setState(() => _picked = null) : null;
+    final texts = [for (final m in all) if (m.text.isNotEmpty) m], mixed = {for (final m in texts) m.sender}.length > 1;
+    final star = all.any((m) => !m.starred);
+    return AppBar(
+      automaticallyImplyLeading: false, titleSpacing: 8, //
+      title: Row(children: [
+        Tool('Cancel', LucideIcons.x, done, color: t.ink),
+        const SizedBox(width: 8),
+        Flexible(child: Semantics(liveRegion: true, child: Text('${all.length} selected', overflow: TextOverflow.ellipsis))),
+      ]),
+      actions: [
+        if (texts.isNotEmpty)
+          Tool('Copy', LucideIcons.copy, () {
+            copyText(c, [for (final m in texts) mixed ? '${m.sender == e.uid ? e.name : names[m.sender] ?? ''}: ${m.text}' : m.text].join('\n'), 'Copied');
+            done();
+          }, color: t.ink),
+        Tool(star ? 'Star' : 'Remove star', star ? LucideIcons.star : LucideIcons.starOff, () async {
+          if (await attempt(c, () => e.setStarred([for (final m in all) m.id], star))) done();
+        }, color: t.ink),
+        if (all.every(_canForward))
+          Tool('Forward', LucideIcons.forward, () async {
+            await go(c, ForwardTo(all));
+            done();
+          }, color: t.ink),
+        Tool('Delete', LucideIcons.trash2, () async {
+          final ours = all.every((m) => m.sender == e.uid);
+          final v = chat.isNotes
+              ? (await confirm(c, title: 'Delete ${all.length == 1 ? 'this message' : 'these ${all.length} messages'}?', body: 'Gone from all your devices.', action: 'Delete') ? 1 : null)
+              : await pickOne<int>(c, [const Pick(LucideIcons.eyeOff, 'Delete for me', 0), if (ours) const Pick(LucideIcons.trash2, 'Delete for everyone', 1, danger: true)]);
+          if (v == null || !c.mounted) return;
+          await attempt(c, () async {
+            for (final m in all) {
+              await (v == 1 ? e.deleteForEveryone(m.id) : e.deleteForMe(m.id));
+            }
+          });
+          done();
+        }, color: t.ink),
+        const SizedBox(width: 8),
+      ],
+      bottom: const PreferredSize(preferredSize: Size.fromHeight(1), child: Divider()),
+    );
+  }
+
+  static bool _canForward(Msg m) => m.kind == 'text' || m.kind == 'file' && m.body['blob'] != null;
+
+  /// While choosing, a message is one big button with a mark in front.
+  Widget _choice(BuildContext c, Msg m, List<Msg> all, Widget child) {
+    final t = Tone.of(c), on = all.every((p) => _picked!.contains(p.id));
+    return Semantics(
+      container: true, checked: on, label: m.summary, excludeSemantics: true, onTap: () => _toggle(all), //
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque, onTap: () => _toggle(all), //
+        child: Row(children: [
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 120), width: 22, height: 22, margin: const EdgeInsets.only(right: 12), //
+            decoration: BoxDecoration(color: on ? t.main : t.paper, shape: BoxShape.circle, border: Border.all(color: on ? t.main : t.quiet.withValues(alpha: .6), width: 1.4)),
+            child: on ? Icon(LucideIcons.check, size: 14, color: t.onMain) : null,
+          ),
+          Expanded(child: IgnorePointer(child: child)),
+        ]),
+      ),
+    );
+  }
   late final StreamSubscription _sub;
   static _ChatScreenState? _current;
 
@@ -206,6 +284,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         if (chat == null) return const Scaffold();
         final (msgs, sets) = _albums(every);
         _note(msgs);
+        // Something chosen may have been deleted meanwhile.
+        if (_picked != null && !every.any((m) => _picked!.contains(m.id) && m.kind != 'deleted')) _picked = null;
         final latest = msgs.where((k) => k.sender == App.i.engine.uid && k.kind != 'call' && k.kind != 'info').firstOrNull?.id;
         final places = {for (final (i, m) in msgs.indexed) _keyOf(m, sets): i};
         final g = chat.group;
@@ -219,13 +299,13 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             : chat.peer!.verified
             ? 'Verified'
             : null;
-        return Scaffold(
-          appBar: AppBar(
+        return PopScope(canPop: _picked == null, onPopInvokedWithResult: (done, _) => done ? null : setState(() => _picked = null), child: Scaffold(
+          appBar: _picked != null ? _choosing(c, chat, every, names) : AppBar(
             automaticallyImplyLeading: !widget.pane,
             titleSpacing: widget.pane ? 10 : 0,
             title: Semantics(container: true, button: true, child: InkWell(
               borderRadius: BorderRadius.circular(10),
-              onTap: () => go(c, Details(widget.id)),
+              onTap: () => widget.pane && (HomeState.current?.toggleInfo() ?? false) ? null : go(c, Details(widget.id)),
               child: Padding(
                 padding: const EdgeInsets.all(6),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -258,7 +338,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             child: _DropArea(child: Column(children: [
               if (top != null && top.chat == chat.id && top.kind != 'deleted') _OnTop(top, margin: _margin(c), onTap: () => _jump(top.id), onRemove: _writable(chat) ? () => attempt(c, () => App.i.engine.keepOnTop(chat.id, null)) : null),
               Expanded(
-                child: Stack(children: [
+                child: ChatBackdrop(child: Stack(children: [
                   if (msgs.isEmpty)
                     _Fresh(chat)
                   else
@@ -280,18 +360,31 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                       onTap: () => _scroll.offset > 3000 || MediaQuery.disableAnimationsOf(c) ? _scroll.jumpTo(0) : _scroll.animateTo(0, duration: const Duration(milliseconds: 240), curve: Curves.easeOutCubic),
                     ),
                   ),
-                ]),
+                ])),
               ),
               _TypingLine(chat, names, margin: _margin(c)),
-              Padding(padding: EdgeInsets.symmetric(horizontal: _margin(c) - 16), child: _bottom(c, chat, t, x)),
+              Padding(padding: EdgeInsets.symmetric(horizontal: _margin(c) - 16), child: _resting(_bottom(c, chat, t, x))),
             ])),
           ),
-        );
+        ));
       },
     );
   }
 
-  static double _margin(BuildContext c) => isWide(c) ? ((MediaQuery.sizeOf(c).width - 320 - 760) / 2).clamp(20, 2000) : 16;
+  /// The composer stays in place while choosing, so messages do not jump, but
+  /// cannot be used.
+  Widget _resting(Widget child) {
+    final off = _picked != null;
+    return ExcludeFocus(
+      excluding: off,
+      child: ExcludeSemantics(
+        excluding: off,
+        child: IgnorePointer(ignoring: off, child: AnimatedOpacity(duration: const Duration(milliseconds: 120), opacity: off ? .35 : 1, child: child)),
+      ),
+    );
+  }
+
+  static double _margin(BuildContext c) => isWide(c) ? ((Pane.of(c) - 760) / 2).clamp(20, 2000) : 16;
 
   static bool _writable(Chat k) => k.group?.has(App.i.engine.uid) ?? (k.isNotes || k.peer?.state == 'contact' || k.peer?.state == 'out');
 
@@ -353,6 +446,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     final newDay = older == null || dayLabel(older.ts) != dayLabel(m.ts);
     bool joins(Msg? a, Msg b) => a != null && a.sender == b.sender && a.kind != 'info' && b.kind != 'info' && a.kind != 'call' && b.kind != 'call' && (a.ts - b.ts).abs() < 300000;
     final mine = m.sender == App.i.engine.uid;
+    Widget pickable(Widget w) => _picked == null || m.kind == 'deleted' ? w : _choice(c, m, photos.isEmpty ? [m] : photos, w);
     return _Enter(key: ValueKey(_keyOf(m, sets)), on: _fresh.contains(m.id), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (newDay)
         _Marker(dayLabel(m.ts)),
@@ -364,7 +458,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           key: holds(_target) ? _targetKey : null,
           duration: const Duration(milliseconds: 260),
           decoration: BoxDecoration(color: Tone.of(c).signal.withValues(alpha: holds(_lit) ? .13 : 0), borderRadius: BorderRadius.circular(12)),
-          child: Bubble(
+          child: pickable(Bubble(
           m,
           photos: photos,
           gone: m.kind == 'deleted' ? max(1, set.length) : 0,
@@ -386,7 +480,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           }),
           onQuote: () => _jump(answer!),
           onReacts: () => go(c, MessageInfo(m.id, chat)),
-        )),
+        ))),
     ]));
   }
 
@@ -411,8 +505,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         if (m.kind == 'poll' && m.votes.isNotEmpty) const Pick(LucideIcons.chartBarBig, 'See who voted', 'info'),
         if (m.kind == 'file' && one) const Pick(LucideIcons.download, 'Save to device', 'save'),
         if (mine && m.kind == 'text') const Pick(LucideIcons.pencil, 'Edit', 'edit'),
-        if (m.kind == 'text' || all.every((p) => p.body['blob'] != null)) Pick(LucideIcons.forward, one ? 'Forward' : 'Forward all', 'fwd'),
+        all.any((p) => !p.starred) ? const Pick(LucideIcons.star, 'Star', 'star') : const Pick(LucideIcons.starOff, 'Remove star', 'unstar'),
+        if (all.every(_canForward)) Pick(LucideIcons.forward, one ? 'Forward' : 'Forward all', 'fwd'),
         if (!chat.isNotes && m.kind != 'poll') const Pick(LucideIcons.info, 'Info', 'info'),
+        const Pick(LucideIcons.circleCheck, 'Select', 'pick'),
         if (chat.isNotes)
           Pick(LucideIcons.trash2, one ? 'Delete' : 'Delete all ${all.length} photos', 'del', danger: true)
         else ...[
@@ -466,6 +562,10 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           for (final p in all) {
             await e.deleteForMe(p.id);
           }
+        case 'star' || 'unstar':
+          await e.setStarred([for (final p in all) p.id], pick == 'star');
+        case 'pick':
+          _toggle(all);
         case 'pin':
           await e.keepOnTop(chat.id, m.id);
         case 'unpin':
@@ -607,8 +707,8 @@ class Bubble extends StatelessWidget {
     final fg = mine ? t.onMine : t.ink;
     final deleted = m.kind == 'deleted', poll = m.kind == 'poll', card = poll || m.kind == 'file' && !m.isVoice, faces = group && !mine;
     final large = m.kind == 'text' && m.reply == null && m.text.trim().characters.length <= 3 && onlyEmoji(m.text);
-    final width = MediaQuery.sizeOf(context).width, side = mine ? CrossAxisAlignment.end : CrossAxisAlignment.start;
-    final most = ((wide ? width - 320 : width) * .78 - (faces ? _gutter : 0)).clamp(180.0, 520.0);
+    final width = Pane.of(context), side = mine ? CrossAxisAlignment.end : CrossAxisAlignment.start;
+    final most = (width * .78 - (faces ? _gutter : 0)).clamp(180.0, 520.0);
     final kinds = m.reacts.values.toSet();
     // The caption may be on any photo of an album.
     final said = poll ? '' : photos.map((p) => p.text).where((s) => s.isNotEmpty).firstOrNull ?? m.text;
@@ -694,10 +794,11 @@ class Bubble extends StatelessWidget {
             ])
           else
             body,
-          if (last || showStatus)
+          if (last || showStatus || m.starred)
             Padding(
               padding: EdgeInsets.fromLTRB(faces ? _gutter + 12 : 12, 5, 12, 0),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
+                if (m.starred || photos.any((p) => p.starred)) Padding(padding: const EdgeInsets.only(right: 5), child: Icon(LucideIcons.star, size: 11, color: t.quiet, semanticLabel: 'Starred')),
                 Text('${m.edited ? 'Edited ' : ''}${clock(m.ts)}', style: x.labelSmall),
                 if (mine && !deleted && !notes) Padding(padding: const EdgeInsets.only(left: 4), child: Tick(m.status)),
               ]),

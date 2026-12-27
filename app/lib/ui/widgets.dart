@@ -222,6 +222,15 @@ class Keycap extends StatelessWidget {
   }
 }
 
+/// How much room a page has when others stand beside it.
+class Pane extends InheritedWidget {
+  const Pane({super.key, required this.width, required super.child});
+  final double width;
+  static double of(BuildContext c) => c.dependOnInheritedWidgetOfExactType<Pane>()?.width ?? MediaQuery.sizeOf(c).width;
+  @override
+  bool updateShouldNotify(Pane o) => o.width != width;
+}
+
 bool isWide(BuildContext c) => MediaQuery.sizeOf(c).width >= 840;
 
 /// Where the last click or touch was, for placing menus.
@@ -358,13 +367,16 @@ class Notice extends StatelessWidget {
 
 /// Keeps settings-style pages at a readable width on large screens.
 class Panel extends StatelessWidget {
-  const Panel({super.key, required this.title, required this.children, this.actions});
+  const Panel({super.key, required this.title, required this.children, this.actions, this.onClose});
   final String title;
   final List<Widget> children;
   final List<Widget>? actions;
+
+  /// For a panel beside the page, which has no page of its own to leave.
+  final VoidCallback? onClose;
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: panelBar(context, Text(title), actions: actions, bottom: const PreferredSize(preferredSize: Size.fromHeight(1), child: Divider())),
+    appBar: panelBar(context, onClose == null ? Text(title) : Padding(padding: const EdgeInsets.only(left: 14), child: Text(title)), actions: [...?actions, if (onClose != null) Tool('Close', LucideIcons.x, onClose!)], bottom: const PreferredSize(preferredSize: Size.fromHeight(1), child: Divider())),
     body: SafeArea(
       child: Center(
         child: ConstrainedBox(
@@ -392,11 +404,11 @@ String explain(Object e) => switch (e) {
 OverlayEntry? _toast;
 
 /// A short note near the bottom of the window, above whatever is open.
-void toast(BuildContext c, String text) {
+void toast(BuildContext c, String text, {VoidCallback? undo}) {
   _toast?.remove();
   late final OverlayEntry e;
   e = _toast = OverlayEntry(
-    builder: (_) => _Toast(text, key: UniqueKey(), done: () {
+    builder: (_) => _Toast(text, key: UniqueKey(), undo: undo, done: () {
       if (_toast != e) return;
       _toast = null;
       e.remove();
@@ -407,8 +419,9 @@ void toast(BuildContext c, String text) {
 }
 
 class _Toast extends StatefulWidget {
-  const _Toast(this.text, {super.key, required this.done});
+  const _Toast(this.text, {super.key, this.undo, required this.done});
   final String text;
+  final VoidCallback? undo;
   final VoidCallback done;
   @override
   State<_Toast> createState() => _ToastState();
@@ -422,7 +435,7 @@ class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
   void initState() {
     super.initState();
     // Longer notes stay long enough to read.
-    _t = Timer(Duration(milliseconds: 2200 + widget.text.length * 35), () => _a.reverse().whenCompleteOrCancel(() => mounted ? widget.done() : null));
+    _t = Timer(Duration(milliseconds: (widget.undo == null ? 2200 : 5000) + widget.text.length * 35), () => _a.reverse().whenCompleteOrCancel(() => mounted ? widget.done() : null));
   }
 
   @override
@@ -435,9 +448,11 @@ class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     final t = Tone.of(context), q = MediaQuery.of(context), move = CurvedAnimation(parent: _a, curve: Curves.easeOutCubic);
+    final style = Theme.of(context).textTheme.bodyMedium!.copyWith(color: t.paper, fontWeight: FontWeight.w500, decoration: TextDecoration.none);
     return Positioned(
       left: 16, right: 16, bottom: q.viewInsets.bottom + q.padding.bottom + 84, //
       child: IgnorePointer(
+        ignoring: widget.undo == null,
         child: Center(
           child: FadeTransition(
             opacity: _a,
@@ -447,9 +462,23 @@ class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
                 liveRegion: true,
                 child: Container(
                   constraints: const BoxConstraints(maxWidth: 400),
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+                  padding: widget.undo == null ? const EdgeInsets.symmetric(horizontal: 16, vertical: 11) : const EdgeInsets.fromLTRB(16, 2, 4, 2),
                   decoration: BoxDecoration(color: t.ink, borderRadius: BorderRadius.circular(12), boxShadow: t.shadow),
-                  child: Text(widget.text, textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodyMedium!.copyWith(color: t.paper, fontWeight: FontWeight.w500, decoration: TextDecoration.none)),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Flexible(child: Text(widget.text, textAlign: TextAlign.center, style: style)),
+                    if (widget.undo != null)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 8),
+                        child: TextButton(
+                          style: TextButton.styleFrom(foregroundColor: t.paper, minimumSize: const Size(48, 40), textStyle: style.copyWith(fontWeight: FontWeight.w600)),
+                          onPressed: () {
+                            widget.undo!();
+                            widget.done();
+                          },
+                          child: const Text('Undo'),
+                        ),
+                      ),
+                  ]),
                 ),
               ),
             ),

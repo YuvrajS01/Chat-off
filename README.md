@@ -80,6 +80,9 @@ The app explains all of this too, under **Settings → How Tacitly works**.
 - **Typing indicator**, which you can turn off. Unsent text is kept as a draft.
 - **Notes to self:** a chat with only you in it, on all your devices.
 - **Tidy chats:** pin the ones that matter, archive the ones that do not, and see all photos and files of a chat in one place.
+  Show only unread chats or groups, and swipe a chat on a phone to pin or archive it.
+- **Starred messages** are easy to find again. Only you see your stars.
+- **Select several messages** to copy, star, forward or delete them together.
 - **Groups**, with admins who can add and remove people. Write `@` and a name to call on someone, which reaches them even
   when they muted the group.
 - **Polls**, with one answer or several. Everyone in the chat sees who voted for what.
@@ -91,6 +94,7 @@ The app explains all of this too, under **Settings → How Tacitly works**.
 - **Search** through your chats and messages. It happens on your device.
 - **Nicknames**, and a heads-up when two contacts have the same name.
 - **Light and dark**, matching your device or set by hand, with seven accent colours.
+  Pick your own text size and chat background too.
 - **App lock** on Android, with your fingerprint, face or screen lock, and a blank preview in the app switcher.
 - **Nearby mode** on Android (experimental): texts travel by Bluetooth and hop through other phones with Tacitly.
 - **On a computer:** paste or drag files into a chat, and press <kbd>Ctrl</kbd> <kbd>K</kbd> to jump anywhere.
