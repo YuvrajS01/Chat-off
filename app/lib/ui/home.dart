@@ -66,6 +66,7 @@ class HomeState extends State<Home> with SingleTickerProviderStateMixin {
     // Looking at the list, or leaving it, is having seen what was missed.
     if (k == Place.calls || _tab == Place.calls) unawaited(App.i.engine.sawCalls().catchError((_) {}));
     if (k == _tab) return;
+    feel();
     setState(() {
       _tab = k;
       _seen.add(k);
@@ -776,7 +777,7 @@ class _SavePhrase extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.only(top: 10),
                 child: Row(children: [
-                  FilledButton(style: _small, onPressed: () => go(c, const PhrasePage()), child: const Text('Show it')),
+                  FilledButton(style: _small, onPressed: () => showPhrase(c), child: const Text('Show it')),
                   const SizedBox(width: 6),
                   TextButton(
                     style: _small,
@@ -996,7 +997,7 @@ class _Row extends StatelessWidget {
         : p.kind == 'file'
         ? LucideIcons.paperclip
         : null;
-    return _Swipe(c, on: !wide, child: Padding(
+    return Listener(onPointerDown: (_) => readEarly(c.id), child: _Swipe(c, on: !wide, child: Padding(
       padding: const EdgeInsets.only(bottom: 1),
       child: Material(
         color: selected ? t.fill : Colors.transparent,
@@ -1060,6 +1061,6 @@ class _Row extends StatelessWidget {
           ),
         ),
       ),
-    ));
+    )));
   }
 }

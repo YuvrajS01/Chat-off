@@ -84,7 +84,7 @@ class Calls extends ChangeNotifier {
     error = null;
     phase = CallPhase.calling;
     notifyListeners();
-    if (!await (_media = _openMedia())) return;
+    if (!await (_media = openMedia())) return;
     for (final u in people) {
       await _tell(u, 'ring', ring: true, more: {
         'v': withVideo ? 1 : 0,
@@ -104,7 +104,7 @@ class Calls extends ChangeNotifier {
     phase = CallPhase.active;
     notifyListeners();
     unawaited(engine.signal(engine.uid, {'c': _id, 'a': 'taken'}));
-    if (!await (_media = _openMedia())) return;
+    if (!await (_media = openMedia())) return;
     // The caller may have vanished before we picked up.
     _timeout = Timer(const Duration(seconds: 45), () {
       if (_legs.isEmpty) hangUp();
@@ -159,7 +159,8 @@ class Calls extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<bool> _openMedia() async {
+  /// Turns on the microphone, and the camera when this is a [video] call.
+  Future<bool> openMedia() async {
     try {
       if (!_localReady) {
         await local.initialize();
@@ -365,9 +366,12 @@ class Calls extends ChangeNotifier {
     if (phase != CallPhase.idle) {
       // Calling each other at the same moment counts as picking up.
       if (phase == CallPhase.calling && g == null && chat == s.uid && engine.uid.compareTo(s.uid) > 0) {
+        final mine = video;
         await _closeMedia();
         _reset();
         _begin(s, g);
+        // Nobody else can turn a voice call of ours into one with our camera.
+        video = video && mine;
         return accept();
       }
       if (phase == CallPhase.calling && g == null && chat == s.uid) return;

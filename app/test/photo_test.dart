@@ -58,4 +58,15 @@ void main() {
     }
     expect(photoPixels(Uint8List.fromList([0xff, 0xd8, 0xff, 0xff, ...small, ...List.filled(20, 0)])), 256);
   });
+
+  test('reads the size of every kind of webp', () {
+    Uint8List webp(String kind, List<int> head) => Uint8List(40)
+      ..setAll(0, 'RIFF'.codeUnits)
+      ..setAll(8, 'WEBP$kind'.codeUnits)
+      ..setAll(20, head);
+    // 16383 a side, each hidden in a handful of bytes.
+    expect(photoPixels(webp('VP8L', [0x2f, 0xfe, 0xbf, 0xff, 0x0f])), 16383 * 16383);
+    expect(photoPixels(webp('VP8 ', [0, 0, 0, 0x9d, 1, 0x2a, 0xff, 0x3f, 0xff, 0x3f])), 16383 * 16383);
+    expect(photoPixels(Uint8List(40)..setAll(0, 'BM'.codeUnits)), 0);
+  });
 }

@@ -42,7 +42,7 @@ func NewServer(cfg Config) (*Server, error) {
 		st.db.Close()
 		return nil, err
 	}
-	return &Server{cfg: cfg, store: st, hub: &hub{m: map[string]*client{}, conns: map[string]int{}}, limits: &limiter{m: map[string]*window{}}, tokens: &tokens{m: map[string]permit{}}, push: p}, nil
+	return &Server{cfg: cfg, store: st, hub: &hub{m: map[string]*client{}, conns: map[string]int{}, idle: map[*client]bool{}}, limits: &limiter{m: map[string]*window{}}, tokens: &tokens{m: map[string]permit{}}, push: p}, nil
 }
 
 func (s *Server) Close() { s.store.db.Close() }
@@ -288,6 +288,17 @@ func subnet(ip string) string {
 	}
 	p, _ := a.WithZone("").Prefix(64)
 	return p.String()
+}
+
+// widerNet is the /48 around an IPv6 subnet, which one customer can have all
+// of. Empty for anything else.
+func widerNet(sub string) string {
+	p, err := netip.ParsePrefix(sub)
+	if err != nil || !p.Addr().Is6() {
+		return ""
+	}
+	w, _ := p.Addr().Prefix(48)
+	return w.String()
 }
 
 // webApp serves the Flutter build with the isolation headers SQLite needs in

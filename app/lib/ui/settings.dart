@@ -24,7 +24,7 @@ class Settings extends StatefulWidget {
 class _SettingsState extends State<Settings> {
   final e = App.i.engine;
 
-  Widget _toggle(String key, IconData i, String title, String sub, {bool inverted = false, void Function(bool)? also}) => Live(
+  Widget _toggle(String key, IconData i, String title, String sub, {bool inverted = false, void Function(bool)? also, Future<bool> Function(bool)? may}) => Live(
     query: () async => (await e.db.get(key) != null) != inverted,
     builder: (c, on) => SwitchListTile(
       secondary: Icon(i, size: 18),
@@ -32,6 +32,7 @@ class _SettingsState extends State<Settings> {
       subtitle: Text(sub),
       value: on,
       onChanged: (v) async {
+        if (may != null && !await may(v)) return;
         await e.db.set(key, v != inverted ? '1' : null);
         also?.call(v);
         e.refresh();
@@ -92,7 +93,7 @@ class _SettingsState extends State<Settings> {
         _toggle('relay_only', LucideIcons.globeLock, 'Hide my internet address in calls', 'Direct calls show it to the other person, and it hints at your rough location. This sends calls through the server instead, with a little delay', also: (v) => App.i.calls.relayOnly = v),
         if (isAndroid) _toggle('hide_preview', LucideIcons.bell, 'Hide notification content', 'Show only that a message arrived'),
         if (isAndroid) ...[
-          _toggle('lock', LucideIcons.fingerprint, 'Lock Tacitly', 'Ask for your fingerprint, face or screen lock after a minute away', also: (v) async {
+          _toggle('lock', LucideIcons.fingerprint, 'Lock Tacitly', 'Ask for your fingerprint, face or screen lock after a minute away', may: (v) async => v || await App.i.prove(), also: (v) async {
             if (!await App.i.setLock(v) && context.mounted) toast(context, 'Set up a screen lock on this phone first');
           }),
           _toggle('private_screen', LucideIcons.eyeOff, 'Hide from recent apps', 'Blocks screenshots, and leaves the preview in the app switcher blank', also: App.i.setPrivateScreen),
@@ -122,7 +123,7 @@ class _SettingsState extends State<Settings> {
         ]),
       Group(title: 'Your account', children: [
         if (e.isPrimary) ...[
-          ListTile(leading: icon(LucideIcons.keyRound), title: const Text('Recovery phrase'), subtitle: const Text('Twelve words that bring your account back if you lose this device'), trailing: more, onTap: () => go(context, const PhrasePage())),
+          ListTile(leading: icon(LucideIcons.keyRound), title: const Text('Recovery phrase'), subtitle: const Text('Twelve words that bring your account back if you lose this device'), trailing: more, onTap: () => showPhrase(context)),
           ListTile(
             leading: icon(LucideIcons.archive),
             title: const Text('Save a backup'),
@@ -159,6 +160,11 @@ class _SettingsState extends State<Settings> {
       ]),
     ]);
   }
+}
+
+/// The words are the account, so a borrowed phone must not show them.
+Future<void> showPhrase(BuildContext c) async {
+  if (await App.i.prove() && c.mounted) await go(c, const PhrasePage());
 }
 
 class PhrasePage extends StatefulWidget {
@@ -283,7 +289,7 @@ class _DevicesState extends State<Devices> {
                   title: 'Is this your own device?', danger: false, action: 'Link it', //
                   body: 'It will be able to read your messages and send new ones as you. Only continue if the code is on your own screen, at ${App.i.engine.server.host}.',
                 );
-                if (!mine || !context.mounted) return;
+                if (!mine || !await App.i.prove() || !context.mounted) return;
                 setState(() => _busy = true);
                 final ok = await attempt(context, () => App.i.engine.linkDevice(code));
                 if (!context.mounted) return;

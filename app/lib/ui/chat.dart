@@ -43,6 +43,54 @@ import 'words.dart';
 
 export 'home.dart' show openChat;
 
+/// All that a chat's page shows.
+typedef _Page = (Chat?, List<Msg>, Peer?, Map<String, String>, Map<String, Msg>, Msg?);
+
+Future<_Page> _look(String id, int limit) async {
+  final e = App.i.engine, k = await e.chat(id), p = k?.peer;
+  final msgs = await e.messages(id, limit: limit);
+  // Read together here, so that messages need no queries of their own.
+  final names = k == null ? const <String, String>{} : await e.namesIn(k, msgs);
+  return (k, msgs, p == null ? null : await e.namesake(p.uid, p.label), names, await e.quotes(msgs), k?.top == null ? null : await e.message(k!.top!));
+}
+
+/// Reads a chat as soon as a finger lands on it, so that its page opens with
+/// everything in place. Holds one chat, and only for a moment.
+abstract final class _Early {
+  static String? _id;
+  static (_Page, String?)? _got;
+  static Timer? _drop;
+
+  static void read(String id) {
+    if (_id == id) return;
+    _clear();
+    _id = id;
+    _drop = Timer(const Duration(seconds: 1), _clear);
+    () async {
+      try {
+        final got = (await _look(id, _some), await App.i.engine.firstUnread(id));
+        if (_id == id) _got = got;
+      } catch (_) {} // The page reads it again anyway.
+    }();
+  }
+
+  static (_Page, String?)? take(String id) {
+    final got = _id == id ? _got : null;
+    _clear();
+    return got;
+  }
+
+  static void _clear() {
+    _drop?.cancel();
+    _id = _got = _drop = null;
+  }
+}
+
+/// How many messages a chat opens with.
+const _some = 60;
+
+void readEarly(String id) => _Early.read(id);
+
 class ChatScreen extends StatelessWidget {
   const ChatScreen(this.id, {super.key, this.at, this.pane = false});
   final String id;
@@ -65,7 +113,7 @@ class _Chat extends StatefulWidget {
 
 class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
   final _scroll = ScrollController();
-  int _limit = 60;
+  int _limit = _some;
   Msg? _reply, _editing;
 
   /// The messages chosen to do something with, or null when not choosing.
@@ -142,6 +190,7 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
 
   /// Where the unread part began when the chat was opened.
   String? _firstNew;
+  (_Page, String?)? _first;
   bool _ready = false;
 
   /// Whether the messages were looked at while some could still be unread.
@@ -326,12 +375,18 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
     App.i.openChat = widget.id;
     Notices.clear(widget.id);
     _sub = App.i.engine.changes.listen((_) => _read());
-    // Noted before reading marks it all as read.
-    App.i.engine.firstUnread(widget.id).then((v) {
+    _first = _Early.take(widget.id);
+    if (_first case (_, final v)?) {
       _firstNew = v;
       _ready = true;
-      _read();
-    });
+    } else {
+      // Noted before reading marks it all as read.
+      App.i.engine.firstUnread(widget.id).then((v) {
+        _firstNew = v;
+        _ready = true;
+        _read();
+      });
+    }
     if (widget.at != null) WidgetsBinding.instance.addPostFrameCallback((_) => _jump(widget.at!));
     _scroll.addListener(() {
       _showDay();
@@ -377,14 +432,9 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
     final t = Tone.of(context), x = Theme.of(context).textTheme, wide = isWide(context);
     return Live(
       id: _limit,
+      first: _first?.$1,
       empty: const Scaffold(),
-      query: () async {
-        final e = App.i.engine, k = await e.chat(widget.id), p = k?.peer;
-        final msgs = await e.messages(widget.id, limit: _limit);
-        // Read together here, so that messages need no queries of their own.
-        final names = k == null ? const <String, String>{} : await e.namesIn(k, msgs);
-        return (k, msgs, p == null ? null : await e.namesake(p.uid, p.label), names, await e.quotes(msgs), k?.top == null ? null : await e.message(k!.top!));
-      },
+      query: () => _look(widget.id, _limit),
       builder: (c, d) {
         final (chat, every, twin, names, quotes, top) = d;
         if (chat == null) return const Scaffold();
@@ -787,8 +837,12 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
           await go(c, MessageInfo(m.id, chat));
         case 'more':
           final s = await pickEmoji(c);
-          if (s != null) await e.react(m.id, s);
+          if (s != null) {
+            feel();
+            await e.react(m.id, s);
+          }
         default:
+          feel();
           await e.react(m.id, pick.substring(1));
       }
     });
@@ -1028,14 +1082,14 @@ class Bubble extends StatelessWidget {
     final said = poll || toy ? '' : photos.map((p) => p.text).where((s) => s.isNotEmpty).firstOrNull ?? m.text;
 
     // Messages sent in a row sit closer together at the sender's side.
-    const wideR = Radius.circular(14), near = Radius.circular(5);
+    const wideR = Radius.circular(18), near = Radius.circular(6);
     final corners = BorderRadius.only(topLeft: mine || first ? wideR : near, bottomLeft: mine || last ? wideR : near, topRight: !mine || first ? wideR : near, bottomRight: !mine || last ? wideR : near);
 
     Widget surface() => large
         ? Builder(builder: (c) => GestureDetector(excludeFromSemantics: true, onTap: () => burst(c, m.text.trim().characters.first), child: Text(m.text, style: const TextStyle(fontSize: 38, height: 1.25))))
         : Container(
             constraints: BoxConstraints(minWidth: kinds.isEmpty ? 0 : 26 + 30.0 * kinds.length),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
             decoration: BoxDecoration(
               color: deleted ? null : (mine ? t.mine : t.fill), borderRadius: corners, //
               border: deleted ? Border.all(color: t.line) : null,
@@ -1111,7 +1165,7 @@ class Bubble extends StatelessWidget {
       // opens the menu with an ordinary press there: holding is not always possible.
       child: Semantics(container: true, button: true, onTap: onMenu, onLongPress: onMenu, onTapHint: 'open options', child: Container(
         width: double.infinity,
-        padding: EdgeInsets.only(top: first ? 14 : 4),
+        padding: EdgeInsets.only(top: first ? 14 : 3),
         child: Column(crossAxisAlignment: side, children: [
           if (faces && first) Padding(padding: const EdgeInsets.fromLTRB(_gutter + 12, 0, 0, 5), child: Text(who, style: x.labelSmall!.copyWith(fontWeight: FontWeight.w500))),
           if (faces)
@@ -1129,7 +1183,7 @@ class Bubble extends StatelessWidget {
                 onTap: onEffect,
                 child: Padding(
                   padding: EdgeInsets.fromLTRB(faces ? _gutter + 12 : 12, 6, 12, 1),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(LucideIcons.rotateCcw, size: 11, color: t.signal), const SizedBox(width: 5), Text('Sent with ${effects[fx]}', style: x.labelSmall!.copyWith(color: t.signal))]),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(LucideIcons.rotateCcw, size: 11, color: t.quiet), const SizedBox(width: 5), Text('Sent with ${effects[fx]}', style: x.labelSmall)]),
                 ),
               ),
             ),
@@ -1155,14 +1209,20 @@ class _Reaction extends StatelessWidget {
   /// Shows who reacted.
   final VoidCallback onHold;
   final String emoji;
+
+  void _toggle() {
+    feel();
+    App.i.engine.react(m.id, emoji);
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = Tone.of(context), x = Theme.of(context).textTheme;
     final n = m.reacts.values.where((v) => v == emoji).length, ours = m.reacts[App.i.engine.uid] == emoji;
     return Semantics(
-      button: true, label: '$emoji, $n${ours ? ', including you' : ''}', excludeSemantics: true, onTap: () => App.i.engine.react(m.id, emoji), //
+      button: true, label: '$emoji, $n${ours ? ', including you' : ''}', excludeSemantics: true, onTap: _toggle, //
       child: GestureDetector(
-        onTap: () => App.i.engine.react(m.id, emoji),
+        onTap: _toggle,
         onLongPress: onHold,
         onSecondaryTap: onHold,
         child: Container(
@@ -1821,6 +1881,7 @@ class _ComposerState extends State<Composer> {
   Future<void> _send([String? fx]) async {
     final s = _text.text.trim();
     if (s.isEmpty) return;
+    feel();
     final ed = widget.editing, reply = widget.reply?.id;
     _text.clear();
     if (ed != null) {
@@ -1894,14 +1955,15 @@ class _ComposerState extends State<Composer> {
   }
 
   Future<void> _attach() async {
-    final pick = await pickOne(context, [
+    final wide = isWide(context);
+    final pick = await (wide ? pickOne<int> : pickTile<int>)(context, [
       const Pick(LucideIcons.image, 'Photos', 0),
-      if (!kIsWeb) const Pick(LucideIcons.camera, 'Take a photo', 1),
+      if (!kIsWeb) Pick(LucideIcons.camera, wide ? 'Take a photo' : 'Camera', 1),
       const Pick(LucideIcons.paperclip, 'File', 2),
       const Pick(LucideIcons.brush, 'Drawing', 4),
       const Pick(LucideIcons.chartBarBig, 'Poll', 3),
-      const Pick(LucideIcons.gamepad2, 'Play something', 5),
-      if (_text.text.trim().isNotEmpty && widget.editing == null) const Pick(LucideIcons.partyPopper, 'Send with an effect', 6),
+      Pick(LucideIcons.gamepad2, wide ? 'Play something' : 'Play', 5),
+      if (_text.text.trim().isNotEmpty && widget.editing == null) Pick(LucideIcons.partyPopper, wide ? 'Send with an effect' : 'Effect', 6),
     ]);
     if (pick == null || !mounted) return;
     if (pick == 6) return _sendWith();
@@ -1925,11 +1987,14 @@ class _ComposerState extends State<Composer> {
           if ((await f.length() ?? 0) > 100 << 20) throw const FormatException('Files can be up to 100 MB.');
           got.add((name: f.name, mime: _mimeOf(f.name), data: await f.readAsBytes()));
         }
+        unawaited(forgetPicked());
         await _offer(got);
       } else {
         final one = pick == 1 ? await ImagePicker().pickImage(source: ImageSource.camera, maxWidth: 2048, maxHeight: 2048, imageQuality: 85, requestFullMetadata: false) : null;
         final all = pick == 1 ? [?one] : await ImagePicker().pickMultiImage(maxWidth: 2048, maxHeight: 2048, imageQuality: 85, requestFullMetadata: false, limit: 10);
-        await _offer([for (final f in all) (name: f.name, mime: f.mimeType ?? _mimeOf(f.name), data: await f.readAsBytes())]);
+        final got = [for (final f in all) (name: f.name, mime: f.mimeType ?? _mimeOf(f.name), data: await f.readAsBytes())];
+        unawaited(forgetPicked());
+        await _offer(got);
       }
     });
   }

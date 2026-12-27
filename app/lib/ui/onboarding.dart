@@ -1,3 +1,4 @@
+import 'dart:async';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
@@ -9,15 +10,19 @@ import 'package:qr_flutter/qr_flutter.dart';
 import '../app.dart';
 import '../core/models.dart';
 import '../platform/platform.dart';
+import 'glass.dart';
 import 'theme.dart';
 import 'widgets.dart';
+
+/// This device and home networks, the only places to go without encryption.
+final _near = RegExp(r'^(localhost|::1|.+\.local|127\.[\d.]+|10\.[\d.]+|192\.168\.[\d.]+|172\.(1[6-9]|2\d|3[01])\.[\d.]+)$');
 
 Uri? parseRelay(String s) {
   var t = s.trim();
   if (t.isEmpty) return null;
   if (!t.contains('://')) t = 'https://$t';
   final u = Uri.tryParse(t);
-  if (u == null || u.host.isEmpty || !(u.scheme == 'https' || u.scheme == 'http')) return null;
+  if (u == null || u.host.isEmpty || !(u.scheme == 'https' || u.scheme == 'http' && _near.hasMatch(u.host))) return null;
   return Uri(scheme: u.scheme, host: u.host, port: u.hasPort ? u.port : null);
 }
 
@@ -27,7 +32,7 @@ class _Frame extends StatelessWidget {
   final bool back;
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: back ? AppBar() : null,
+    appBar: back ? glassBar([Glass(child: Tool('Back', LucideIcons.arrowLeft, () => Navigator.maybePop(context), size: 44, color: Tone.of(context).ink))]) : null,
     body: SafeArea(
       child: Center(
         child: SingleChildScrollView(
@@ -204,7 +209,7 @@ class _DemoState extends State<_Demo> with SingleTickerProviderStateMixin {
         child: Container(
           margin: const EdgeInsets.only(top: 8),
           padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
-          decoration: BoxDecoration(color: mine ? t.mine : t.fill, borderRadius: BorderRadius.circular(14)),
+          decoration: BoxDecoration(color: mine ? t.mine : t.fill, borderRadius: BorderRadius.circular(18)),
           child: Text(text, style: x.bodyLarge!.copyWith(color: mine ? t.onMine : t.ink, height: 1.4)),
         ),
       ),
@@ -313,6 +318,7 @@ class _CreateState extends State<Create> {
             final f = await FilePicker.pickFile();
             if (f == null) return;
             final d = await f.readAsBytes();
+            unawaited(forgetPicked());
             setState(() {
               _backup = d;
               _backupName = f.name;

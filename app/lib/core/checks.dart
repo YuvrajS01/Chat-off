@@ -36,9 +36,18 @@ String cut(Object? s, int max) => s is! String ? '' : (s.length > max ? s.substr
 /// The line people write about themselves.
 const maxAbout = 100;
 
-/// One line, without the invisible characters that reorder text.
+/// Takes up no room, so names that look the same could differ, or show nothing.
+final _unseen = RegExp(r'[\u00ad\u061c\u115f\u1160\u180e\u200b\u2060-\u2064\u3164\ufeff\uffa0]');
+
+/// One line, without the invisible characters that hide in or reorder text.
 String cleanName(Object? s) => cleanLine(s, 40);
-String cleanLine(Object? s, int max) => cut(cut(s, 400).replaceAll(RegExp(r'[\x00-\x1f\u200e\u200f\u202a-\u202e\u2066-\u2069]'), ' ').trim(), max);
+String cleanLine(Object? s, int max) {
+  final t = _oneLine(s, max);
+  // These join the parts of an emoji, but are nothing without one.
+  return t.replaceAll(RegExp(r'[\u200c\u200d\ufe0f\s]'), '').isEmpty ? '' : t;
+}
+
+String _oneLine(Object? s, int max) => cut(cut(s, 400).replaceAll(_unseen, '').replaceAll(RegExp(r'[\x00-\x1f\u200e\u200f\u202a-\u202e\u2066-\u2069]'), ' ').trim(), max);
 
 /// The parts of a signed device list. Null when any of it is not as it should be.
 ({String uid, int ver, List<Map<String, dynamic>> devices})? parseList(String list) {

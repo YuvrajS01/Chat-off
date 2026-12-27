@@ -112,6 +112,7 @@ Future<void> tidy() async {
   await web.window.navigator.storage.persist().toDart.then((_) {}, onError: (_) {});
 }
 
+Future<void> forgetPicked() async {}
 Future<void> secureScreen(bool on) async {}
 Future<int> uptime() async => 0;
 Future<bool?> screenLock() async => null;

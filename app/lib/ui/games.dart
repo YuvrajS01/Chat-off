@@ -70,7 +70,7 @@ class _Shelf extends StatelessWidget {
       (Luck.pick, 'Pick one', _MiniPainter(null, t)), (Luck.ball, 'Ask the ball', const _BallPainter(0)),
     ];
     return Padding(
-      padding: EdgeInsets.fromLTRB(12, isWide(context) ? 10 : 0, 12, 14),
+      padding: EdgeInsets.fromLTRB(12, isWide(context) ? 10 : 4, 12, 14),
       child: LayoutBuilder(builder: (c, k) {
         final w = (k.maxWidth - 16) / 3;
         return Wrap(spacing: 8, runSpacing: 8, children: [

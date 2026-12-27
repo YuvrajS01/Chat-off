@@ -133,21 +133,45 @@ type hub struct {
 	m     map[string]*client
 	conns map[string]int // open sockets by address
 	total int
+	idle  map[*client]bool // signed in, but not part of an account
 }
 
 const (
-	maxConns      = 2000
-	maxConnsPerIP = 60 // a household, or a phone network sharing one address
+	maxConns       = 2000
+	maxConnsPerIP  = 60  // a household, or a phone network sharing one address
+	maxConnsPerNet = 300 // one IPv6 customer may hold many thousands of those
+	maxIdle        = 300 // without an account, so they leave room for members
 )
+
+// sit gives a device without an account one of the few places for those.
+func (h *hub) sit(c *client) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.idle) >= maxIdle {
+		return false
+	}
+	h.idle[c] = true
+	return true
+}
+
+func (h *hub) stand(c *client) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	delete(h.idle, c)
+}
 
 func (h *hub) enter(ip string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.total >= maxConns || h.conns[ip] >= maxConnsPerIP {
+	net := widerNet(ip)
+	if h.total >= maxConns || h.conns[ip] >= maxConnsPerIP || net != "" && h.conns[net] >= maxConnsPerNet {
 		return false
 	}
 	h.total++
 	h.conns[ip]++
+	if net != "" {
+		h.conns[net]++
+	}
 	return true
 }
 
@@ -155,8 +179,10 @@ func (h *hub) leave(ip string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.total--
-	if h.conns[ip]--; h.conns[ip] <= 0 {
-		delete(h.conns, ip)
+	for _, k := range []string{ip, widerNet(ip)} {
+		if h.conns[k]--; h.conns[k] <= 0 {
+			delete(h.conns, k)
+		}
 	}
 }
 
@@ -307,6 +333,13 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c.setUID(uid)
+	if uid == "" {
+		if !s.hub.sit(c) {
+			_ = write(frame{T: "error", Err: "busy"})
+			return
+		}
+		defer s.hub.stand(c)
+	}
 	if write(frame{T: "ready", UID: uid, Vapid: s.push.public}) != nil {
 		return
 	}
@@ -322,6 +355,7 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 			}
 			ws.SetReadLimit(smallFrame)
 		} else {
+			s.hub.stand(c)
 			ws.SetReadLimit(maxFrame)
 		}
 		f, err := read(wait)

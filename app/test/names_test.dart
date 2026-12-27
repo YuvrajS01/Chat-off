@@ -2,8 +2,10 @@ import 'dart:io';
 
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tacitly/core/checks.dart';
 import 'package:tacitly/core/db.dart';
 import 'package:tacitly/core/models.dart';
+import 'package:tacitly/ui/onboarding.dart' show parseRelay;
 
 import 'harness.dart';
 
@@ -117,5 +119,33 @@ void main() {
     expect(await db.all('SELECT * FROM photos'), isEmpty);
     final bad = Msg((await db.one('SELECT * FROM msgs'))!);
     expect((bad.text, bad.ttl, bad.expires, bad.starred), ('', 0, null, false));
+  });
+
+  test('a name cannot hide anything, or be nothing at all', () {
+    expect(cleanName('Mu\u200bm\u2060\ufeff'), 'Mum');
+    for (final blank in ['\u200b', '\u200d\u200d', '\u3164', ' \ufe0f ']) {
+      expect(cleanName(blank), '');
+    }
+    expect(cleanName('Asha 👩‍💻'), 'Asha 👩‍💻');
+  });
+
+  test('a server away from home needs encryption', () {
+    for (final ok in ['chat.example.org', 'https://1.2.3.4', 'http://localhost:8480', 'http://10.0.2.2:8080', 'http://192.168.1.4', 'http://172.20.0.1']) {
+      expect(parseRelay(ok), isNotNull, reason: ok);
+    }
+    for (final no in ['http://chat.example.org', 'http://172.40.0.1', 'http://10.evil.org', 'http://localhost.evil.org', 'ftp://localhost']) {
+      expect(parseRelay(no), isNull, reason: no);
+    }
+  });
+
+  test('taking the name of another member is noted in the group', () async {
+    final a = await join(s, 'Asha'), b = await join(s, 'Ben'), c = await join(s, 'Cara');
+    await befriend(a, b);
+    await befriend(a, c);
+    final g = await a.createGroup('G', [b.uid, c.uid]);
+    await c.rename('Cleo');
+    await c.rename('ben');
+    await eventually(() async => (await a.messages(g)).any((m) => m.text == 'Cleo is now called ben, like another member'), 'noted');
+    expect((await a.messages(g)).where((m) => m.text.contains('Cleo')), hasLength(1));
   });
 }

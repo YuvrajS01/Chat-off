@@ -121,6 +121,19 @@ Future<void> tidy() async {
   } catch (_) {
     // Tried again at the next start.
   }
+  await forgetPicked();
+}
+
+/// Removes the copies that choosing a photo or file, or taking one, leaves
+/// behind. Not to be called while one is being chosen.
+Future<void> forgetPicked() async {
+  try {
+    await for (final f in (await getTemporaryDirectory()).list()) {
+      if (RegExp(r'^(scaled_|file_picker|[0-9a-f]{8}-[0-9a-f]{4}-)').hasMatch(p.basename(f.path))) await f.delete(recursive: true);
+    }
+  } catch (_) {
+    // Tried again at the next start.
+  }
 }
 
 /// Keeps the recovery phrase out of screenshots and the list of recent apps.

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' show max, min;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -10,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app.dart';
 import '../core/checks.dart';
+import '../platform/platform.dart';
 import 'face.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -58,6 +60,8 @@ Future<void> changePhoto(BuildContext c, String id, {bool group = false}) async 
       picture = await decodeWithin(await f.readAsBytes(), 1600);
     } catch (_) {
       throw const FormatException('That picture cannot be opened. Try another one.');
+    } finally {
+      unawaited(forgetPicked());
     }
     if (!c.mounted) return;
     final data = await go<Uint8List>(c, _Crop(picture, group: group), full: true);

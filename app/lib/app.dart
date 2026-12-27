@@ -120,6 +120,10 @@ class App with WidgetsBindingObserver {
     return passed != null;
   }
 
+  /// Asks for the screen lock before something that could give the account away.
+  /// True as well where there is none to ask for.
+  Future<bool> prove() async => await _ask() ?? true;
+
   // Asking puts another screen in front, which must not count as leaving.
   Future<bool?> _ask() async {
     _asking = true;
@@ -401,16 +405,22 @@ class App with WidgetsBindingObserver {
         final c = await en.chat(m.chat);
         if (c != null && !_hushed(c, m, en.uid)) await Notices.message(en, m, c);
       });
-      en.calls.listen((s) async {
-        if (s.data['a'] == 'ring' && DateTime.now().difference(s.sentAt).inSeconds < 45) {
+      // One at a time, so that the end of a call never overtakes its start.
+      var last = Future<void>.value();
+      en.calls.listen((s) => last = last.then((_) async {
+        final a = s.data['a'];
+        if (a == 'ring' && DateTime.now().difference(s.sentAt).inSeconds < 45) {
           // Opening the app from here answers with the screen, not this copy.
-          await Notices.call(en, s.uid, video: s.data['v'] == 1);
           await en.db.set('ringing', jsonEncode({'u': s.uid, 'd': s.device, 'm': s.data, 'at': s.sentAt.millisecondsSinceEpoch}));
-        } else if (s.data['a'] == 'end' || s.data['a'] == 'taken') {
+          await Notices.call(en, s.uid, video: s.data['v'] == 1);
+        } else if (a == 'end' || a == 'taken') {
+          // Only whoever rings can stop, and only we can have answered.
+          final on = await en.db.getJson('ringing');
+          if ((on['m'] as Map?)?['c'] != s.data['c'] || s.uid != (a == 'end' ? on['u'] : en.uid)) return;
           await Notices.cancelCall();
           await en.db.set('ringing', null);
         }
-      });
+      }).catchError((Object e) => debugPrint('call: $e')));
       await en.open();
     }
 

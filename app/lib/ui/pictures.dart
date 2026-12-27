@@ -16,9 +16,11 @@ import 'widgets.dart';
 final _cache = <String, Future<Uint8List>>{};
 Future<Uint8List> _open(Msg m) async {
   final d = await App.i.engine.fetchFile(m);
-  // A tiny file can unpack into a picture that fills the memory of a phone.
-  final n = m.isImage ? photoPixels(d) : 0;
-  if (n > 64000000 || m.isImage && n == 0 && d.length > 1 && d[0] == 0xff && d[1] == 0xd8) throw const FormatException('This picture is too large to show.');
+  // A tiny file can unpack into a picture that fills the memory of a phone, so
+  // one that does not say its size is not opened at all.
+  final n = m.isImage ? photoPixels(d) : 1;
+  if (n == 0) throw const FormatException('This kind of picture cannot be shown here.');
+  if (n > 64000000) throw const FormatException('This picture is too large to show.');
   return d;
 }
 

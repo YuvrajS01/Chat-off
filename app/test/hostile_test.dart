@@ -40,6 +40,16 @@ class Radio extends MeshTransport {
   Future<void> stop() async {}
 }
 
+class _NoCamera extends Calls {
+  _NoCamera(super.engine);
+  final opened = <bool>[];
+  @override
+  Future<bool> openMedia() async {
+    opened.add(video);
+    return false;
+  }
+}
+
 void main() {
   late TestServer s;
   setUpAll(initCrypto);
@@ -368,5 +378,78 @@ void main() {
       await r.stop();
     }
     expect(listed[0], listed[1]);
+  });
+
+  test('nobody can turn our camera on by calling back', () async {
+    final x = await join(s, 'X'), y = await join(s, 'Y');
+    await befriend(x, y);
+    // When both call at once, the one with the later name picks up by itself.
+    final (v, m) = x.uid.compareTo(y.uid) > 0 ? (x, y) : (y, x);
+    final c = _NoCamera(v);
+    addTearDown(c.dispose);
+    c
+      ..phase = CallPhase.calling
+      ..chat = m.uid;
+    await evil(m, v.uid, {'t': 'call', 'ts': DateTime.now().millisecondsSinceEpoch, 'a': 'ring', 'c': newId(), 'v': 1, 'people': [m.uid]});
+    await until(() => c.opened.isNotEmpty, 'picked up');
+    expect(c.opened, [false], reason: 'sound only');
+  });
+
+  test('someone taken out of a group cannot rewrite what they said there', () async {
+    final a = await join(s, 'A'), b = await join(s, 'B');
+    await befriend(a, b);
+    final g = await a.createGroup('G', [b.uid]);
+    await eventually(() async => await b.group(g) != null, 'joined');
+    await b.sendText(g, 'hello');
+    await eventually(() async => (await texts(a, g)).contains('hello'), 'arrives');
+    final id = (await a.messages(g)).firstWhere((m) => m.text == 'hello').id;
+    await evil(b, a.uid, {'t': 'edit', 'id': id, 'text': 'hello again'});
+    await eventually(() async => (await a.message(id))!.text == 'hello again', 'members may');
+    await a.updateGroup(g, remove: [b.uid]);
+    await evil(b, a.uid, {'t': 'edit', 'id': id, 'text': 'buy this'});
+    await nap();
+    expect((await a.message(id))!.text, 'hello again');
+    await evil(b, a.uid, {'t': 'del', 'id': id});
+    await eventually(() async => (await a.message(id))!.kind == 'deleted', 'but may take it back');
+  });
+
+  test('asking for everything again and again is answered once', () async {
+    final a = await join(s, 'A'), b = await join(s, 'B');
+    await befriend(a, b);
+    await evil(b, a.uid, {'t': 'resync'});
+    await eventually(() async => await a.db.get('rsin:${b.device}') != null, 'first');
+    // As if it never arrived.
+    await a.sendText(b.uid, 'one');
+    await eventually(() async => (await texts(b, a.uid)).contains('one'), 'arrives');
+    await a.db.run('DELETE FROM receipts');
+    await b.db.run('DELETE FROM msgs');
+    for (var i = 0; i < 5; i++) {
+      await evil(b, a.uid, {'t': 'resync'});
+    }
+    await nap(900);
+    expect(await texts(b, a.uid), isEmpty);
+  });
+
+  test('a stranger cannot open a chat without asking', () async {
+    final v = await join(s, 'V'), m = await join(s, 'M');
+    await evil(m, v.uid, {'t': 'profile', 'n': 'Mum'});
+    await evil(m, v.uid, {'t': 'timer', 's': 60});
+    await evil(m, v.uid, {'t': 'pin', 'id': ''});
+    await nap();
+    expect(await v.chats(), isEmpty);
+  });
+
+  test('one person can only make us download so much by ourselves', () async {
+    final v = await join(s, 'V'), m = await join(s, 'M');
+    await befriend(v, m);
+    final e = FileCipher.encrypt(Uint8List(1000));
+    final blob = await m.relay!.upload(e.data), ids = [for (var i = 0; i < 24; i++) newId()];
+    for (final id in ids) {
+      await evil(m, v.uid, msg(id, {'name': 'x', 'mime': 'image/png', 'size': 10 << 20, 'key': e.key, 'blob': blob}, {'kind': 'file'}));
+    }
+    await eventually(() async => await v.message(ids.last) != null && await v.files.read(ids[19]) != null, 'the first ones');
+    await nap();
+    expect((v.files as MemFiles).m.length, 20);
+    expect(await v.fetchFile((await v.message(ids.last))!), hasLength(1000), reason: 'when looked at');
   });
 }

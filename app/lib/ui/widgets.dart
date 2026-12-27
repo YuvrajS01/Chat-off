@@ -1,6 +1,7 @@
 import 'dart:async';
-import 'dart:math' show min;
+import 'dart:math' show max, min;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
@@ -34,12 +35,33 @@ class _LiveState<T> extends State<Live<T>> {
   late T? _data = widget.first;
   late bool _has = widget.first != null;
   bool _busy = false, _again = false;
+
+  /// Whether something changed while nobody could see this.
+  bool _stale = false;
   late final StreamSubscription _sub;
+  ValueListenable<TickerModeData>? _shown;
 
   @override
   void initState() {
     super.initState();
-    _sub = App.i.engine.changes.listen((_) => _load());
+    _sub = App.i.engine.changes.listen((_) => _shown?.value.enabled ?? true ? _load() : _stale = true);
+    _load();
+  }
+
+  /// Off for other tabs, and for pages with another page over them.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final v = TickerMode.getValuesNotifier(context);
+    if (v == _shown) return;
+    _shown?.removeListener(_back);
+    _shown = v..addListener(_back);
+    _back();
+  }
+
+  void _back() {
+    if (!_stale || !_shown!.value.enabled) return;
+    _stale = false;
     _load();
   }
 
@@ -75,6 +97,7 @@ class _LiveState<T> extends State<Live<T>> {
   @override
   void dispose() {
     _sub.cancel();
+    _shown?.removeListener(_back);
     super.dispose();
   }
 
@@ -292,7 +315,12 @@ class Pick<T> {
 /// the bottom within thumb's reach on a phone. [lift] keeps it clear of what is
 /// under the pointer.
 Future<T?> popover<T>(BuildContext c, WidgetBuilder content, {double width = 252, EdgeInsets padding = const EdgeInsets.only(top: 4), double lift = 0}) {
-  if (!isWide(c)) return showModalBottomSheet<T>(context: c, isScrollControlled: true, builder: (c) => SafeArea(child: content(c)));
+  if (!isWide(c)) {
+    return showModalBottomSheet<T>(
+      context: c, isScrollControlled: true, useSafeArea: true, showDragHandle: false, backgroundColor: Colors.transparent, elevation: 0, //
+      builder: (c) => _Sheet(child: content(c)),
+    );
+  }
   final at = lastPointer - Offset(0, lift);
   return showGeneralDialog<T>(
     context: c, barrierDismissible: true, barrierLabel: 'Close menu', barrierColor: Colors.transparent, transitionDuration: const Duration(milliseconds: 110), //
@@ -310,6 +338,59 @@ Future<T?> popover<T>(BuildContext c, WidgetBuilder content, {double width = 252
     ),
   );
 }
+
+/// A card that floats just off the edges of a phone, and above its keyboard.
+class _Sheet extends StatelessWidget {
+  const _Sheet({required this.child});
+  final Widget child;
+  @override
+  Widget build(BuildContext context) {
+    final t = Tone.of(context), q = MediaQuery.of(context);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(10, 10, 10, 10 + max(q.viewInsets.bottom, q.padding.bottom)),
+      child: Material(
+        color: t.raised, clipBehavior: Clip.antiAlias, //
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28), side: BorderSide(color: t.line)),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Container(width: 36, height: 4, margin: const EdgeInsets.only(top: 9, bottom: 9), decoration: BoxDecoration(color: t.line, borderRadius: BorderRadius.circular(2))),
+          Flexible(child: child),
+        ]),
+      ),
+    );
+  }
+}
+
+/// A few things to choose from as large round buttons, for a phone.
+Future<T?> pickTile<T>(BuildContext c, List<Pick<T>> options) => popover<T>(c, (c) {
+  final t = Tone.of(c), x = Theme.of(c).textTheme;
+  return SingleChildScrollView(
+    padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
+    child: LayoutBuilder(
+      builder: (c, k) => Wrap(runSpacing: 16, children: [
+        for (final o in options)
+          SizedBox(
+            // Full rows, where the number allows it.
+            width: (k.maxWidth / switch (options.length) { 5 => 5, 6 => 3, _ => 4 }).floorToDouble(),
+            child: Semantics(
+              button: true, label: o.label, excludeSemantics: true, onTap: () => Navigator.pop(c, o.value), //
+              child: Squish(child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => Navigator.pop(c, o.value),
+                child: Column(children: [
+                  Container(width: 56, height: 56, decoration: BoxDecoration(color: t.fill, shape: BoxShape.circle), child: Icon(o.icon, size: 22, color: t.ink)),
+                  const SizedBox(height: 8),
+                  Padding(padding: const EdgeInsets.symmetric(horizontal: 2), child: Text(o.label, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: x.labelMedium)),
+                ]),
+              )),
+            ),
+          ),
+      ]),
+    ),
+  );
+});
+
+/// The faintest tap from the phone, for things that click into place.
+void feel() => unawaited(HapticFeedback.selectionClick());
 
 /// One menu for everything: beside the pointer on a large screen, at the
 /// bottom within thumb's reach on a phone.

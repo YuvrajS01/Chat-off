@@ -146,7 +146,8 @@ ThemeData buildTheme(Brightness b, Accent accent, {bool strong = false}) {
     bodySmall: s(13, FontWeight.w400, c: t.quiet),
     labelLarge: s(14, FontWeight.w500, h: 1.2, ls: -.05),
     labelMedium: s(13, FontWeight.w500, h: 1.2),
-    labelSmall: s(12, FontWeight.w400, h: 1.2, c: t.quiet),
+    // Figures of one width, so times line up and do not jump as they change.
+    labelSmall: s(12, FontWeight.w400, h: 1.2, c: t.quiet).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
   );
   RoundedRectangleBorder box(double r, {bool line = false}) => RoundedRectangleBorder(borderRadius: BorderRadius.circular(r), side: line ? BorderSide(color: t.line) : BorderSide.none);
   OutlineInputBorder field(Color c) => OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: c));

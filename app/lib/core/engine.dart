@@ -897,7 +897,7 @@ class Engine {
           // Someone we have not accepted cannot make us download anything.
           final known = state == 'contact' || state == 'out' || chat != from;
           if (known && msg.kind == 'file' && (msg.body['size'] as int? ?? 0) <= 10 << 20) {
-            after.add(() => unawaited(fetchFile(msg).then((_) {}, onError: (_) {})));
+            after.add(() => _fetchSoon(msg));
           }
         }
       case 'rcpt':
@@ -905,10 +905,10 @@ class Engine {
           await _receipt(from, id as String, m['s'] == 3 ? 3 : 2);
         }
       case 'edit':
-        await db.run(
-          "UPDATE msgs SET body=json_set(body,'\$.text',?), edited=1 WHERE id=? AND sender=? AND kind IN ('text','file')",
-          [_cap(m['text']), await _stored(from, m['id']), from],
-        );
+        final id = await _stored(from, m['id']);
+        // Someone taken out of a group has nothing more to say there.
+        if (!await _canSee(from, id)) return after;
+        await db.run("UPDATE msgs SET body=json_set(body,'\$.text',?), edited=1 WHERE id=? AND sender=? AND kind IN ('text','file')", [_cap(m['text']), id, from]);
       case 'del':
         await _tombstone(await _stored(from, m['id']), from);
       case 'react':
@@ -926,6 +926,9 @@ class Engine {
           await db.run('UPDATE chats SET later=1 WHERE id=?', [game.chat]);
           after.add(() => _incoming.add(game));
         }
+      // Strangers start with a request, not by changing a chat we never had.
+      case 'pin' || 'timer' when m['g'] == null && !const {'contact', 'out', 'in'}.contains(state):
+        return after;
       case 'pin':
         final chat = await _chatFor(from, m);
         if (chat == null || state == 'blocked' || !await _keepOnTop(chat, m['id'])) return after;
@@ -959,6 +962,9 @@ class Engine {
         final sent = age != null ? now - age * 1000 : intIn(m['ts'], 0, now, now);
         after.add(() => _calls.add(CallSignal(from, dev, call, DateTime.fromMillisecondsSinceEpoch(sent))));
       case 'resync':
+        // Asked for at most once an hour, so more often is meant to wear us out.
+        if (now - int.parse(await db.get('rsin:$dev') ?? '0') < 600000) return after;
+        await db.set('rsin:$dev', '$now');
         await _resend(from, dev);
         if (state == 'contact') await _givePhoto(from, uid);
     }
@@ -1123,8 +1129,22 @@ class Engine {
     final next = _clean(n), old = (await peer(u))?.name ?? '';
     if (next.isEmpty || next == old) return;
     await _setPeer(u, name: next);
+    await _lookAlike(u, old, next);
     if (old.isEmpty || await db.one("SELECT 1 AS x FROM msgs WHERE chat=? AND kind<>'info' LIMIT 1", [u]) == null) return;
     await _info(u, '$old is now called $next');
+  }
+
+  /// Notes it in every group where [u] now goes by the name of somebody else.
+  Future<void> _lookAlike(String u, String old, String next) async {
+    for (final r in await db.all("SELECT state FROM chats WHERE kind='group'")) {
+      final g = GroupState.of(jsonDecode(r['state'] as String) as Map);
+      if (!g.has(u) || !g.has(uid)) continue;
+      for (final m in g.members) {
+        if (m.uid == u || (m.uid == uid ? name : (await peer(m.uid))?.label ?? m.name).toLowerCase() != next.toLowerCase()) continue;
+        await _info(g.id, '${old.isEmpty ? 'Someone' : old} is now called $next, like another member');
+        break;
+      }
+    }
   }
 
   Future<void> _ensureChat(String u) =>
@@ -1660,6 +1680,36 @@ class Engine {
     }
   }
 
+  final _toFetch = <Msg>[];
+  final _fetched = <String, ({int day, int bytes})>{};
+  int _fetchers = 0;
+
+  /// How much one person can make us download by ourselves in a day. Anything
+  /// past that waits until it is looked at.
+  static const maxFetched = 200 << 20;
+
+  /// Downloads a file that just arrived, no more than two at a time.
+  void _fetchSoon(Msg m) {
+    final day = now ~/ _day, was = _fetched[m.sender];
+    // Even the smallest one costs something.
+    final all = (was?.day == day ? was!.bytes : 0) + max<int>(64 << 10, intIn(m.body['size'], 0, 100 << 20));
+    if (all > maxFetched || _toFetch.length >= 500) return;
+    _fetched[m.sender] = (day: day, bytes: all);
+    _toFetch.add(m);
+    if (_fetchers < 2) unawaited(_fetchAll());
+  }
+
+  Future<void> _fetchAll() async {
+    _fetchers++;
+    while (_toFetch.isNotEmpty) {
+      final m = _toFetch.removeAt(0);
+      try {
+        await fetchFile(m);
+      } catch (_) {} // Tried again when it is looked at.
+    }
+    _fetchers--;
+  }
+
   /// Decrypted bytes of an attachment, downloading it first if needed.
   Future<Uint8List> fetchFile(Msg m) async {
     var data = await files.read(m.id);
@@ -1976,9 +2026,10 @@ class Engine {
     return {for (final r in await db.all('SELECT * FROM msgs WHERE chat=? AND id IN (${_marks(ids.length)})', [msgs.first.chat, ...ids])) r['id'] as String: Msg(r)};
   }
 
-  /// Where the unread part of a chat begins.
+  /// Where the unread part of a chat begins. Told which index to use, or
+  /// it walks the whole chat in order.
   Future<String?> firstUnread(String chat) async =>
-      (await db.one("SELECT id FROM msgs WHERE chat=? AND status=0 AND sender<>? AND sender<>'' ORDER BY ts, rowid LIMIT 1", [chat, uid]))?['id'] as String?;
+      (await db.one("SELECT id FROM msgs INDEXED BY msgs_unread WHERE chat=? AND status=0 AND sender<>? AND sender<>'' ORDER BY ts, rowid LIMIT 1", [chat, uid]))?['id'] as String?;
 
   /// The first message on or after [ts], or the newest one before it.
   Future<Msg?> firstFrom(String chat, int ts) async {

@@ -24,7 +24,9 @@ int photoPixels(Uint8List d) {
   if (d[0] == 0x52) {
     return switch (String.fromCharCodes(d, 12, 16)) {
       'VP8X' => ((d[24] | d[25] << 8 | d[26] << 16) + 1) * ((d[27] | d[28] << 8 | d[29] << 16) + 1),
-      _ => 0, // The other kinds stop at 16383 a side, and are decoded to fit.
+      'VP8 ' => (b.getUint16(26, Endian.little) & 0x3fff) * (b.getUint16(28, Endian.little) & 0x3fff),
+      'VP8L' => ((b.getUint32(21, Endian.little) & 0x3fff) + 1) * ((b.getUint32(21, Endian.little) >> 14 & 0x3fff) + 1),
+      _ => 0,
     };
   }
   if (d[0] != 0xff) return 0;

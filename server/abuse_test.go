@@ -306,3 +306,54 @@ func TestIPv6LinesCountOnce(t *testing.T) {
 		}
 	}
 }
+
+func TestVisitorsLeaveRoomForMembers(t *testing.T) {
+	s, h := start(t, nil)
+	a := newKey()
+	ok(t, dial(t, h, a).publish(newKey(), 1, "", a))
+	b := newKey()
+	cb := dial(t, h, b)
+	for range maxIdle - 1 {
+		if !s.hub.sit(&client{}) {
+			t.Fatal("no room yet")
+		}
+	}
+	ws, _, err := websocket.Dial(context.Background(), h.URL+"/ws", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.CloseNow()
+	x := newKey()
+	c := &conn{t: t, ws: ws, d: x}
+	c.write(frame{T: "auth", Device: x.id, Sig: x.sign("tacitly-auth-v1|" + c.read().Nonce)})
+	if r := c.read(); r.Err != "busy" {
+		t.Fatalf("one visitor too many: %+v", r)
+	}
+	dial(t, h, a) // A member still gets in,
+	ok(t, cb.publish(newKey(), 1, "", b))
+	ok(t, cb.req(frame{T: "ping"})) // and becoming one gives the place back.
+	dial(t, h, newKey())
+}
+
+func TestOneNetworkCannotTakeEveryPlace(t *testing.T) {
+	h := &hub{conns: map[string]int{}}
+	in := 0
+	for i := range 400 {
+		if h.enter(subnet(fmt.Sprintf("2001:db8:1:%x::1", i))) {
+			in++
+		}
+	}
+	if in != maxConnsPerNet || !h.enter(subnet("2001:db8:2::1")) || !h.enter("192.0.2.1") {
+		t.Fatalf("%d connections from one network", in)
+	}
+	for i := range 400 {
+		if i < in {
+			h.leave(subnet(fmt.Sprintf("2001:db8:1:%x::1", i)))
+		}
+	}
+	h.leave(subnet("2001:db8:2::1"))
+	h.leave("192.0.2.1")
+	if len(h.conns) != 0 || h.total != 0 {
+		t.Fatalf("left behind: %v", h.conns)
+	}
+}

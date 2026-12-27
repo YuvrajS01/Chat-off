@@ -434,7 +434,7 @@ class _Preview extends StatelessWidget {
       child: Container(
         margin: const EdgeInsets.only(top: 8), padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8), //
         constraints: const BoxConstraints(maxWidth: 300),
-        decoration: BoxDecoration(color: mine ? t.mine : t.fill, borderRadius: BorderRadius.circular(14)),
+        decoration: BoxDecoration(color: mine ? t.mine : t.fill, borderRadius: BorderRadius.circular(18)),
         child: Text(s, style: x.bodyLarge!.copyWith(color: mine ? t.onMine : t.ink, height: 1.45)),
       ),
     );

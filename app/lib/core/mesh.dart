@@ -151,6 +151,7 @@ class MeshRouter {
     if (l == null || f == null) return;
     switch (f.kind) {
       case _Kind.digest:
+        if (!l.accept(_minute)) return;
         final has = <String>{for (var i = 0; i + 9 <= f.data.length; i += 9) b64(f.data.sublist(i, i + 9))};
         _expire();
         for (final p in _held.values.toList()) {
