@@ -9,6 +9,7 @@ import 'package:vodozemac/vodozemac.dart' as vod;
 import 'checks.dart';
 import 'crypto.dart';
 import 'db.dart';
+import 'marks.dart';
 import 'models.dart';
 import 'relay.dart';
 
@@ -903,6 +904,13 @@ class Engine {
       case 'react':
         if (!await _canSee(from, m['id'] as String)) return after;
         await _react(m['id'] as String, from, m['e'] as String? ?? '');
+      case 'vote':
+        if (!await _canSee(from, m['id'] as String)) return after;
+        await _vote(m['id'] as String, from, m['p']);
+      case 'pin':
+        final chat = await _chatFor(from, m);
+        if (chat == null || state == 'blocked' || !await _keepOnTop(chat, m['id'])) return after;
+        if (m['id'] != '') await _info(chat, '${await _nameOf(from)} pinned a message');
       case 'timer':
         final chat = await _chatFor(from, m);
         if (chat == null) return after;
@@ -993,6 +1001,7 @@ class Engine {
     await db.run("UPDATE msgs SET kind='deleted', body='{}', reply=NULL WHERE id=? AND sender=?", [id, sender]);
     if (await db.one("SELECT 1 AS x FROM msgs WHERE id=? AND kind='deleted'", [id]) != null) {
       await db.run('DELETE FROM reacts WHERE msg=?', [id]);
+      await db.run('DELETE FROM votes WHERE msg=?', [id]);
       await files.delete(id);
     }
   }
@@ -1002,6 +1011,24 @@ class Engine {
       : db.run('INSERT INTO reacts VALUES(?,?,?) ON CONFLICT(msg,uid) DO UPDATE SET emoji=excluded.emoji', [
           id, who, e.length > 16 ? e.substring(0, 16) : e, //
         ]);
+
+  Future<void> _vote(String id, String who, Object? picks) async {
+    final r = await db.one("SELECT * FROM msgs WHERE id=? AND kind='poll'", [id]);
+    if (r == null) return;
+    final m = Msg(r), p = cleanVote(picks, m.choices.length, multi: m.manyChoices);
+    p.isEmpty
+        ? await db.run('DELETE FROM votes WHERE msg=? AND uid=?', [id, who])
+        : await db.run('INSERT OR REPLACE INTO votes VALUES(?,?,?)', [id, who, p.join(',')]);
+  }
+
+  /// False when it is not a message of this chat, or was there already.
+  Future<bool> _keepOnTop(String chat, Object? id) async {
+    if (id != '' && await db.one("SELECT 1 AS x FROM msgs WHERE id=? AND chat=? AND kind IN ('text','file','poll')", [id is String ? id : '', chat]) == null) return false;
+    final was = (await db.one('SELECT top FROM chats WHERE id=?', [chat]))?['top'];
+    if (was == id) return false;
+    await db.run('UPDATE chats SET top=? WHERE id=?', [id == '' ? null : id, chat]);
+    return true;
+  }
 
   Future<void> _receipt(String from, String id, int s) async {
     final m = await db.one('SELECT chat FROM msgs WHERE id=? AND sender=?', [id, uid]);
@@ -1021,7 +1048,7 @@ class Engine {
   /// was sent to that person at the time: they may have joined a group since.
   Future<void> _resend(String to, String dev) async {
     final rows = await db.all(
-      '''SELECT * FROM msgs WHERE sender=? AND ts>? AND kind IN ('text','file') AND json_extract(body,'\$.up') IS NULL
+      '''SELECT * FROM msgs WHERE sender=? AND ts>? AND kind IN ('text','file','poll') AND json_extract(body,'\$.up') IS NULL
          AND id NOT IN (SELECT msg FROM receipts WHERE uid=?3 AND state>=2)
          AND (chat=?3 OR id IN (SELECT msg FROM receipts WHERE uid=?3)) ORDER BY ts LIMIT 500''',
       [uid, now - 14 * _day, to],
@@ -1351,6 +1378,10 @@ class Engine {
         await _erase([m['id'] as String]);
       case 'react':
         await _react(m['id'] as String, uid, m['e'] as String? ?? '');
+      case 'vote':
+        await _vote(m['id'] as String, uid, m['p']);
+      case 'pin':
+        await _keepOnTop(m['chat'] as String, m['id']);
       case 'read':
         await _markRead(m['chat'] as String, m['ts'] as int);
       case 'timer':
@@ -1374,8 +1405,37 @@ class Engine {
     if (sync != null) await _sync(sync);
   }
 
-  Future<String> sendText(String chat, String text, {String? reply}) =>
-      _post(chat, 'text', {'text': _cap(text.trim())}, reply: reply);
+  Future<String> sendText(String chat, String text, {String? reply}) async {
+    final s = _cap(text.trim()), g = await group(chat);
+    // Names as the group knows them: a nickname is nobody else's business.
+    final found = g == null ? const <String>{} : namesFound(s, [for (final m in g.members) m.name]);
+    final at = [for (final m in g?.members ?? const <Member>[]) if (m.uid != uid && found.contains(m.name)) m];
+    return _post(chat, 'text', {
+      'text': s, if (at.isNotEmpty) 'at': [for (final m in at.take(20)) {'u': m.uid, 'n': m.name}], //
+    }, reply: reply);
+  }
+
+  /// Asks a question with a few answers to choose from.
+  Future<String> sendPoll(String chat, String question, List<String> choices, {bool many = false}) {
+    final body = cleanBody('poll', {'text': question, 'opts': choices, if (many) 'multi': 1}, maxText);
+    if (body == null) throw const FormatException('A poll needs a question and at least two different answers.');
+    return _post(chat, 'poll', body);
+  }
+
+  /// Our vote in a poll. Choosing the same again takes it back.
+  Future<void> vote(Msg m, int choice) => _act(() async {
+    final had = (await message(m.id))?.votes[uid] ?? const <int>[];
+    final p = had.contains(choice) ? [for (final i in had) if (i != choice) i] : [if (m.manyChoices) ...had, choice];
+    await _vote(m.id, uid, p);
+    await _broadcast(m.chat, {'t': 'vote', 'id': m.id, 'p': p}, sync: {'k': 'vote', 'id': m.id, 'p': p});
+  });
+
+  /// Keeps a message at the top of the chat for everyone. Null takes it away.
+  Future<void> keepOnTop(String chat, String? id) => _act(() async {
+    if (!await _keepOnTop(chat, id ?? '')) return;
+    if (id != null) await _info(chat, 'You pinned a message');
+    await _broadcast(chat, {'t': 'pin', 'id': id ?? ''}, sync: {'k': 'pin', 'chat': chat, 'id': id ?? ''});
+  });
 
   /// Our own chat, made when it is first opened.
   Future<String> notes() async {
@@ -1559,7 +1619,7 @@ class Engine {
   }
 
   Future<void> _erase(List<String> ids) async {
-    for (final q in const ['DELETE FROM msgs WHERE id IN', 'DELETE FROM reacts WHERE msg IN', 'DELETE FROM receipts WHERE msg IN']) {
+    for (final q in const ['DELETE FROM msgs WHERE id IN', 'DELETE FROM reacts WHERE msg IN', 'DELETE FROM receipts WHERE msg IN', 'DELETE FROM votes WHERE msg IN']) {
       await _each(q, ids);
     }
     for (final id in ids) {
@@ -1741,6 +1801,8 @@ class Engine {
     final r = await db.one('SELECT * FROM msgs WHERE id=?', [id]);
     return r == null ? null : Msg(r, reacts: {
       for (final e in await db.all('SELECT uid,emoji FROM reacts WHERE msg=?', [id])) e['uid'] as String: e['emoji'] as String, //
+    }, votes: {
+      if (r['kind'] == 'poll') for (final v in await db.all('SELECT uid,picks FROM votes WHERE msg=?', [id])) v['uid'] as String: _picks(v), //
     });
   }
 
@@ -1771,13 +1833,15 @@ class Engine {
     final like = words.replaceAllMapped(RegExp(r'[\\%_]'), (m) => '\\${m[0]}');
     return [
       for (final r in await db.all(
-        "SELECT m.* FROM msgs m LEFT JOIN peers p ON p.uid=m.chat WHERE m.kind IN ('text','file') AND coalesce(p.state,'')<>'blocked' ${chat == null ? '' : 'AND m.chat=? '}"
+        "SELECT m.* FROM msgs m LEFT JOIN peers p ON p.uid=m.chat WHERE m.kind IN ('text','file','poll') AND coalesce(p.state,'')<>'blocked' ${chat == null ? '' : 'AND m.chat=? '}"
         "AND json_extract(m.body,'\$.text') LIKE ? ESCAPE '\\' ORDER BY m.ts DESC LIMIT ?",
         [?chat, '%$like%', limit],
       ))
         Msg(r),
     ];
   }
+
+  static List<int> _picks(Json v) => [for (final i in (v['picks'] as String).split(',')) int.parse(i)];
 
   /// Newest first.
   Future<List<Msg>> messages(String chat, {int limit = 60}) async {
@@ -1787,7 +1851,11 @@ class Engine {
     for (final r in await _in('SELECT * FROM reacts WHERE msg IN', [for (final r in rows) r['id'] as String])) {
       (rs[r['msg'] as String] ??= {})[r['uid'] as String] = r['emoji'] as String;
     }
-    return [for (final r in rows) Msg(r, reacts: rs[r['id']] ?? const {})];
+    final vs = <String, Map<String, List<int>>>{};
+    for (final v in await _in('SELECT * FROM votes WHERE msg IN', [for (final r in rows) if (r['kind'] == 'poll') r['id'] as String])) {
+      (vs[v['msg'] as String] ??= {})[v['uid'] as String] = _picks(v);
+    }
+    return [for (final r in rows) Msg(r, reacts: rs[r['id']] ?? const {}, votes: vs[r['id']] ?? const {})];
   }
 
   /// Photos and files in a chat, newest first.
@@ -1803,6 +1871,7 @@ class Engine {
   static const _chatSql = '''
     SELECT c.*, p.name AS pname, p.nick AS pnick, p.state AS pstate, p.verified AS pver,
       (SELECT count(*) FROM msgs WHERE chat=c.id AND status=0 AND sender<>?1 AND sender<>'') AS unread,
+      EXISTS(SELECT 1 FROM msgs WHERE chat=c.id AND status=0 AND sender<>?1 AND instr(body,'"u":"'||?1||'"')>0) AS named,
       (SELECT id FROM msgs WHERE chat=c.id ORDER BY ts DESC, rowid DESC LIMIT 1) AS lastid
     FROM chats c LEFT JOIN peers p ON p.uid=c.id''';
 
@@ -1812,7 +1881,7 @@ class Engine {
     final p = g == null ? Peer({'uid': r['id'], 'name': r['pname'] ?? '', 'nick': r['pnick'], 'state': r['pstate'] ?? 'known', 'verified': r['pver'] ?? 0}) : null;
     return Chat(
       r['id'] as String, g == null ? p!.label : Peer.notOurs(g.name), group: g, peer: p, timer: r['timer'] as int, //
-      last: r['last'] as int, unread: r['unread'] as int, muted: r['muted'] == 1, pinned: r['pinned'] == 1, archived: r['archived'] == 1, preview: last,
+      last: r['last'] as int, unread: r['unread'] as int, muted: r['muted'] == 1, pinned: r['pinned'] == 1, archived: r['archived'] == 1, preview: last, top: r['top'] as String?, named: r['named'] == 1,
       by: g == null || last == null || last.sender.isEmpty || last.sender == uid ? '' : names[last.sender] ?? '',
     );
   }
@@ -2011,14 +2080,16 @@ class Engine {
     'chats': await db.all('SELECT * FROM chats'),
     'msgs': await db.all("SELECT * FROM msgs WHERE ts>? AND json_extract(body,'\$.up') IS NULL ORDER BY ts DESC LIMIT ?", [since, limit]),
     'reacts': await db.all('SELECT r.* FROM reacts r JOIN msgs m ON m.id=r.msg WHERE m.ts>?', [since]),
+    'votes': await db.all('SELECT v.* FROM votes v JOIN msgs m ON m.id=v.msg WHERE m.ts>?', [since]),
     'photos': [for (final r in await db.all('SELECT * FROM photos')) {'id': r['id'], 'p': b64(r['data'] as Uint8List), 'at': r['ts']}],
   };
 
   static const _columns = {
     'peers': ['uid', 'name', 'state', 'verified', 'list', 'ver', 'nick'],
-    'chats': ['id', 'kind', 'state', 'timer', 'last', 'muted', 'pinned', 'archived'],
+    'chats': ['id', 'kind', 'state', 'timer', 'last', 'muted', 'pinned', 'archived', 'top'],
     'msgs': ['id', 'chat', 'sender', 'ts', 'kind', 'body', 'reply', 'status', 'ttl', 'expires', 'edited'],
     'reacts': ['msg', 'uid', 'emoji'],
+    'votes': ['msg', 'uid', 'picks'],
   };
 
   /// For backups made before these existed.

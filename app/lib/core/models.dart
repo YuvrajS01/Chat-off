@@ -62,13 +62,19 @@ class GroupState {
 }
 
 class Chat {
-  Chat(this.id, this.title, {this.group, this.peer, this.timer = 0, this.last = 0, this.unread = 0, this.muted = false, this.pinned = false, this.archived = false, this.preview, this.by = ''});
+  Chat(this.id, this.title, {this.group, this.peer, this.timer = 0, this.last = 0, this.unread = 0, this.muted = false, this.pinned = false, this.archived = false, this.preview, this.by = '', this.top, this.named = false});
   final String id, title;
   final GroupState? group;
   final Peer? peer;
   final int timer, last, unread;
   final bool muted, pinned, archived;
   final Msg? preview;
+
+  /// The message kept at the top, by id.
+  final String? top;
+
+  /// Someone wrote our name in a message we have not read.
+  final bool named;
 
   /// Who sent [preview], in groups.
   final String by;
@@ -77,7 +83,7 @@ class Chat {
 }
 
 class Msg {
-  Msg(Map<String, dynamic> r, {this.reacts = const {}})
+  Msg(Map<String, dynamic> r, {this.reacts = const {}, this.votes = const {}})
     : id = r['id'] as String,
       chat = r['chat'] as String,
       sender = r['sender'] as String,
@@ -105,6 +111,17 @@ class Msg {
   final Map<String, dynamic> body;
   final String? reply;
   final Map<String, String> reacts; // uid to emoji
+  final Map<String, List<int>> votes; // uid to the choices they made
+
+  /// What can be chosen in a poll.
+  List<String> get choices => (body['opts'] as List? ?? const []).cast<String>();
+  bool get manyChoices => body['multi'] == 1;
+
+  /// People named in it, by the name written there.
+  Map<String, String> get mentions => {for (final p in body['at'] as List? ?? const []) '${(p as Map)['n']}': '${p['u']}'};
+
+  /// Photos sent together share this.
+  String? get album => isImage ? body['alb'] as String? : null;
 
   String get text => body['text'] as String? ?? '';
   bool get isImage => kind == 'file' && (body['mime'] as String? ?? '').startsWith('image/');
@@ -121,6 +138,7 @@ class Msg {
   String get summary => switch (kind) {
     'text' => plainOf(text.length > 400 ? text.substring(0, 400) : text),
     'info' => text,
+    'poll' => 'Poll: $text',
     'deleted' => 'Message deleted',
     'call' => body['missed'] == 1 ? 'Missed call' : 'Call',
     _ when isVoice => 'Voice message',

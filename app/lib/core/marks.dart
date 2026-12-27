@@ -38,6 +38,19 @@ List<Piece> piecesOf(String s, [int depth = 0]) {
   return out;
 }
 
+/// Finds the names written in a message, as in "@Asha". Longer names come first,
+/// so "@Ben Two" is not taken for Ben. Null when there is nobody to look for.
+RegExp? namesPattern(Iterable<String> names) {
+  final all = {...names}..remove('');
+  if (all.isEmpty) return null;
+  final longest = all.toList()..sort((a, b) => b.length - a.length);
+  return RegExp('@(${longest.map(RegExp.escape).join('|')})(?![\\p{L}\\p{N}_])', unicode: true);
+}
+
+/// Which of [names] are written in [s].
+Set<String> namesFound(String s, Iterable<String> names) =>
+    s.contains('@') ? {...?namesPattern(names)?.allMatches(s).map((m) => m[1]!)} : const {};
+
 /// The same text with the marks taken out, for previews and notifications.
 String plainOf(String s) => s.contains(_mark) ? piecesOf(s).map(_flat).join() : s;
 final _mark = RegExp('[*_~`]');

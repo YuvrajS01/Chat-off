@@ -31,7 +31,8 @@ int intIn(Object? v, int low, int high, [int or = 0]) => v is num && v.isFinite 
 String cut(Object? s, int max) => s is! String ? '' : (s.length > max ? s.substring(0, max) : s);
 
 /// One line, without the invisible characters that reorder text.
-String cleanName(Object? s) => cut(cut(s, 400).replaceAll(RegExp(r'[\x00-\x1f\u200e\u200f\u202a-\u202e\u2066-\u2069]'), ' ').trim(), 40);
+String cleanName(Object? s) => cleanLine(s, 40);
+String cleanLine(Object? s, int max) => cut(cut(s, 400).replaceAll(RegExp(r'[\x00-\x1f\u200e\u200f\u202a-\u202e\u2066-\u2069]'), ' ').trim(), max);
 
 /// The parts of a signed device list. Null when any of it is not as it should be.
 ({String uid, int ver, List<Map<String, dynamic>> devices})? parseList(String list) {
@@ -55,7 +56,13 @@ String cleanName(Object? s) => cut(cut(s, 400).replaceAll(RegExp(r'[\x00-\x1f\u2
 Map<String, dynamic>? cleanBody(Object? kind, Object? body, int maxText) {
   if (body is! Map) return null;
   final text = cut(body['text'], maxText);
-  if (kind == 'text') return {'text': text, if (body['fwd'] == 1) 'fwd': 1};
+  if (kind == 'text') return {'text': text, if (body['fwd'] == 1) 'fwd': 1, ..._mentions(body['at'], text)};
+  if (kind == 'poll') {
+    final opts = [for (final o in (body['opts'] is List ? body['opts'] as List : const []).take(maxChoices)) cleanLine(o, 100)];
+    final q = cleanLine(body['text'], 300);
+    if (q.isEmpty || opts.length < 2 || opts.any((o) => o.isEmpty) || opts.toSet().length != opts.length) return null;
+    return {'text': q, 'opts': opts, if (body['multi'] == 1) 'multi': 1};
+  }
   if (kind != 'file') return null;
   final k = body['key'];
   if (body['blob'] is! String || !_blob.hasMatch(body['blob'] as String) || k is! Map) return null;
@@ -71,7 +78,28 @@ Map<String, dynamic>? cleanBody(Object? kind, Object? body, int maxText) {
     },
     if (text.isNotEmpty) 'text': text,
     if (body['fwd'] == 1) 'fwd': 1,
+    if (isId(body['alb'])) 'alb': body['alb'],
   };
+}
+
+/// The most choices a poll can have.
+const maxChoices = 10;
+
+/// What someone chose in a poll of [n] choices. Empty takes their vote back.
+List<int> cleanVote(Object? v, int n, {required bool multi}) {
+  final s = {if (v is List) for (final i in v.take(maxChoices)) if (i is int && i >= 0 && i < n) i}.toList()..sort();
+  return multi || s.length < 2 ? s : const [];
+}
+
+/// People named in a message, kept only when their name is really in it.
+Map<String, dynamic> _mentions(Object? at, String text) {
+  final out = <Map<String, dynamic>>[];
+  for (final p in (at is List ? at : const []).take(20)) {
+    if (p is! Map || !isKey(p['u'])) continue;
+    final n = cleanName(p['n']);
+    if (n.isNotEmpty && text.contains('@$n')) out.add({'u': p['u'], 'n': n});
+  }
+  return out.isEmpty ? const {} : {'at': out};
 }
 
 /// The largest profile photo that still fits in one envelope after encryption.
