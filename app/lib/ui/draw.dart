@@ -115,7 +115,7 @@ class _DrawPadState extends State<DrawPad> {
       canPop: empty,
       onPopInvokedWithResult: (done, _) => done ? null : _leave(),
       child: Scaffold(
-        appBar: panelBar(context, const Text('Draw')),
+        appBar: panelBar(context, 'Draw'),
         body: SafeArea(
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Expanded(

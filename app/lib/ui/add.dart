@@ -91,7 +91,7 @@ class _ScannerState extends State<Scanner> {
   @override
   Widget build(BuildContext context) => Scaffold(
     backgroundColor: Colors.black,
-    appBar: panelBar(context, const SizedBox.shrink(), back: Colors.black, front: Colors.white),
+    appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white),
     body: Stack(alignment: Alignment.bottomCenter, children: [
       MobileScanner(
         onDetect: (b) {

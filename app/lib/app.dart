@@ -62,7 +62,7 @@ class App with WidgetsBindingObserver {
     await engine.db.set('contrast', on ? '1' : null);
   }
 
-  /// Whether the bars of a chat are clear, with messages showing through.
+  /// Whether bars are clear, with what is behind them showing through.
   final glass = ValueNotifier(true);
   Future<void> setGlass(bool on) async {
     glass.value = on;

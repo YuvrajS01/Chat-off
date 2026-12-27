@@ -107,7 +107,7 @@ The app explains all of this too, under **Settings → How Tacitly works**.
 - **Nicknames**, and a heads-up when two contacts have the same name.
 - **Light and dark**, matching your device or set by hand, with seven accent colours.
   Pick your own text size and chat background too, and give people without a photo a drawn face or their letters.
-- **Glass bars** over the messages in a chat, which turn solid with one switch or with high contrast.
+- **Glass bars** that float over messages and lists, which turn solid with one switch or with high contrast.
 - **Easier to see and use:** high contrast, less motion, larger text, and the main buttons within reach of a thumb.
 - **Storage:** see which chats take up space and free some. Save a chat as plain text.
 - **App lock** on Android, with your fingerprint, face or screen lock, and a blank preview in the app switcher.

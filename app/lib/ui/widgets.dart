@@ -303,7 +303,7 @@ Future<T?> popover<T>(BuildContext c, WidgetBuilder content, {double width = 252
         type: MaterialType.transparency,
         child: Container(
           width: width, padding: padding, //
-          decoration: BoxDecoration(color: Tone.of(c).raised, borderRadius: BorderRadius.circular(12), border: Border.all(color: Tone.of(c).line), boxShadow: Tone.of(c).shadow),
+          clipBehavior: Clip.antiAlias, decoration: BoxDecoration(color: Tone.of(c).raised, borderRadius: BorderRadius.circular(16), border: Border.all(color: Tone.of(c).line), boxShadow: Tone.of(c).shadow),
           child: content(c),
         ),
       ),
@@ -321,7 +321,7 @@ Future<T?> pickOne<T>(BuildContext c, List<Pick<T>> options, {Widget Function(Bu
       Padding(
         padding: EdgeInsets.symmetric(horizontal: wide ? 4 : 8),
         child: InkWell(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(12),
           onTap: () => Navigator.pop(c, o.value),
           child: Padding(
             padding: EdgeInsets.symmetric(horizontal: wide ? 10 : 14, vertical: wide ? 9 : 14),
@@ -418,7 +418,7 @@ class Group extends StatelessWidget {
         if (title != null) Padding(padding: const EdgeInsets.fromLTRB(4, 0, 4, 9), child: Semantics(header: true, child: Text(title!, style: x.labelLarge))),
         Material(
           color: t.raised,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: t.line)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: t.line)),
           clipBehavior: Clip.antiAlias,
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             for (final (i, w) in children.indexed) ...[if (i > 0) const Divider(), w],
@@ -432,11 +432,53 @@ class Group extends StatelessWidget {
 
 /// The bar of a page. In a window it has a close button, and a back button
 /// only when there is a page to go back to.
-AppBar panelBar(BuildContext c, Widget title, {List<Widget>? actions, PreferredSizeWidget? bottom, Color? back, Color? front}) {
-  final route = ModalRoute.of(c), window = route is _WindowRoute && isWide(c), first = window && !route.inner;
-  return AppBar(
-    backgroundColor: back, foregroundColor: front, automaticallyImplyLeading: !first, titleSpacing: first ? 20 : 4, title: title, bottom: bottom, //
-    actions: [...?actions, if (window) Tool('Close', LucideIcons.x, () => _WindowRoute.closeAll(c), color: front), const SizedBox(width: 8)],
+PreferredSizeWidget panelBar(BuildContext c, String title, {List<Widget> actions = const [], PreferredSizeWidget? below, bool leave = true}) {
+  final route = ModalRoute.of(c), window = route is _WindowRoute && isWide(c), first = window && !route.inner, t = Tone.of(c);
+  final tools = [...actions, if (window) Tool('Close', LucideIcons.x, () => _WindowRoute.closeAll(c), size: 38, color: t.ink)];
+  return glassBar(below: below, [
+    if (leave && !first && (route?.impliesAppBarDismissal ?? false)) ...[
+      Glass(child: Tool('Back', LucideIcons.arrowLeft, () => Navigator.maybePop(c), size: 44, color: t.ink)),
+      const SizedBox(width: 8),
+    ],
+    Expanded(
+      child: Align(
+        alignment: Alignment.centerLeft,
+        child: SizedBox(
+          height: 44,
+          child: Glass(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              child: Center(widthFactor: 1, child: Semantics(header: true, namesRoute: true, child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(c).textTheme.titleMedium))),
+            ),
+          ),
+        ),
+      ),
+    ),
+    if (tools.isNotEmpty) ...[const SizedBox(width: 8), Glass(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: Row(mainAxisSize: MainAxisSize.min, children: tools)))],
+  ]);
+}
+
+/// A page whose contents run behind its bar. [view] gets the room to leave
+/// around them.
+class UnderBar extends StatelessWidget {
+  const UnderBar({super.key, required this.bar, required this.view});
+  final PreferredSizeWidget bar;
+  final Widget Function(BuildContext, EdgeInsets) view;
+  @override
+  Widget build(BuildContext context) => BackdropGroup(
+    child: Scaffold(
+      extendBodyBehindAppBar: true, appBar: bar, //
+      body: SafeArea(
+        top: false, bottom: false,
+        child: Builder(builder: (c) {
+          final p = MediaQuery.paddingOf(c);
+          return Stack(children: [
+            Positioned.fill(child: view(c, EdgeInsets.only(top: p.top, bottom: p.bottom))),
+            EdgeFade(height: p.top + 10, firm: MediaQuery.viewPaddingOf(c).top),
+          ]);
+        }),
+      ),
+    ),
   );
 }
 
@@ -451,7 +493,7 @@ class Notice extends StatelessWidget {
     final t = Tone.of(context), x = Theme.of(context).textTheme;
     return Container(
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(color: t.raised, borderRadius: BorderRadius.circular(12), border: Border.all(color: t.line)),
+      decoration: BoxDecoration(color: t.raised, borderRadius: BorderRadius.circular(18), border: Border.all(color: t.line)),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Padding(padding: const EdgeInsets.only(top: 1), child: Icon(icon, size: 17, color: t.quiet)),
         const SizedBox(width: 11),
@@ -471,14 +513,12 @@ class Panel extends StatelessWidget {
   /// For a panel beside the page, which has no page of its own to leave.
   final VoidCallback? onClose;
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: panelBar(context, onClose == null ? Text(title) : Padding(padding: const EdgeInsets.only(left: 14), child: Text(title)), actions: [...?actions, if (onClose != null) Tool('Close', LucideIcons.x, onClose!)], bottom: const PreferredSize(preferredSize: Size.fromHeight(1), child: Divider())),
-    body: SafeArea(
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 600),
-          child: ListView(padding: const EdgeInsets.only(top: 24, bottom: 32), children: children),
-        ),
+  Widget build(BuildContext context) => UnderBar(
+    bar: panelBar(context, title, leave: onClose == null, actions: [...?actions, if (onClose != null) Tool('Close', LucideIcons.x, onClose!, size: 38, color: Tone.of(context).ink)]),
+    view: (c, room) => Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 600),
+        child: ListView(padding: room + const EdgeInsets.only(top: 14, bottom: 32), children: children),
       ),
     ),
   );
@@ -676,8 +716,8 @@ class _WindowRoute<T> extends PopupRoute<T> {
       Positioned.fill(child: GestureDetector(excludeFromSemantics: true, behavior: HitTestBehavior.opaque, onTap: () => closeAll(c))),
       Container(
         width: 560, height: (h - 64).clamp(0, 700), clipBehavior: Clip.antiAlias, //
-        decoration: BoxDecoration(color: t.paper, borderRadius: BorderRadius.circular(18), boxShadow: inner ? null : t.shadow),
-        foregroundDecoration: BoxDecoration(borderRadius: BorderRadius.circular(18), border: Border.all(color: t.line)),
+        decoration: BoxDecoration(color: t.paper, borderRadius: BorderRadius.circular(26), boxShadow: inner ? null : t.shadow),
+        foregroundDecoration: BoxDecoration(borderRadius: BorderRadius.circular(26), border: Border.all(color: t.line)),
         child: MediaQuery.removePadding(context: c, removeTop: true, removeBottom: true, child: page),
       ),
     ]);

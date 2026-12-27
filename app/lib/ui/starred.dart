@@ -13,10 +13,9 @@ class Starred extends StatelessWidget {
   final Chat? within;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: panelBar(context, const Text('Starred messages'), bottom: const PreferredSize(preferredSize: Size.fromHeight(1), child: Divider())),
-    body: SafeArea(
-      child: Live(
+  Widget build(BuildContext context) => UnderBar(
+    bar: panelBar(context, 'Starred messages'),
+    view: (_, room) => Live(
         query: () async {
           final e = App.i.engine, all = await e.starred(chat: within?.id);
           return (all, {for (final k in await e.chats()) k.id: k}, {for (final u in {for (final m in all) m.sender}) u: u == e.uid ? 'You' : (await e.peer(u))?.label ?? 'Someone'});
@@ -39,7 +38,7 @@ class Starred extends StatelessWidget {
             );
           }
           return ListView.separated(
-            itemCount: all.length, separatorBuilder: (_, _) => const Divider(), padding: const EdgeInsets.only(bottom: 24), //
+            itemCount: all.length, separatorBuilder: (_, _) => const Divider(), padding: room + const EdgeInsets.only(bottom: 24), //
             itemBuilder: (c, i) {
               final m = all[i], who = names[m.sender] ?? '', chat = chats[m.chat];
               // Two buttons, one on the other, so each can be reached by itself.
@@ -75,7 +74,6 @@ class Starred extends StatelessWidget {
             },
           );
         },
-      ),
     ),
   );
 }

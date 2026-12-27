@@ -84,7 +84,7 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
     void done() => mounted ? setState(() => _picked = null) : null;
     final texts = [for (final m in all) if (m.text.isNotEmpty) m], mixed = {for (final m in texts) m.sender}.length > 1;
     final star = all.any((m) => !m.starred);
-    return _bar([Expanded(child: Glass(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: Row(children: [
+    return glassBar([Expanded(child: Glass(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: Row(children: [
         Tool('Cancel', LucideIcons.x, done, color: t.ink),
         const SizedBox(width: 8),
         Expanded(child: Semantics(liveRegion: true, child: Text('${all.length} selected', maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(c).textTheme.titleMedium))),
@@ -116,24 +116,6 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
         }, color: t.ink),
     ]))))]);
   }
-
-  /// Separate pieces of glass over the messages, instead of one bar.
-  static PreferredSizeWidget _bar(List<Widget> pieces) => PreferredSize(
-    preferredSize: const Size.fromHeight(60),
-    // An ordinary bar would cut off the shadows.
-    child: Builder(
-      builder: (c) => AnnotatedRegion(
-        value: Theme.of(c).appBarTheme.systemOverlayStyle!,
-        child: SafeArea(
-          bottom: false,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-            child: DefaultTextStyle(style: Theme.of(c).textTheme.titleMedium!, child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: pieces)),
-          ),
-        ),
-      ),
-    ),
-  );
 
   static bool _canForward(Msg m) => m.kind == 'text' || m.kind == 'file' && m.body['blob'] != null;
 
@@ -438,7 +420,7 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
           // Messages run behind the glass, and behind the keyboard, so the page
           // keeps its size while that opens.
           extendBody: true, extendBodyBehindAppBar: true, resizeToAvoidBottomInset: false,
-          appBar: _picked != null ? _choosing(c, chat, every, names) : _bar([
+          appBar: _picked != null ? _choosing(c, chat, every, names) : glassBar([
             if (!widget.pane && Navigator.canPop(c)) ...[
               Glass(child: Tool('Back', LucideIcons.arrowLeft, () => Navigator.maybePop(c), size: 44, color: t.ink)),
               const SizedBox(width: 8),
@@ -1326,7 +1308,7 @@ class _SendPreviewState extends State<SendPreview> {
     final what = photos ? (all.length == 1 ? 'photo' : '${all.length} photos') : (all.length == 1 ? 'file' : '${all.length} files');
     void send() => Navigator.pop(context, _caption.text.trim());
     return Scaffold(
-      appBar: panelBar(context, Text('Send $what to ${widget.to}', overflow: TextOverflow.ellipsis)),
+      appBar: panelBar(context, 'Send $what to ${widget.to}'),
       body: SafeArea(
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Expanded(

@@ -96,14 +96,14 @@ class _ForwardToState extends State<ForwardTo> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: panelBar(context, const Text('Forward to'), bottom: const PreferredSize(preferredSize: Size.fromHeight(1), child: Divider())),
+    appBar: panelBar(context, 'Forward to'),
     body: SafeArea(
       child: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 600),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+              padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
               child: TextField(autofocus: isWide(context), onChanged: (v) => setState(() => _find = v.trim().toLowerCase()), decoration: const InputDecoration(hintText: 'Search', prefixIcon: Icon(LucideIcons.search, size: 16))),
             ),
             Expanded(

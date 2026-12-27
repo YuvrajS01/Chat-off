@@ -71,6 +71,7 @@ class _CallsPageState extends State<CallsPage> {
   Widget build(BuildContext context) {
     final x = Theme.of(context).textTheme, t = Tone.of(context), wide = widget.wide;
     return Live(
+      empty: TabFrame('Calls', wide: wide),
       query: () async => (await App.i.engine.callLog(), {for (final k in await App.i.engine.chats()) k.id: k}),
       builder: (c, d) {
         final (log, chats) = d;
@@ -81,40 +82,33 @@ class _CallsPageState extends State<CallsPage> {
           final joins = last != null && last.chat == m.chat && _what(last).text == _what(m).text && dayLabel(last.ts) == dayLabel(m.ts);
           joins ? runs.last.add(m) : runs.add([m]);
         }
-        return Column(children: [
-          TopBar('Calls', wide: wide, tools: [
-            if (log.isNotEmpty) Tool('More', LucideIcons.ellipsis, () => _more(c), color: t.ink),
-            if (wide) Tool('New call', LucideIcons.phoneCall, () => go(c, const NewCall()), color: t.ink),
-          ]),
-          if (log.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-              child: Row(children: [
-                Pill('All', on: !_missed, small: wide, onTap: () => setState(() => _missed = false)), const SizedBox(width: 6), //
-                Pill('Missed', on: _missed, small: wide, onTap: () => setState(() => _missed = true)),
-              ]),
-            ),
-          Expanded(
-            child: runs.isEmpty
-                ? Center(
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.fromLTRB(28, 0, 28, 72),
-                      child: Column(mainAxisSize: MainAxisSize.min, children: [
-                        Pals(size: 84, emoji: _missed && log.isNotEmpty ? '🎉' : '📞'),
-                        const SizedBox(height: 20),
-                        Text(_missed && log.isNotEmpty ? 'No missed calls' : 'No calls yet', style: x.titleLarge),
-                        const SizedBox(height: 6),
-                        if (log.isEmpty) Text('Ring someone you have added. Calls are encrypted, and only your own devices remember them.', textAlign: TextAlign.center, style: x.bodyMedium!.copyWith(color: t.quiet)),
-                      ]),
-                    ),
-                  )
-                : ListView.builder(
-                    padding: EdgeInsets.fromLTRB(8, 0, 8, wide ? 24 : 96),
-                    itemCount: runs.length,
-                    itemBuilder: (c, i) => _Entry(runs[i], chats[runs[i].first.chat]!, wide: wide),
-                  ),
-          ),
-        ]);
+        return TabFrame(
+          'Calls', wide: wide, //
+          tools: [
+            if (log.isNotEmpty) Tool('More', LucideIcons.ellipsis, () => _more(c), size: wide ? 38 : 44, color: t.ink),
+            if (wide) Tool('New call', LucideIcons.phoneCall, () => go(c, const NewCall()), size: 38, color: t.ink),
+          ],
+          above: [
+            if (log.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                child: Row(children: [
+                  Pill('All', on: !_missed, small: wide, onTap: () => setState(() => _missed = false)), const SizedBox(width: 6), //
+                  Pill('Missed', on: _missed, small: wide, onTap: () => setState(() => _missed = true)),
+                ]),
+              ),
+          ],
+          empty: runs.isNotEmpty
+              ? null
+              : Column(mainAxisSize: MainAxisSize.min, children: [
+                  Pals(size: 84, emoji: _missed && log.isNotEmpty ? '🎉' : '📞'),
+                  const SizedBox(height: 20),
+                  Text(_missed && log.isNotEmpty ? 'No missed calls' : 'No calls yet', style: x.titleLarge),
+                  const SizedBox(height: 6),
+                  if (log.isEmpty) Text('Ring someone you have added. Calls are encrypted, and only your own devices remember them.', textAlign: TextAlign.center, style: x.bodyMedium!.copyWith(color: t.quiet)),
+                ]),
+          list: runs.isEmpty ? null : SliverList.builder(itemCount: runs.length, itemBuilder: (c, i) => _Entry(runs[i], chats[runs[i].first.chat]!, wide: wide)),
+        );
       },
     );
   }
@@ -130,7 +124,7 @@ class _Entry extends StatelessWidget {
     final t = Tone.of(context), x = Theme.of(context).textTheme, m = run.first, w = _what(m), video = m.body['video'] == 1;
     final secs = m.body['secs'] as int? ?? 0;
     return InkWell(
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(14),
       onTap: () => go(context, CallDetails(chat.id)),
       child: Padding(
         padding: EdgeInsets.fromLTRB(wide ? 10 : 12, wide ? 8 : 11, wide ? 2 : 4, wide ? 8 : 11),

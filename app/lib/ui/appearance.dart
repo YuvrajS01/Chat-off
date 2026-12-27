@@ -218,7 +218,7 @@ class Appearance extends StatelessWidget {
           _Colours(accent, a.setAccent),
           SwitchListTile(
             secondary: const Icon(LucideIcons.layers2, size: 18), title: const Text('Glass'), //
-            subtitle: Text(a.contrast.value ? 'Off while high contrast is on' : 'Messages show softly through the bars of a chat. Turn it off if scrolling feels slow.'),
+            subtitle: Text(a.contrast.value ? 'Off while high contrast is on' : 'The bars let what is behind them show softly through. Turn it off if scrolling feels slow.'),
             value: a.glass.value && !a.contrast.value, onChanged: a.contrast.value ? null : a.setGlass,
           ),
         ]),
@@ -397,18 +397,18 @@ class _Choice<T> extends StatelessWidget {
     final t = Tone.of(context), x = Theme.of(context).textTheme;
     return Container(
       padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(color: t.fill, borderRadius: BorderRadius.circular(10)),
+      decoration: BoxDecoration(color: t.fill, borderRadius: BorderRadius.circular(22)),
       child: Row(children: [
         for (final (v, icon, label) in all)
           Expanded(
             child: Semantics(
               button: true, selected: now == v, label: label, excludeSemantics: true, onTap: () => onPick(v), //
               child: InkWell(
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(19),
                 onTap: () => onPick(v),
                 child: Container(
                   constraints: const BoxConstraints(minHeight: 36), padding: const EdgeInsets.symmetric(vertical: 6), //
-                  decoration: now == v ? BoxDecoration(color: t.dark ? const Color(0xFF3A3A3A) : t.paper, borderRadius: BorderRadius.circular(8), boxShadow: const [BoxShadow(color: Color(0x1A000000), blurRadius: 3, offset: Offset(0, 1))]) : null,
+                  decoration: now == v ? BoxDecoration(color: t.dark ? const Color(0xFF3A3A3A) : t.paper, borderRadius: BorderRadius.circular(19), boxShadow: const [BoxShadow(color: Color(0x1A000000), blurRadius: 3, offset: Offset(0, 1))]) : null,
                   child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                     if (icon != null) Padding(padding: const EdgeInsets.only(right: 7), child: Icon(icon, size: 16, color: now == v ? t.ink : t.quiet)),
                     Flexible(child: Text(label, overflow: TextOverflow.ellipsis, style: x.labelMedium!.copyWith(color: now == v ? t.ink : t.quiet))),

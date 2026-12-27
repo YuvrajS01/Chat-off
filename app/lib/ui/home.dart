@@ -12,6 +12,7 @@ import 'add.dart';
 import 'calls.dart';
 import 'chat.dart';
 import 'details.dart';
+import 'glass.dart';
 import 'help.dart';
 import 'people.dart';
 import 'reveal.dart';
@@ -73,9 +74,7 @@ class HomeState extends State<Home> with SingleTickerProviderStateMixin {
   }
 
   /// The open tab. The others keep their place, and are not built until needed.
-  Widget _pages(bool wide) => Column(children: [
-    Expanded(
-      child: FadeTransition(
+  Widget _pages(bool wide) => FadeTransition(
         opacity: CurvedAnimation(parent: _come, curve: Curves.easeOut),
         child: SlideTransition(
           position: Tween(begin: const Offset(0, .012), end: Offset.zero).animate(CurvedAnimation(parent: _come, curve: Curves.easeOutCubic)),
@@ -93,10 +92,7 @@ class HomeState extends State<Home> with SingleTickerProviderStateMixin {
                     ),
           ]),
         ),
-      ),
-    ),
-    if (wide) _Tabs(_tab, show, wide: true),
-  ]);
+      );
 
   Widget _main() {
     final (tip, icon, go_) = switch (_tab) {
@@ -104,7 +100,7 @@ class HomeState extends State<Home> with SingleTickerProviderStateMixin {
       Place.calls => ('New call', LucideIcons.phoneCall, () => go(context, const NewCall())),
       Place.people => ('Add someone', LucideIcons.userPlus, () => go(context, const AddPerson())),
     };
-    return FloatingActionButton(key: ValueKey(_tab), heroTag: 'main', tooltip: tip, onPressed: go_, child: Icon(icon, size: 21));
+    return Squish(key: ValueKey(_tab), child: FloatingActionButton(heroTag: 'main', tooltip: tip, onPressed: go_, child: Icon(icon, size: 21)));
   }
 
   /// Whether the details of the open chat stand beside it.
@@ -159,7 +155,7 @@ class HomeState extends State<Home> with SingleTickerProviderStateMixin {
         canPop: _tab == Place.chats,
         onPopInvokedWithResult: (done, _) => done ? null : show(Place.chats),
         child: Scaffold(
-          body: SafeArea(bottom: false, child: _pages(false)),
+          extendBody: true, body: SafeArea(top: false, bottom: false, child: _pages(false)),
           floatingActionButton: AnimatedSwitcher(
             duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 200), switchInCurve: Curves.easeOutBack, //
             transitionBuilder: (w, a) => ScaleTransition(scale: a, child: w),
@@ -176,7 +172,7 @@ class HomeState extends State<Home> with SingleTickerProviderStateMixin {
         Container(
           width: _list,
           decoration: BoxDecoration(color: t.side, border: Border(right: BorderSide(color: t.line))),
-          child: Material(type: MaterialType.transparency, child: SafeArea(child: _pages(true))),
+          child: Scaffold(backgroundColor: t.side, extendBody: true, body: _pages(true), bottomNavigationBar: _Tabs(_tab, show, wide: true)),
         ),
         Expanded(
           child: _selected == null
@@ -426,27 +422,53 @@ Future<void> _new(BuildContext c) async {
   await (v == 2 ? openNotes(c) : go(c, v == 0 ? const AddPerson() : const NewGroup()));
 }
 
-/// The name of a tab, with ourselves at the end, which leads to the settings.
-class TopBar extends StatelessWidget {
-  const TopBar(this.title, {super.key, required this.wide, this.tools = const []});
+/// One of the main tabs. Its name and tools float over a list that scrolls
+/// behind them, and behind the tabs below.
+class TabFrame extends StatelessWidget {
+  const TabFrame(this.title, {super.key, required this.wide, this.tools = const [], this.above = const [], this.list, this.empty});
   final String title;
   final bool wide;
   final List<Widget> tools;
+
+  /// What scrolls away before the list.
+  final List<Widget> above;
+  final Widget? list;
+
+  /// Shown in the middle, when there is no list.
+  final Widget? empty;
   @override
   Widget build(BuildContext context) {
-    final x = Theme.of(context).textTheme;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(wide ? 18 : 20, wide ? 8 : 12, wide ? 10 : 12, wide ? 6 : 8),
-      child: Row(children: [
-        Expanded(child: Semantics(header: true, child: Text(title, style: wide ? x.titleMedium : x.headlineSmall))),
-        for (final w in tools) ...[w, const SizedBox(width: 2)],
-        Tooltip(
-          message: 'Settings',
-          child: InkWell(
-            customBorder: const CircleBorder(),
-            onTap: () => go(context, const Settings()),
-            child: Padding(padding: EdgeInsets.all(wide ? 5 : 6), child: Live(query: () async => App.i.engine.name, builder: (_, n) => Avatar(n, id: App.i.engine.uid, size: wide ? 30 : 34))),
-          ),
+    final x = Theme.of(context).textTheme, t = Tone.of(context), p = MediaQuery.paddingOf(context), bar = p.top + (wide ? 56.0 : 66.0), size = wide ? 38.0 : 44.0;
+    return BackdropGroup(
+      child: Stack(children: [
+        CustomScrollView(slivers: [
+          SliverPadding(padding: EdgeInsets.only(top: bar), sliver: SliverToBoxAdapter(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: above))),
+          if (list != null) SliverPadding(padding: const EdgeInsets.symmetric(horizontal: 8), sliver: list),
+          if (empty != null) SliverFillRemaining(hasScrollBody: false, child: Center(child: Padding(padding: EdgeInsets.fromLTRB(28, 0, 28, p.bottom + 24), child: empty))),
+          // The round button would otherwise cover the last row.
+          if (list != null) SliverPadding(padding: EdgeInsets.only(bottom: p.bottom + (wide ? 12 : 80))),
+        ]),
+        // Firm behind the title, which has no glass of its own.
+        EdgeFade(height: bar + 8, firm: bar - 14, color: wide ? t.side : null),
+        EdgeFade(height: p.bottom + 14, bottom: true, color: wide ? t.side : null),
+        Positioned(
+          top: p.top + 8, left: wide ? 18 : 20, right: wide ? 8 : 12, height: size, //
+          child: Row(children: [
+            Expanded(child: Semantics(header: true, child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: wide ? x.titleMedium : x.headlineSmall))),
+            if (tools.isNotEmpty) ...[Glass(radius: size / 2, child: Row(mainAxisSize: MainAxisSize.min, children: tools)), const SizedBox(width: 6)],
+            Tooltip(
+              message: 'Settings',
+              child: Squish(
+                child: Glass(
+                  radius: size / 2,
+                  child: InkWell(
+                    onTap: () => go(context, const Settings()),
+                    child: Padding(padding: const EdgeInsets.all(4), child: Live(query: () async => App.i.engine.name, empty: SizedBox.square(dimension: size - 8), builder: (_, n) => Avatar(n, id: App.i.engine.uid, size: size - 8))),
+                  ),
+                ),
+              ),
+            ),
+          ]),
         ),
       ]),
     );
@@ -472,19 +494,40 @@ class _Tabs extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = Tone.of(context), x = Theme.of(context).textTheme;
-    return Material(
-      color: wide ? t.side : t.paper,
-      child: DecoratedBox(
-        decoration: BoxDecoration(border: Border(top: BorderSide(color: t.line))),
-        child: SafeArea(
-          top: false,
-          child: Live(
-            empty: const SizedBox(height: 60),
-            query: () async => ((await App.i.engine.chats()).where((k) => k.waiting && !k.muted && !k.archived && k.peer?.state != 'in').length, await App.i.engine.missedCalls()),
-            builder: (c, d) => Row(children: [
-              for (final k in Place.values) Expanded(child: _tab(c, k, switch (k) { Place.chats => d.$1, Place.calls => now == k ? 0 : d.$2, _ => 0 }, t, x)),
-            ]),
+    final t = Tone.of(context), x = Theme.of(context).textTheme, still = MediaQuery.disableAnimationsOf(context);
+    return SafeArea(
+      top: false, minimum: const EdgeInsets.only(bottom: 10), //
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: wide ? 10 : 16),
+        child: Center(
+          heightFactor: 1,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: Glass(
+              radius: 30,
+              child: Padding(
+                padding: const EdgeInsets.all(4),
+                child: Stack(children: [
+                  // Slides to the open tab.
+                  Positioned.fill(
+                    child: AnimatedAlign(
+                      alignment: Alignment(now.index - 1.0, 0), duration: still ? Duration.zero : const Duration(milliseconds: 280), curve: Curves.easeOutCubic, //
+                      child: FractionallySizedBox(
+                        widthFactor: 1 / 3, heightFactor: 1,
+                        child: DecoratedBox(decoration: BoxDecoration(color: t.signal.withValues(alpha: .13), borderRadius: BorderRadius.circular(26))),
+                      ),
+                    ),
+                  ),
+                  Live(
+                    first: const (0, 0),
+                    query: () async => ((await App.i.engine.chats()).where((k) => k.waiting && !k.muted && !k.archived && k.peer?.state != 'in').length, await App.i.engine.missedCalls()),
+                    builder: (c, d) => Row(children: [
+                      for (final k in Place.values) Expanded(child: Squish(to: .93, child: _tab(c, k, switch (k) { Place.chats => d.$1, Place.calls => now == k ? 0 : d.$2, _ => 0 }, t, x))),
+                    ]),
+                  ),
+                ]),
+              ),
+            ),
           ),
         ),
       ),
@@ -501,26 +544,21 @@ class _Tabs extends StatelessWidget {
         hoverColor: Colors.transparent, highlightColor: Colors.transparent,
         onTap: () => onPick(k),
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 7),
+          padding: const EdgeInsets.symmetric(vertical: 5),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             Stack(clipBehavior: Clip.none, children: [
-              AnimatedContainer(
-                duration: MediaQuery.disableAnimationsOf(c) ? Duration.zero : const Duration(milliseconds: 220), curve: Curves.easeOutCubic, //
-                width: on ? 54 : 34, height: 28,
-                decoration: BoxDecoration(color: on ? t.signal.withValues(alpha: .14) : t.signal.withValues(alpha: 0), borderRadius: BorderRadius.circular(14)),
-                child: Spring(on: on, from: .55, child: Icon(k.icon, size: 19, color: on ? t.signal : color)),
-              ),
+              SizedBox(width: 34, height: 24, child: Spring(on: on, from: .55, child: Icon(k.icon, size: 20, color: on ? t.signal : color))),
               if (n > 0)
                 Positioned(
-                  right: on ? 4 : -8, top: -3, //
+                  right: -6, top: -4, //
                   child: Container(
                     height: 17, constraints: const BoxConstraints(minWidth: 17), padding: const EdgeInsets.symmetric(horizontal: 4), //
-                    decoration: BoxDecoration(color: k == Place.calls ? t.stop : t.mine, borderRadius: BorderRadius.circular(9), border: Border.all(color: wide ? t.side : t.paper, width: 1.5)),
+                    decoration: BoxDecoration(color: k == Place.calls ? t.stop : t.mine, borderRadius: BorderRadius.circular(9), border: Border.all(color: t.raised, width: 1.5)),
                     child: Center(widthFactor: 1, child: Text(n > 99 ? '99+' : '$n', textScaler: TextScaler.noScaling, style: x.labelSmall!.copyWith(fontSize: 10, height: 1, color: k == Place.calls ? Colors.white : t.onMine, fontWeight: FontWeight.w600))),
                   ),
                 ),
             ]),
-            const SizedBox(height: 3),
+            const SizedBox(height: 2),
             Text(k.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: x.labelSmall!.copyWith(color: color, fontWeight: on ? FontWeight.w600 : FontWeight.w500)),
           ]),
         ),
@@ -558,79 +596,79 @@ class _ChatListState extends State<ChatList> {
   @override
   Widget build(BuildContext context) {
     final x = Theme.of(context).textTheme, t = Tone.of(context);
-    return Column(children: [
-      TopBar('Chats', wide: wide, tools: [if (wide) Tool('New', LucideIcons.squarePen, () => _new(context), color: t.ink)]),
-      Padding(
-        padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-        child: Semantics(
-          button: true, label: 'Search', excludeSemantics: true, onTap: () => openCommands(context), //
-          child: Material(
-            color: wide ? t.raised : t.fill,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10), side: wide ? BorderSide(color: t.line) : BorderSide.none),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: () => openCommands(context),
-              child: SizedBox(
-                height: wide ? 36 : 42,
-                child: Row(children: [
-                  const SizedBox(width: 11),
-                  Icon(LucideIcons.search, size: 16, color: t.quiet),
-                  const SizedBox(width: 9),
-                  Expanded(child: Text('Search', style: x.bodyMedium!.copyWith(color: t.quiet))),
-                  if (wide) Keycap(searchKeys),
-                  const SizedBox(width: 7),
-                ]),
+    TabFrame frame({Widget? list, Widget? empty}) => TabFrame(
+      'Chats', wide: wide, tools: [if (wide) Tool('New', LucideIcons.squarePen, () => _new(context), size: 38, color: t.ink)], list: list, empty: empty, //
+      above: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+          child: Semantics(
+            button: true, label: 'Search', excludeSemantics: true, onTap: () => openCommands(context), //
+            child: Material(
+              color: wide ? t.raised : t.fill,
+              shape: StadiumBorder(side: wide ? BorderSide(color: t.line) : BorderSide.none),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: () => openCommands(context),
+                child: SizedBox(
+                  height: wide ? 36 : 42,
+                  child: Row(children: [
+                    const SizedBox(width: 14),
+                    Icon(LucideIcons.search, size: 16, color: t.quiet),
+                    const SizedBox(width: 9),
+                    Expanded(child: Text('Search', style: x.bodyMedium!.copyWith(color: t.quiet))),
+                    if (wide) Keycap(searchKeys),
+                    const SizedBox(width: 10),
+                  ]),
+                ),
               ),
             ),
           ),
         ),
-      ),
-      const _StatusLine(),
-      const _SavePhrase(),
-      Expanded(
-        child: Live(
-          query: () async => (await App.i.engine.chats(), await App.i.engine.peers('in')),
-          builder: (c, d) {
-            final (all, requests) = d;
-            final chats = [for (final k in all) if (k.peer?.state != 'in') k];
-            if (chats.isEmpty && requests.isEmpty) return const _Empty();
-            final here = [for (final k in chats) if (!k.archived) k];
-            // Counts archived ones too, so archiving never makes the filters vanish.
-            final sort = chats.length > 3 && chats.any((k) => k.isGroup);
-            final by = sort ? _show : _Show.all;
-            // The open chat stays in place while it is being read.
-            final shown = switch (by) {
-              _Show.all => here,
-              _Show.unread => [for (final k in here) if (k.waiting || k.id == selected) k],
-              _Show.groups => [for (final k in here) if (k.isGroup) k],
-            };
-            final away = [for (final k in chats) if (k.archived) k];
-            // Built as they scroll into view, however many there are.
-            return ListView.builder(
-              padding: EdgeInsets.fromLTRB(8, 0, 8, wide ? 24 : 96),
-              itemCount: 2 + requests.length + shown.length,
-              itemBuilder: (c, i) {
-                if (i == 0) return sort ? _filters(c, here) : const SizedBox.shrink();
-                i--;
-                if (i < requests.length) return _Request(requests[i]);
-                i -= requests.length;
-                if (i < shown.length) return _Row(shown[i], key: ValueKey(shown[i].id), selected: shown[i].id == selected, wide: wide);
-                if (shown.isEmpty && by != _Show.all) {
-                  return Padding(
-                    padding: const EdgeInsets.all(28),
-                    child: Column(children: [
-                      if (by == _Show.unread) const Padding(padding: EdgeInsets.fromLTRB(0, 24, 0, 14), child: Pals(size: 72, emoji: '🎉')),
-                      Text(by == _Show.unread ? 'You are all caught up' : 'Nothing here', textAlign: TextAlign.center, style: x.bodySmall),
-                    ]),
-                  );
-                }
-                return away.isEmpty || by != _Show.all ? const SizedBox.shrink() : _Away(away, wide: wide);
-              },
-            );
+        const _StatusLine(),
+        const _SavePhrase(),
+      ],
+    );
+    return Live(
+      query: () async => (await App.i.engine.chats(), await App.i.engine.peers('in')),
+      empty: frame(),
+      builder: (c, d) {
+        final (all, requests) = d;
+        final chats = [for (final k in all) if (k.peer?.state != 'in') k];
+        if (chats.isEmpty && requests.isEmpty) return frame(empty: const _Empty());
+        final here = [for (final k in chats) if (!k.archived) k];
+        // Counts archived ones too, so archiving never makes the filters vanish.
+        final sort = chats.length > 3 && chats.any((k) => k.isGroup);
+        final by = sort ? _show : _Show.all;
+        // The open chat stays in place while it is being read.
+        final shown = switch (by) {
+          _Show.all => here,
+          _Show.unread => [for (final k in here) if (k.waiting || k.id == selected) k],
+          _Show.groups => [for (final k in here) if (k.isGroup) k],
+        };
+        final away = [for (final k in chats) if (k.archived) k];
+        // Built as they scroll into view, however many there are.
+        return frame(list: SliverList.builder(
+          itemCount: 2 + requests.length + shown.length,
+          itemBuilder: (c, i) {
+            if (i == 0) return sort ? _filters(c, here) : const SizedBox.shrink();
+            i--;
+            if (i < requests.length) return _Request(requests[i]);
+            i -= requests.length;
+            if (i < shown.length) return _Row(shown[i], key: ValueKey(shown[i].id), selected: shown[i].id == selected, wide: wide);
+            if (shown.isEmpty && by != _Show.all) {
+              return Padding(
+                padding: const EdgeInsets.all(28),
+                child: Column(children: [
+                  if (by == _Show.unread) const Padding(padding: EdgeInsets.fromLTRB(0, 24, 0, 14), child: Pals(size: 72, emoji: '🎉')),
+                  Text(by == _Show.unread ? 'You are all caught up' : 'Nothing here', textAlign: TextAlign.center, style: x.bodySmall),
+                ]),
+              );
+            }
+            return away.isEmpty || by != _Show.all ? const SizedBox.shrink() : _Away(away, wide: wide);
           },
-        ),
-      ),
-    ]);
+        ));
+      },
+    );
   }
 }
 
@@ -760,10 +798,7 @@ class _Empty extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final x = Theme.of(context).textTheme, t = Tone.of(context);
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(28, 0, 28, 72),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
+    return Column(mainAxisSize: MainAxisSize.min, children: [
           const Pals(),
           const SizedBox(height: 22),
           Text('Add your first contact', textAlign: TextAlign.center, style: x.titleLarge),
@@ -773,9 +808,7 @@ class _Empty extends StatelessWidget {
           FilledButton(onPressed: () => go(context, const AddPerson()), child: const Text('Add someone')),
           const SizedBox(height: 4),
           TextButton(style: TextButton.styleFrom(foregroundColor: t.quiet), onPressed: () => go(context, const Help()), child: const Text('How Tacitly works')),
-        ]),
-      ),
-    );
+        ]);
   }
 }
 
@@ -828,7 +861,7 @@ class _Request extends StatelessWidget {
     return Container(
       margin: const EdgeInsets.fromLTRB(4, 0, 4, 10),
       padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(color: t.raised, borderRadius: BorderRadius.circular(12), border: Border.all(color: t.line)),
+      decoration: BoxDecoration(color: t.raised, borderRadius: BorderRadius.circular(18), border: Border.all(color: t.line)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
           Avatar(p.label, id: p.uid, size: 32),
@@ -967,7 +1000,7 @@ class _Row extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 1),
       child: Material(
         color: selected ? t.fill : Colors.transparent,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(14),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: () => openChat(context, c.id),

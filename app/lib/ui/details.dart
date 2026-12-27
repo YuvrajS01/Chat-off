@@ -280,8 +280,8 @@ class Media extends StatelessWidget {
       length: 2,
       child: Scaffold(
         appBar: panelBar(
-          context, const Text('Photos and files'),
-          bottom: TabBar(
+          context, 'Photos and files',
+          below: TabBar(
             tabs: const [Tab(text: 'Photos', height: 42), Tab(text: 'Files', height: 42)], //
             labelStyle: x.labelLarge, unselectedLabelStyle: x.labelLarge, labelColor: t.ink, unselectedLabelColor: t.quiet, indicatorColor: t.ink, indicatorSize: TabBarIndicatorSize.label, dividerColor: t.line,
           ),

@@ -91,7 +91,10 @@ class _Rim extends CustomPainter {
 
 /// Lets messages fade out towards the edge of the page, behind the glass.
 class EdgeFade extends StatelessWidget {
-  const EdgeFade({super.key, required this.height, this.firm = 0, this.bottom = false});
+  const EdgeFade({super.key, required this.height, this.firm = 0, this.bottom = false, this.color});
+
+  /// Of the page, when it is not the usual one.
+  final Color? color;
   final double height;
 
   /// How much of it hides nearly everything, under the clock of a phone.
@@ -99,7 +102,7 @@ class EdgeFade extends StatelessWidget {
   final bool bottom;
   @override
   Widget build(BuildContext context) {
-    final p = Tone.of(context).paper;
+    final p = color ?? Tone.of(context).paper;
     return Positioned(
       left: 0, right: 0, top: bottom ? null : 0, bottom: bottom ? 0 : null, height: height, //
       child: IgnorePointer(
@@ -115,6 +118,28 @@ class EdgeFade extends StatelessWidget {
     );
   }
 }
+
+/// Separate pieces of glass at the top of a page, instead of one bar. [below]
+/// sits under them, as tall as it says.
+PreferredSizeWidget glassBar(List<Widget> pieces, {PreferredSizeWidget? below}) => PreferredSize(
+  preferredSize: Size.fromHeight(60 + (below?.preferredSize.height ?? 0)),
+  // An ordinary bar would cut off the shadows.
+  child: Builder(
+    builder: (c) => AnnotatedRegion(
+      value: Theme.of(c).appBarTheme.systemOverlayStyle!,
+      child: SafeArea(
+        bottom: false,
+        child: Column(children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+            child: SizedBox(height: 44, child: DefaultTextStyle(style: Theme.of(c).textTheme.titleMedium!, child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: pieces))),
+          ),
+          ?below,
+        ]),
+      ),
+    ),
+  ),
+);
 
 /// Gives a little under the finger and springs back.
 class Squish extends StatefulWidget {

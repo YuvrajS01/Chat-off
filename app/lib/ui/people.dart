@@ -38,14 +38,14 @@ class _PeoplePageState extends State<PeoplePage> {
   Widget build(BuildContext context) {
     final t = Tone.of(context), x = Theme.of(context).textTheme, wide = widget.wide;
     return Live(
+      empty: TabFrame('People', wide: wide),
       query: () async => [...await App.i.engine.peers('contact'), ...await App.i.engine.peers('out')]..sort((a, b) => a.label.toLowerCase().compareTo(b.label.toLowerCase())),
       builder: (c, all) {
         final q = _find.text.trim().toLowerCase();
         final some = [for (final p in all) if (q.isEmpty || p.label.toLowerCase().contains(q) || p.name.toLowerCase().contains(q) || p.about.toLowerCase().contains(q)) p];
         // Headings only help once the list is longer than a glance.
         final letters = q.isEmpty && all.length > 8;
-        return Column(children: [
-          TopBar('People', wide: wide, tools: [if (wide) Tool('Add someone', LucideIcons.userPlus, () => go(c, const AddPerson()), color: t.ink)]),
+        return TabFrame('People', wide: wide, tools: [if (wide) Tool('Add someone', LucideIcons.userPlus, () => go(c, const AddPerson()), size: 38, color: t.ink)], above: [
           if (all.length > 5)
             Padding(
               padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
@@ -57,9 +57,7 @@ class _PeoplePageState extends State<PeoplePage> {
                 ),
               ),
             ),
-          Expanded(
-            child: ListView.builder(
-              padding: EdgeInsets.fromLTRB(8, 0, 8, wide ? 24 : 96),
+          ], list: SliverList.builder(
               itemCount: some.length + 2,
               itemBuilder: (c, i) {
                 if (i == 0) return q.isEmpty ? Padding(padding: const EdgeInsets.only(bottom: 4), child: MyCard(wide: wide)) : const SizedBox.shrink();
@@ -74,8 +72,7 @@ class _PeoplePageState extends State<PeoplePage> {
                 ]);
               },
             ),
-          ),
-        ]);
+        );
       },
     );
   }
@@ -84,7 +81,7 @@ class _PeoplePageState extends State<PeoplePage> {
     final wide = widget.wide, about = p.state == 'out' ? 'Has not accepted yet' : p.about;
     return Material(
       color: p.uid == widget.selected ? t.fill : Colors.transparent,
-      borderRadius: BorderRadius.circular(8),
+      borderRadius: BorderRadius.circular(14),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () => openChat(c, p.uid),
