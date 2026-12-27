@@ -490,7 +490,7 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
                 final p = MediaQuery.paddingOf(c);
                 _top = p.top + pin;
                 return Stack(children: [
-                  EdgeFade(height: p.top + pin + 10),
+                  EdgeFade(height: p.top + pin + 10, firm: MediaQuery.viewPaddingOf(c).top),
                   EdgeFade(height: p.bottom + 6, bottom: true),
                   if (pinned != null)
                     Positioned(

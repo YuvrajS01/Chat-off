@@ -91,8 +91,11 @@ class _Rim extends CustomPainter {
 
 /// Lets messages fade out towards the edge of the page, behind the glass.
 class EdgeFade extends StatelessWidget {
-  const EdgeFade({super.key, required this.height, this.bottom = false});
+  const EdgeFade({super.key, required this.height, this.firm = 0, this.bottom = false});
   final double height;
+
+  /// How much of it hides nearly everything, under the clock of a phone.
+  final double firm;
   final bool bottom;
   @override
   Widget build(BuildContext context) {
@@ -104,7 +107,7 @@ class EdgeFade extends StatelessWidget {
           decoration: BoxDecoration(
             gradient: LinearGradient(
               begin: bottom ? Alignment.bottomCenter : Alignment.topCenter, end: bottom ? Alignment.topCenter : Alignment.bottomCenter, //
-              colors: [p.withValues(alpha: .85), p.withValues(alpha: .5), p.withValues(alpha: 0)], stops: const [0, .5, 1],
+              colors: [for (final a in [.95, firm > 0 ? .92 : .85, .5, .0]) p.withValues(alpha: a)], stops: [0, firm / height, (firm / height + 1) / 2, 1],
             ),
           ),
         ),
