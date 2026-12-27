@@ -407,7 +407,11 @@ class App with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _visible = state == AppLifecycleState.resumed;
-    if (_visible) engine.poke();
+    if (_visible) {
+      engine.poke();
+      // It may have been allowed to be on time while we were away.
+      Notices.plan(engine).catchError((Object e) => debugPrint('plan: $e'));
+    }
     // Android stops the camera of an app that cannot be seen. As a small window it can.
     if (isAndroid) calls.hidden(state == AppLifecycleState.paused || state == AppLifecycleState.hidden);
     if (state == AppLifecycleState.paused && !_asking && _left == null) {
@@ -810,6 +814,7 @@ class Notices {
   }
 
   static List<({int at, bool capsule})>? _planned;
+  static bool? _exact;
 
   /// Whether Android lets us be on time while closed. Newer phones may let a
   /// reminder wait, nearly as long again as it was set for, unless told otherwise.
@@ -818,7 +823,6 @@ class Notices {
   /// Opens the page of Android where that is allowed.
   static Future<bool> askPunctual(Engine e) async {
     final ok = await _android?.requestExactAlarmsPermission() ?? false;
-    _planned = null;
     await plan(e);
     return ok;
   }
@@ -829,8 +833,9 @@ class Notices {
   static Future<void> plan(Engine e) async {
     if (!isAndroid) return;
     final next = await e.upcoming();
-    if (listEquals(next, _planned)) return;
     final exact = await punctual();
+    if (exact == _exact && listEquals(next, _planned)) return;
+    _exact = exact;
     // Until all of it is in place, the next change tries again.
     _planned = null;
     for (var i = 0; i < 20; i++) {
