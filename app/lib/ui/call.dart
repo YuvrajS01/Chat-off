@@ -134,7 +134,7 @@ class _CallScreenState extends State<CallScreen> {
               ),
             if (kIsWeb && !showVideo)
               // Browsers play sound only through an element on the page.
-              for (final p in people) Positioned(left: 0, top: 0, width: 1, height: 1, child: RTCVideoView(p.video)),
+              for (final p in people) Positioned(key: ObjectKey(p.video), left: 0, top: 0, width: 1, height: 1, child: RTCVideoView(p.video)),
           ]),
         ));
       }),
@@ -145,8 +145,11 @@ class _CallScreenState extends State<CallScreen> {
     builder: (_, k) => Flex(
       direction: k.maxWidth > k.maxHeight ? Axis.horizontal : Axis.vertical,
       children: [
+        // In a browser a view stays with the video it began with, so each needs
+        // its own key: connections are replaced, and people leave.
         for (final p in people)
           Expanded(
+            key: ObjectKey(p.video),
             child: Stack(fit: StackFit.expand, children: [
               RTCVideoView(p.video, objectFit: people.length == 1 && k.maxWidth > k.maxHeight ? RTCVideoViewObjectFit.RTCVideoViewObjectFitContain : RTCVideoViewObjectFit.RTCVideoViewObjectFitCover),
               if (people.length > 1) Positioned(left: 14, bottom: 14, child: Text(_names[p.uid] ?? '', style: const TextStyle(color: Colors.white, shadows: [Shadow(blurRadius: 6)]))),
