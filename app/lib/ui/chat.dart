@@ -30,6 +30,7 @@ import 'games.dart';
 import 'glass.dart';
 import 'home.dart';
 import 'keep.dart';
+import 'lock.dart';
 import 'message.dart';
 import 'numbers.dart';
 import 'photo.dart';
@@ -102,7 +103,7 @@ class ChatScreen extends StatelessWidget {
   final String? at;
   final bool pane;
   @override
-  Widget build(BuildContext context) => Looked(id, child: _Chat(id, at: at, pane: pane));
+  Widget build(BuildContext context) => Shut(id, alone: !pane, child: Looked(id, child: _Chat(id, at: at, pane: pane)));
 }
 
 class _Chat extends StatefulWidget {

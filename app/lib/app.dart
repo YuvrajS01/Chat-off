@@ -164,6 +164,57 @@ class App with WidgetsBindingObserver {
   /// True as well where there is none to ask for.
   Future<bool> prove() async => await _ask() ?? true;
 
+  /// Chats that ask for the screen lock of the phone each time they are opened.
+  final shut = ValueNotifier<Set<String>>(const {});
+
+  /// How many pages show something of a chat that was let through.
+  final _open = <String, int>{};
+  final _proved = <String>{};
+  bool covered(String chat) => shut.value.contains(chat) && !_proved.contains(chat);
+
+  void enter(String chat) => _open[chat] = (_open[chat] ?? 0) + 1;
+
+  /// With its last page gone, the chat is locked again.
+  void leave(String chat) {
+    final n = (_open[chat] ?? 1) - 1;
+    n > 0 ? _open[chat] = n : _open.remove(chat);
+    if (n <= 0) _proved.remove(chat);
+  }
+
+  /// Asks once, also when two pages about the chat are side by side.
+  Future<bool> uncover(String chat) => _uncovering[chat] ??= () async {
+    try {
+      if (!await prove()) return false;
+      _proved.add(chat);
+      return true;
+    } finally {
+      _uncovering.remove(chat);
+    }
+  }();
+  final _uncovering = <String, Future<bool>>{};
+
+  /// Goes back to the list of chats. Set by the home page.
+  VoidCallback? onCover;
+  void _coverAgain() {
+    if (!_open.keys.any(shut.value.contains) || calls.phase != CallPhase.idle) return;
+    _proved.clear();
+    onCover?.call();
+  }
+
+  /// Null when the phone has no screen lock, false when it was not passed.
+  Future<bool?> setShut(String chat, bool on) async {
+    final ok = await _ask();
+    if (on ? ok != true : ok == false) return ok;
+    await engine.db.set('shut:$chat', on ? '1' : null);
+    // It is being looked at right now.
+    if (on) _proved.add(chat);
+    shut.value = on ? {...shut.value, chat} : shut.value.difference({chat});
+    // A notice from before could still say what was written.
+    if (on) await Notices.clear(chat);
+    engine.refresh();
+    return true;
+  }
+
   // Asking puts another screen in front, which must not count as leaving.
   Future<bool?> _ask() async {
     _asking = true;
@@ -393,6 +444,7 @@ class App with WidgetsBindingObserver {
     if (textSizes.contains(size)) a.textSize.value = size!;
     a.backdrop.value = Backdrop.values.asNameMap()[await a.engine.db.get('backdrop')] ?? Backdrop.doodles;
     a.looks.value = {for (final r in await a.engine.db.all("SELECT k,v FROM kv WHERE k LIKE 'look:%'")) (r['k'] as String).substring(5): _look(r['v'] as String)};
+    a.shut.value = {for (final r in await a.engine.db.all("SELECT k FROM kv WHERE k LIKE 'shut:%'")) (r['k'] as String).substring(5)};
     a.contrast.value = await a.engine.db.get('contrast') != null;
     a.glass.value = await a.engine.db.get('solid') == null;
     a.still.value = await a.engine.db.get('still') != null;
@@ -419,9 +471,9 @@ class App with WidgetsBindingObserver {
       _leftAt = uptime();
     }
     if (_visible && !_asking) {
-      if (_lock && _left != null) {
+      if (_left != null) {
         final away = DateTime.now().difference(_left!).inSeconds;
-        if (away < 0 || away >= 60) locked.value = true;
+        if (away < 0 || away >= 60) _lockUp();
         unawaited(_checkAway(_leftAt!));
       }
       _left = null;
@@ -430,7 +482,12 @@ class App with WidgetsBindingObserver {
 
   /// The clock on the wall can be set back. The time since the phone started cannot.
   Future<void> _checkAway(Future<int> left) async {
-    if (await uptime() - await left >= 60000) locked.value = true;
+    if (await uptime() - await left >= 60000) _lockUp();
+  }
+
+  void _lockUp() {
+    if (_lock) locked.value = true;
+    _coverAgain();
   }
 
   /// Naming someone in a group gets through even when they muted it.
@@ -782,12 +839,12 @@ class Notices {
   static void Function(String chat)? _open;
 
   /// Also while our screen is being shared, where everyone would read along.
-  static Future<bool> _hide(Engine e) async => await e.db.get('hide_preview') != null || !kIsWeb && screenCovered;
+  static Future<bool> _hide(Engine e, [String chat = '']) async => await e.db.get('hide_preview') != null || chat != '' && await e.db.get('shut:$chat') != null || !kIsWeb && screenCovered;
 
   static Future<void> message(Engine e, Msg m, Chat c) async {
     if (!isAndroid && !kIsWeb) return;
     if (kIsWeb && await _off(e)) return;
-    final hide = await _hide(e);
+    final hide = await _hide(e, m.chat);
     // Told about a game again after a move, not when it is first sent.
     final moved = (m.board?.moves ?? 0) > 0;
     final told = m.given.values.any((s) => s != null);
@@ -858,7 +915,7 @@ class Notices {
 
   static Future<void> missed(Engine e, String chat, {required bool video}) async {
     if (!isAndroid && !kIsWeb || kIsWeb && await _off(e)) return;
-    final hide = await _hide(e), title = hide ? 'Tacitly' : (await e.chat(chat))?.title ?? 'Tacitly';
+    final hide = await _hide(e, chat), title = hide ? 'Tacitly' : (await e.chat(chat))?.title ?? 'Tacitly';
     final body = video ? 'Missed video call' : 'Missed call';
     if (kIsWeb) return notice(title, body, tag: chat, open: () => _open?.call(chat));
     await _n.show(

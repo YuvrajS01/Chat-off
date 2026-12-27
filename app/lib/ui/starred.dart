@@ -17,7 +17,7 @@ class Starred extends StatelessWidget {
     bar: panelBar(context, 'Starred messages'),
     view: (_, room) => Live(
         query: () async {
-          final e = App.i.engine, all = await e.starred(chat: within?.id);
+          final e = App.i.engine, all = [for (final m in await e.starred(chat: within?.id)) if (within != null || !App.i.shut.value.contains(m.chat)) m];
           return (all, {for (final k in await e.chats()) k.id: k}, {for (final u in {for (final m in all) m.sender}) u: u == e.uid ? 'You' : (await e.peer(u))?.label ?? 'Someone'});
         },
         builder: (c, d) {

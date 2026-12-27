@@ -164,6 +164,7 @@ The app explains all of this too, under **Settings → How Tacitly works**.
 **On Android**
 
 - **App lock** with your fingerprint, face or screen lock, and a blank preview in the app switcher.
+- **Lock a single chat** the same way. What is in it stays out of notices, search and the list of chats.
 - **Nearby mode** (experimental): texts travel by Bluetooth and hop through other phones with Tacitly.
 
 **On a computer**

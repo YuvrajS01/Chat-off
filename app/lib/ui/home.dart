@@ -42,6 +42,11 @@ class HomeState extends State<Home> with SingleTickerProviderStateMixin {
     super.initState();
     current = this;
     HardwareKeyboard.instance.addHandler(_key);
+    App.i.onCover = () {
+      if (!mounted) return;
+      Navigator.of(context, rootNavigator: true).popUntil((r) => r.isFirst);
+      if (App.i.covered(_selected ?? '')) select(null);
+    };
     App.i.onOpenChat = (c) {
       App.i.whenFree(() => mounted ? openChat(context, c) : null);
     };
@@ -284,7 +289,7 @@ class _CommandsState extends State<_Commands> {
     if (v.trim().length < 2) return;
     // A pause in typing, so each letter does not start its own search.
     _wait = Timer(const Duration(milliseconds: 160), () async {
-      final hits = await App.i.engine.search(v.trim(), chat: widget.within?.id, limit: widget.within == null ? 20 : 60);
+      final hits = await App.i.engine.search(v.trim(), chat: widget.within?.id, limit: widget.within == null ? 20 : 60, without: App.i.shut.value);
       final chats = {for (final k in widget.all) if (k.chat != null) k.chat!.id: k.chat!};
       final who = widget.within == null ? const <String, String>{} : await App.i.engine.namesIn(widget.within!, hits);
       if (!mounted || v != _text) return;
@@ -1021,13 +1026,18 @@ class _Row extends StatelessWidget {
     // The open chat is being read already.
     final p = c.preview, unread = c.waiting && !selected;
     final mine = p != null && p.sender == App.i.engine.uid && p.kind != 'info' && p.kind != 'call';
-    final draft = selected ? '' : App.i.engine.draft(c.id).trim();
-    final line = draft.isNotEmpty
+    final shut = App.i.shut.value.contains(c.id);
+    final draft = selected || shut ? '' : App.i.engine.draft(c.id).trim();
+    final line = shut
+        ? 'Locked chat'
+        : draft.isNotEmpty
         ? draft
         : p == null
         ? (c.isNotes ? 'Write something down' : c.peer?.state == 'out' ? 'Waiting for them to accept' : 'Say hello')
         : '${c.by.isEmpty || p.kind == 'info' ? '' : '${c.by}: '}${p.summary}';
-    final icon = draft.isNotEmpty || p == null
+    final icon = shut
+        ? LucideIcons.lockKeyhole
+        : draft.isNotEmpty || p == null
         ? null
         : p.kind == 'call'
         ? (p.body['missed'] == 1 ? LucideIcons.phoneMissed : (p.body['video'] == 1 ? LucideIcons.video : LucideIcons.phone))
@@ -1075,7 +1085,7 @@ class _Row extends StatelessWidget {
                         if (who.isNotEmpty) return Text('typing…', style: style.copyWith(color: t.signal));
                         return Row(children: [
                           if (draft.isNotEmpty) Text('Draft: ', style: style.copyWith(color: t.signal)),
-                          if (mine && draft.isEmpty && !c.isNotes) Padding(padding: const EdgeInsets.only(right: 5), child: Tick(p.status)),
+                          if (mine && !shut && draft.isEmpty && !c.isNotes) Padding(padding: const EdgeInsets.only(right: 5), child: Tick(p.status)),
                           if (icon != null && draft.isEmpty) Padding(padding: const EdgeInsets.only(right: 5), child: Icon(icon, size: 13, color: t.quiet)),
                           Expanded(child: Text(line.replaceAll('\n', ' '), maxLines: 1, overflow: TextOverflow.ellipsis, style: style)),
                         ]);

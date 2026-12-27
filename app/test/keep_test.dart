@@ -55,6 +55,19 @@ void main() {
     expect((await a.message(id))!.remind, 0);
   });
 
+  test('search leaves out the chats it is told to', () async {
+    final a = await join(s, 'Asha'), b = await join(s, 'Ben'), c = await join(s, 'Chitra');
+    await befriend(a, b);
+    await befriend(a, c);
+    await a.sendText(b.uid, 'tent one');
+    await a.sendText(c.uid, 'tent two');
+    Future<List<String>> find({String? chat, Set<String> without = const {}}) async => [for (final m in await a.search('tent', chat: chat, without: without)) m.text]..sort();
+    expect(await find(), ['tent one', 'tent two']);
+    expect(await find(without: {b.uid}), ['tent two']);
+    expect(await find(without: {b.uid, c.uid}), isEmpty);
+    expect(await find(chat: b.uid, without: {b.uid}), ['tent one']);
+  });
+
   test('a photo to open once is gone after that, on both sides', () async {
     final a = await join(s, 'Asha'), b = await join(s, 'Ben');
     await befriend(a, b);

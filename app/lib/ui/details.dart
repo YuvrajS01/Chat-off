@@ -13,6 +13,7 @@ import 'chat.dart' show FileCard;
 import 'pictures.dart';
 import 'starred.dart';
 import 'home.dart';
+import 'lock.dart';
 import 'photo.dart';
 import 'play.dart' show Poke;
 import 'theme.dart';
@@ -83,7 +84,7 @@ class Details extends StatelessWidget {
   final VoidCallback? onClose;
 
   @override
-  Widget build(BuildContext context) => Live(
+  Widget build(BuildContext context) => Shut(id, alone: onClose == null, child: Live(
     empty: const Scaffold(),
     first: first,
     query: () => App.i.engine.chat(id),
@@ -144,6 +145,17 @@ class Details extends StatelessWidget {
             ),
           SwitchListTile(secondary: const Icon(LucideIcons.pin, size: 18), title: const Text('Pin to top'), value: chat.pinned, onChanged: (v) => e.setPinned(id, v)),
           if (!chat.isNotes) SwitchListTile(secondary: const Icon(LucideIcons.bellOff, size: 18), title: const Text('Mute notifications'), subtitle: chat.mutedUntil > 0 ? Text('Until ${untilTime(chat.mutedUntil)}') : null, value: chat.muted, onChanged: (_) => toggleMute(c, chat)),
+          if (isAndroid)
+            ValueListenableBuilder(
+              valueListenable: App.i.shut,
+              builder: (c, all, _) => SwitchListTile(
+                secondary: const Icon(LucideIcons.lockKeyhole, size: 18), title: const Text('Lock this chat'), subtitle: const Text('Ask for your fingerprint, face or screen lock to open it. Notices and the list of chats stop showing what is in it'), //
+                value: all.contains(id),
+                onChanged: (v) async {
+                  if (await App.i.setShut(id, v) == null && c.mounted) toast(c, 'Set up a screen lock on this phone first');
+                },
+              ),
+            ),
           if (inside)
             ListTile(leading: const Icon(LucideIcons.timer, size: 18), title: const Text('Disappearing messages'), trailing: Text(_timers[chat.timer] ?? '${chat.timer} s', style: x.bodyMedium!.copyWith(color: t.quiet)), onTap: () => pickTimer(c, chat)),
           if (p != null && !p.isSelf) ListTile(leading: const Icon(LucideIcons.shieldCheck, size: 18), title: const Text('Safety code'), subtitle: const Text('Make sure this really is them'), trailing: more, onTap: () => go(c, Safety(p))),
@@ -194,7 +206,7 @@ class Details extends StatelessWidget {
         ]),
       ]);
     },
-  );
+  ));
 
   Widget _member(BuildContext c, GroupState g, Member m, bool admin) {
     final e = App.i.engine, me = m.uid == e.uid;

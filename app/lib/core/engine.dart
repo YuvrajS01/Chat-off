@@ -2307,13 +2307,14 @@ class Engine {
   Future<int> newerThan(Msg m) async => (await db.one('SELECT count(*) AS n FROM msgs WHERE chat=? AND ts>?', [m.chat, m.ts]))!['n'] as int;
 
   /// Messages containing [words], newest first. Searches this device only.
-  Future<List<Msg>> search(String words, {int limit = 20, String? chat}) async {
+  /// In one [chat], or in all but those in [without].
+  Future<List<Msg>> search(String words, {int limit = 20, String? chat, Set<String> without = const {}}) async {
     final like = words.replaceAllMapped(RegExp(r'[\\%_]'), (m) => '\\${m[0]}');
     return [
       for (final r in await db.all(
-        "SELECT m.* FROM msgs m LEFT JOIN peers p ON p.uid=m.chat WHERE m.kind IN $_said AND coalesce(p.state,'')<>'blocked' ${chat == null ? '' : 'AND m.chat=? '}"
+        "SELECT m.* FROM msgs m LEFT JOIN peers p ON p.uid=m.chat WHERE m.kind IN $_said AND coalesce(p.state,'')<>'blocked' ${chat != null ? 'AND m.chat=? ' : without.isEmpty ? '' : 'AND m.chat NOT IN (${List.filled(without.length, '?').join(',')}) '}"
         "AND json_extract(m.body,'\$.text') LIKE ? ESCAPE '\\' AND (json_extract(m.body,'\$.opens') IS NULL OR json_extract(m.body,'\$.opened')=1) ORDER BY m.ts DESC LIMIT ?",
-        [?chat, '%$like%', limit],
+        [if (chat != null) chat else ...without, '%$like%', limit],
       ))
         Msg(r),
     ];

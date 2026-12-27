@@ -1,3 +1,4 @@
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app.dart';
@@ -5,6 +6,66 @@ import '../core/calls.dart';
 import 'call.dart';
 import 'theme.dart';
 import 'widgets.dart';
+
+/// In front of anything that shows what is in a locked chat.
+class Shut extends StatefulWidget {
+  Shut(this.id, {required this.child, this.alone = true}) : super(key: ValueKey('shut$id'));
+  final String id;
+  final Widget child;
+
+  /// Has its own way back, on a page that covers the screen.
+  final bool alone;
+  @override
+  State<Shut> createState() => _ShutState();
+}
+
+class _ShutState extends State<Shut> {
+  late bool _covered = App.i.covered(widget.id);
+
+  @override
+  void initState() {
+    super.initState();
+    App.i.enter(widget.id);
+    if (_covered) WidgetsBinding.instance.addPostFrameCallback((_) => _ask());
+  }
+
+  @override
+  void dispose() {
+    App.i.leave(widget.id);
+    super.dispose();
+  }
+
+  Future<void> _ask() async {
+    final ok = await App.i.uncover(widget.id);
+    // Left while the phone was asking: it is not to stay open for the next time.
+    if (!mounted) {
+      App.i
+        ..enter(widget.id)
+        ..leave(widget.id);
+      return;
+    }
+    if (ok) setState(() => _covered = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_covered) return widget.child;
+    final x = Theme.of(context).textTheme, t = Tone.of(context);
+    return Scaffold(
+      appBar: widget.alone ? panelBar(context, 'Locked chat') : null,
+      body: Center(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Icon(LucideIcons.lockKeyhole, size: 30, color: t.quiet),
+          const SizedBox(height: 18),
+          Text('This chat is locked', style: x.titleLarge),
+          const SizedBox(height: 20),
+          FilledButton(onPressed: _ask, child: const Text('Unlock')),
+          const SizedBox(height: 60),
+        ]),
+      ),
+    );
+  }
+}
 
 /// Covers everything until the phone's own lock is passed. A call may still be
 /// answered, as with any phone, but it is drawn above the cover, so nothing
