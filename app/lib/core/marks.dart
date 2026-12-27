@@ -71,3 +71,43 @@ Set<String> namesFound(String s, Iterable<String> names) =>
 String plainOf(String s) => s.contains(_mark) ? piecesOf(s).map(_flat).join() : s;
 final _mark = RegExp('[*_~`|]');
 String _flat(Piece p) => p.kind == Look.hidden ? '•••••' : p.inner.isEmpty ? p.text : p.inner.map(_flat).join();
+
+/// Things that shops, ad networks and apps add to a link to see who passed it
+/// on to whom. Known ones only: anything else may be needed to open the page.
+final _trackers = RegExp(r'^(utm_\w+|fbclid|gclid|gclsrc|dclid|gbraid|wbraid|msclkid|yclid|twclid|ttclid|igshid|igsh|mc_cid|mc_eid|mkt_tok|_hsenc|_hsmi|vero_id|oly_anon_id|oly_enc_id|wickedid|rb_clickid|s_cid|ml_subscriber|ml_subscriber_hash|_openstat)$', caseSensitive: false);
+
+/// The same, but only on these sites, as the names are too short to be sure.
+final _perSite = {
+  RegExp(r'(^|\.)(youtube\.com|youtu\.be|spotify\.com)$'): const {'si', 'pp', 'feature'},
+  RegExp(r'(^|\.)(x\.com|twitter\.com)$'): const {'s', 't', 'ref_src', 'ref_url'},
+  RegExp(r'(^|\.)tiktok\.com$'): const {'_r', '_t', 'is_from_webapp', 'sender_device', 'share_app_id', 'share_link_id'},
+  RegExp(r'(^|\.)amazon\.[a-z.]{2,6}$'): const {'pd_rd_w', 'pd_rd_r', 'pd_rd_wg', 'pd_rd_i', 'pf_rd_p', 'pf_rd_r', 'crid', 'sprefix', 'ref_', 'qid'},
+};
+
+/// [s] with the trackers taken out of its links, and how many there were. All
+/// else stays as it was written, letter for letter.
+(String, int) cleanLinks(String s) {
+  if (!s.contains('?')) return (s, 0);
+  var n = 0;
+  String one(String link) {
+    final q = link.indexOf('?');
+    if (q < 0 || link.lastIndexOf('#', q) >= 0) return link;
+    final host = Uri.tryParse(link.toLowerCase().startsWith('www.') ? 'https://$link' : link)?.host.toLowerCase() ?? '';
+    if (host.isEmpty) return link;
+    final here = {for (final e in _perSite.entries) if (e.key.hasMatch(host)) ...e.value};
+    final hash = link.indexOf('#', q), end = hash < 0 ? link.length : hash;
+    final parts = link.substring(q + 1, end).split('&'), kept = [
+      for (final p in parts) if (!_trackers.hasMatch(p.split('=').first) && !here.contains(p.split('=').first)) p, //
+    ];
+    if (kept.length == parts.length) return link;
+    n += parts.length - kept.length;
+    return '${link.substring(0, q)}${kept.isEmpty ? '' : '?${kept.join('&')}'}${link.substring(end)}';
+  }
+
+  final out = s.replaceAllMapped(_marks, (m) => m[1] == null ? _inside(m[0]!, one) : one(m[1]!));
+  return (out, n);
+}
+
+/// Links within *bold* and the like count too, but `code` is left alone.
+String _inside(String s, String Function(String) one) => s.startsWith('`') ? s : s.replaceAllMapped(_link, (m) => one(m[0]!));
+final _link = RegExp('(?:https?://|www\\.)[^\\s<>"*~|]*[^\\s<>".,;:!?)\\]}’”*~_|]', caseSensitive: false);

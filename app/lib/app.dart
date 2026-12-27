@@ -414,7 +414,7 @@ class App with WidgetsBindingObserver {
   }
 
   /// Naming someone in a group gets through even when they muted it.
-  static bool _hushed(Chat c, Msg m, String us) => c.muted && !(c.isGroup && m.mentions.containsValue(us));
+  static bool _hushed(Chat c, Msg m, String us) => m.quiet || c.muted && !(c.isGroup && m.mentions.containsValue(us));
 
   Future<void> _notify(Msg m) async {
     if (_visible && openChat == m.chat) return;
@@ -726,7 +726,7 @@ class Notices {
     // Told about a game again after a move, not when it is first sent.
     final moved = (m.board?.moves ?? 0) > 0;
     final who = c.isGroup && !moved ? '${(await e.peer(m.sender))?.label ?? 'Someone'}: ' : '';
-    final text = !moved ? m.summary : '${m.turn == e.uid ? 'Your turn' : m.winner == null ? 'A draw' : 'Game over'} in ${m.text}';
+    final text = !moved ? (m.sealed && m.opens <= DateTime.now().millisecondsSinceEpoch ? 'A time capsule can be opened' : m.summary) : '${m.turn == e.uid ? 'Your turn' : m.winner == null ? 'A draw' : 'Game over'} in ${m.text}';
     final request = c.peer?.state == 'in';
     final title = hide ? 'Tacitly' : c.title, body = hide ? 'New message' : (request ? 'Wants to chat with you' : '$who$text');
     if (kIsWeb) return notice(title, body, tag: m.chat, open: () => _open?.call(m.chat));

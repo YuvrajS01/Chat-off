@@ -905,7 +905,7 @@ class Engine {
           after.add(() => _incoming.add(msg));
           // Someone we have not accepted cannot make us download anything.
           final known = state == 'contact' || state == 'out' || chat != from;
-          if (known && msg.kind == 'file' && (msg.body['size'] as int? ?? 0) <= 10 << 20) {
+          if (known && msg.kind == 'file' && !msg.once && (msg.body['size'] as int? ?? 0) <= 10 << 20) {
             after.add(() => _fetchSoon(msg));
           }
         }
@@ -920,6 +920,12 @@ class Engine {
         await db.run("UPDATE msgs SET body=json_set(body,'\$.text',?), edited=1 WHERE id=? AND sender=? AND kind IN ('text','file')", [_cap(m['text']), id, from]);
       case 'del':
         await _tombstone(await _stored(from, m['id']), from);
+      case 'once':
+        final id = m['id'];
+        if (!isId(id) || await db.one("SELECT 1 AS x FROM msgs WHERE id=? AND sender=? AND kind='file' AND json_extract(body,'\$.once')=1", [id, uid]) == null) return after;
+        await _receipt(from, id as String, 4);
+        // Nobody left who could open it, so its key is of no use either.
+        if ((await db.one('SELECT count(*) AS n FROM receipts WHERE msg=? AND state<4', [id]))!['n'] == 0) await _spend(id);
       case 'react':
         if (!await _canSee(from, m['id'] as String)) return after;
         final face = cleanReaction(m['e']);
@@ -1517,6 +1523,10 @@ class Engine {
         await db.run("UPDATE msgs SET body=json_set(body,'\$.text',?), edited=1 WHERE id=? AND sender=?", [_cap(m['text']), m['id'], uid]);
       case 'del':
         await _tombstone(m['id'] as String, uid);
+      case 'once':
+        await _spend(m['id'] as String);
+      case 'unseal':
+        await _unseal(m['id'] as String);
       case 'hide':
         await _erase([m['id'] as String]);
       case 'react':
@@ -1550,25 +1560,28 @@ class Engine {
     if (sync != null) await _sync(sync);
   }
 
-  Future<String> sendText(String chat, String text, {String? reply, String? fx}) async {
+  /// With [opens] it is a time capsule, which stays shut until then. A [quiet]
+  /// one arrives without a notification.
+  Future<String> sendText(String chat, String text, {String? reply, String? fx, DateTime? opens, bool quiet = false}) async {
+    if (opens != null) return _post(chat, 'text', cleanBody('text', {'text': text.trim(), 'opens': opens.millisecondsSinceEpoch}, maxText)!, reply: reply);
     final kept = (chat, _cap(text.trim()));
     _unsent.add(kept);
     unawaited(_saveDrafts().catchError((_) {}));
     try {
-      return await _sendText(chat, kept.$2, reply, fx);
+      return await _sendText(chat, kept.$2, reply, fx, quiet);
     } finally {
       _unsent.removeWhere((u) => identical(u, kept));
       unawaited(_saveDrafts().catchError((_) {}));
     }
   }
 
-  Future<String> _sendText(String chat, String s, String? reply, [String? fx]) async {
+  Future<String> _sendText(String chat, String s, String? reply, String? fx, bool quiet) async {
     final g = await group(chat);
     // Names as the group knows them: a nickname is nobody else's business.
     final found = g == null ? const <String>{} : namesFound(s, [for (final m in g.members) m.name]);
     final at = [for (final m in g?.members ?? const <Member>[]) if (m.uid != uid && found.contains(m.name)) m];
     return _post(chat, 'text', {
-      'text': s, 'fx': ?fx, if (at.isNotEmpty) 'at': [for (final m in at.take(20)) {'u': m.uid, 'n': m.name}], //
+      'text': s, 'fx': ?fx, if (quiet) 'quiet': 1, if (at.isNotEmpty) 'at': [for (final m in at.take(20)) {'u': m.uid, 'n': m.name}], //
     }, reply: reply);
   }
 
@@ -1624,6 +1637,7 @@ class Engine {
   /// again, so the two copies cannot be linked and expire on their own.
   /// Photos passed on together stay together when they share a new [album].
   Future<void> forward(Msg m, String chat, {String? album}) async {
+    if (m.sealed || m.once) return;
     if (m.kind == 'text') {
       await _post(chat, 'text', {'text': m.text, 'fwd': 1});
     } else if (m.kind == 'file') {
@@ -1656,7 +1670,7 @@ class Engine {
     for (final u in await _audience(chat)) {
       await db.run('INSERT OR IGNORE INTO receipts VALUES(?,?,0)', [id, u]);
     }
-    await _broadcast(chat, m, msg: id, sync: {'k': 'msg', 'chat': chat, 'm': m}, wake: 'msg');
+    await _broadcast(chat, m, msg: id, sync: {'k': 'msg', 'chat': chat, 'm': m}, wake: (m['body'] as Map)['quiet'] == 1 ? '' : 'msg');
   }
 
   Future<String> sendFile(String chat, Uint8List data, {required String fileName, required String mime, String caption = '', Json extra = const {}, String? reply}) async {
@@ -1691,8 +1705,10 @@ class Engine {
         await _act(() async {
           if (blob == null) return db.run('DELETE FROM msgs WHERE id=?', [id]);
           await db.run("UPDATE msgs SET body=json_remove(json_set(body,'\$.blob',?),'\$.up') WHERE id=? AND kind='file'", [blob, id]);
-          final still = await db.one("SELECT 1 AS x FROM msgs WHERE id=? AND kind='file'", [id]);
+          final still = await db.one("SELECT json_extract(body,'\$.once') AS o FROM msgs WHERE id=? AND kind='file'", [id]);
           if (still != null) await _dispatch(id);
+          // We chose the photo ourselves, so we need no second copy of it.
+          if (still?['o'] == 1) await files.delete(id);
         });
       }
     } catch (_) {
@@ -1740,11 +1756,57 @@ class Engine {
       if (blob == null || relay == null) throw RelayError('gone');
       data = await relay!.download(blob, max: intIn(m.body['size'], 0, 100 << 20));
       final plain = FileCipher.decrypt(data, m.body['key'] as Map);
-      if (await message(m.id) != null) await files.write(m.id, data);
+      if (!m.once && await message(m.id) != null) await files.write(m.id, data);
       _changed(m.chat);
       return plain;
     }
     return FileCipher.decrypt(data, m.body['key'] as Map);
+  }
+
+  /// A photo that can be looked at one time. It is never stored here, and once
+  /// this returns, nothing is left to get it with.
+  Future<Uint8List> openOnce(String id) async {
+    final m = await message(id);
+    if (m == null || !m.once || m.spent || m.sender == uid) throw const FormatException('This photo was opened already.');
+    final data = await fetchFile(m);
+    await _act(() async {
+      if ((await message(id))?.spent ?? true) throw const FormatException('This photo was opened already.');
+      await _spend(id);
+      final p = await peer(m.chat);
+      if (await readReceipts && (p == null || p.isContact)) await _job(m.sender, {'t': 'once', 'id': id});
+      await _sync({'k': 'once', 'id': id});
+    });
+    return data;
+  }
+
+  Future<void> _spend(String id) async {
+    await db.run("UPDATE msgs SET body=json_set(json_remove(body,'\$.key','\$.blob','\$.name'),'\$.seen',1) WHERE id=? AND kind='file' AND json_extract(body,'\$.once')=1", [id]);
+    await files.delete(id);
+  }
+
+  /// Opens a time capsule, on all our devices. Does nothing before its time.
+  Future<void> openCapsule(String id) => _act(() async {
+    await _unseal(id);
+    await _sync({'k': 'unseal', 'id': id});
+  });
+
+  Future<void> _unseal(String id) async {
+    await db.run("UPDATE msgs SET body=json_set(body,'\$.opened',1) WHERE id=? AND kind='text' AND json_extract(body,'\$.opens')<=?", [id, now]);
+    await _startTimers([id]);
+  }
+
+  /// Time capsules whose moment has come, each of them once.
+  Future<List<Msg>> _ripe() async {
+    final all = await db.all(
+      """SELECT m.* FROM msgs m LEFT JOIN peers p ON p.uid=m.chat WHERE m.kind='text' AND json_extract(m.body,'\$.opens') IS NOT NULL AND json_extract(m.body,'\$.opens')<=?
+         AND json_extract(m.body,'\$.told') IS NULL AND json_extract(m.body,'\$.opened') IS NULL AND (m.sender<>? OR m.chat=?2) AND coalesce(p.state,'')<>'blocked'""",
+      [now, uid],
+    );
+    for (final r in all) {
+      await db.run("UPDATE msgs SET body=json_set(body,'\$.told',1) WHERE id=?", [r['id']]);
+      await db.run('UPDATE chats SET later=1 WHERE id=?', [r['chat']]);
+    }
+    return [for (final r in all) Msg(r)];
   }
 
   Future<void> edit(String id, String text) => _act(() async {
@@ -1836,7 +1898,7 @@ class Engine {
 
   /// Disappearing messages count down from sending, or from reading.
   Future<void> _startTimers(List<String> ids) async {
-    await _each('UPDATE msgs SET expires=?+ttl*1000 WHERE ttl>0 AND expires IS NULL AND id IN', ids, [now]);
+    await _each('UPDATE msgs SET expires=?+ttl*1000 WHERE ttl>0 AND expires IS NULL AND NOT (json_extract(body,\'\$.opens\') IS NOT NULL AND json_extract(body,\'\$.opened\') IS NULL) AND id IN', ids, [now]);
   }
 
   Future<void> _erase(List<String> ids) async {
@@ -1857,6 +1919,11 @@ class Engine {
       final ids = [for (final r in rows) r['id'] as String];
       await _each('DELETE FROM jobs WHERE msg IN', ids);
       await _erase(ids);
+      _changed();
+    }
+    final ripe = await _ripe();
+    if (ripe.isNotEmpty) {
+      ripe.forEach(_incoming.add);
       _changed();
     }
     if (now - _pruned > 3600000) {
@@ -2075,7 +2142,7 @@ class Engine {
     return [
       for (final r in await db.all(
         "SELECT m.* FROM msgs m LEFT JOIN peers p ON p.uid=m.chat WHERE m.kind IN $_said AND coalesce(p.state,'')<>'blocked' ${chat == null ? '' : 'AND m.chat=? '}"
-        "AND json_extract(m.body,'\$.text') LIKE ? ESCAPE '\\' ORDER BY m.ts DESC LIMIT ?",
+        "AND json_extract(m.body,'\$.text') LIKE ? ESCAPE '\\' AND (json_extract(m.body,'\$.opens') IS NULL OR json_extract(m.body,'\$.opened')=1) ORDER BY m.ts DESC LIMIT ?",
         [?chat, '%$like%', limit],
       ))
         Msg(r),
@@ -2104,7 +2171,7 @@ class Engine {
 
   /// Photos and files in a chat, newest first.
   Future<List<Msg>> media(String chat, {int limit = 300}) async => [
-    for (final r in await db.all("SELECT * FROM msgs WHERE chat=? AND kind='file' ORDER BY ts DESC LIMIT ?", [chat, limit])) Msg(r),
+    for (final r in await db.all("SELECT * FROM msgs WHERE chat=? AND kind='file' AND json_extract(body,'\$.once') IS NULL ORDER BY ts DESC LIMIT ?", [chat, limit])) Msg(r),
   ];
 
   /// Every call, newest first.
@@ -2159,7 +2226,7 @@ class Engine {
     for (final m in all) {
       if (m.sender.isNotEmpty && m.sender != uid && !names.containsKey(m.sender)) names[m.sender] = (await peer(m.sender))?.label ?? 'Someone';
       final d = DateTime.fromMillisecondsSinceEpoch(m.ts), who = m.kind == 'info' || m.sender.isEmpty ? '' : '${m.sender == uid ? name : names[m.sender]}: ';
-      out.writeln('${d.year}-${two(d.month)}-${two(d.day)} ${two(d.hour)}:${two(d.minute)}  $who${m.kind == 'text' ? m.text : [m.summary, if (m.luck != null) m.outcome].join(', ')}');
+      out.writeln('${d.year}-${two(d.month)}-${two(d.day)} ${two(d.hour)}:${two(d.minute)}  $who${m.kind == 'text' && !m.sealed ? m.text : [m.summary, if (m.luck != null) m.outcome].join(', ')}');
     }
     return '$out';
   }
@@ -2427,7 +2494,7 @@ class Engine {
     'about': await db.get('about'),
     'peers': await db.all("SELECT uid,name,state,verified,list,ver,nick,about,about_until,about_at FROM peers WHERE state<>'self'"),
     'chats': await db.all('SELECT * FROM chats'),
-    'msgs': await db.all("SELECT * FROM msgs WHERE ts>? AND json_extract(body,'\$.up') IS NULL ORDER BY ts DESC LIMIT ?", [since, limit]),
+    'msgs': await db.all("SELECT * FROM msgs WHERE ts>? AND json_extract(body,'\$.up') IS NULL AND json_extract(body,'\$.once') IS NULL ORDER BY ts DESC LIMIT ?", [since, limit]),
     'reacts': await db.all('SELECT r.* FROM reacts r JOIN msgs m ON m.id=r.msg WHERE m.ts>?', [since]),
     'votes': await db.all('SELECT v.* FROM votes v JOIN msgs m ON m.id=v.msg WHERE m.ts>?', [since]),
     'photos': [for (final r in await db.all('SELECT * FROM photos')) {'id': r['id'], 'p': b64(r['data'] as Uint8List), 'at': r['ts']}],

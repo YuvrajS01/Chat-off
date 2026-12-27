@@ -10,9 +10,11 @@ import 'widgets.dart';
 
 const _icons = {'confetti': LucideIcons.partyPopper, 'hearts': LucideIcons.heart, 'balloons': LucideIcons.balloon, 'faces': LucideIcons.smile, 'nudge': LucideIcons.vibrate};
 
-/// Which effect to send a message with.
+/// How to send a message: with an effect, or 'quiet' or 'capsule'.
 Future<String?> pickEffect(BuildContext c) => pickOne(c, [
   for (final k in effects.keys) Pick(_icons[k]!, k == 'nudge' ? 'Nudge' : '${k[0].toUpperCase()}${k.substring(1)}', k), //
+  const Pick(LucideIcons.bellOff, 'Quietly, without a notification', 'quiet'),
+  const Pick(LucideIcons.hourglass, 'As a time capsule', 'capsule'),
 ], header: (c) => Padding(padding: EdgeInsets.fromLTRB(isWide(c) ? 14 : 22, isWide(c) ? 6 : 0, 14, 10), child: Text('Send with', style: Theme.of(c).textTheme.labelLarge)));
 
 OverlayEntry? _now;

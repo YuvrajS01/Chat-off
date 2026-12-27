@@ -15,7 +15,7 @@ import '../app.dart';
 import '../core/crypto.dart' show newId;
 import '../core/emoji.dart';
 import '../core/games.dart' show Luck, effects;
-import '../core/marks.dart' show plainOf;
+import '../core/marks.dart' show cleanLinks, plainOf;
 import '../core/models.dart';
 import '../core/photo.dart';
 import '../platform/platform.dart';
@@ -28,6 +28,7 @@ import 'emoji.dart';
 import 'games.dart';
 import 'glass.dart';
 import 'home.dart';
+import 'keep.dart';
 import 'message.dart';
 import 'numbers.dart';
 import 'photo.dart';
@@ -165,7 +166,7 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
     ]))))]);
   }
 
-  static bool _canForward(Msg m) => m.kind == 'text' || m.kind == 'file' && m.body['blob'] != null;
+  static bool _canForward(Msg m) => !m.once && !m.sealed && (m.kind == 'text' || m.kind == 'file' && m.body['blob'] != null);
 
   /// While choosing, a message is one big button with a mark in front.
   Widget _choice(BuildContext c, Msg m, List<Msg> all, Widget child) {
@@ -359,7 +360,7 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
   /// The arrow up key in an empty field.
   Future<void> _editLast() async {
     final all = await App.i.engine.messages(widget.id, limit: 40);
-    final m = all.where((m) => m.sender == App.i.engine.uid && m.kind == 'text').firstOrNull;
+    final m = all.where((m) => m.sender == App.i.engine.uid && m.kind == 'text' && !m.sealed).firstOrNull;
     if (m == null || !mounted) return;
     setState(() {
       _editing = m;
@@ -754,8 +755,8 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
         if (one && m.text.length > 24) const Pick(LucideIcons.textCursorInput, 'Select text', 'part'),
         if (_writable(chat)) chat.top == m.id ? const Pick(LucideIcons.pinOff, 'Unpin', 'unpin') : const Pick(LucideIcons.pin, 'Pin', 'pin'),
         if (m.kind == 'poll' && m.votes.isNotEmpty) const Pick(LucideIcons.chartBarBig, 'See who voted', 'info'),
-        if (m.kind == 'file' && one) const Pick(LucideIcons.download, 'Save to device', 'save'),
-        if (mine && m.kind == 'text') const Pick(LucideIcons.pencil, 'Edit', 'edit'),
+        if (m.kind == 'file' && one && !m.once) const Pick(LucideIcons.download, 'Save to device', 'save'),
+        if (mine && m.kind == 'text' && !m.sealed) const Pick(LucideIcons.pencil, 'Edit', 'edit'),
         all.any((p) => !p.starred) ? const Pick(LucideIcons.star, 'Star', 'star') : const Pick(LucideIcons.starOff, 'Remove star', 'unstar'),
         if (all.every(_canForward)) Pick(LucideIcons.forward, one ? 'Forward' : 'Forward all', 'fwd'),
         if (!chat.isNotes && m.kind != 'poll') const Pick(LucideIcons.info, 'Info', 'info'),
@@ -1073,13 +1074,13 @@ class Bubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Tone.of(context), x = Theme.of(context).textTheme, wide = isWide(context);
     final fg = mine ? t.onMine : t.ink;
-    final deleted = m.kind == 'deleted', poll = m.kind == 'poll', toy = m.board != null || m.luck != null, card = poll || toy || m.kind == 'file' && !m.isVoice, faces = group && !mine;
-    final large = m.kind == 'text' && m.reply == null && m.text.trim().characters.length <= 3 && onlyEmoji(m.text);
+    final deleted = m.kind == 'deleted', poll = m.kind == 'poll', toy = m.board != null || m.luck != null || m.sealed, card = poll || toy || m.kind == 'file' && !m.isVoice, faces = group && !mine;
+    final large = m.kind == 'text' && !m.sealed && m.reply == null && m.text.trim().characters.length <= 3 && onlyEmoji(m.text);
     final width = Pane.of(context), side = mine ? CrossAxisAlignment.end : CrossAxisAlignment.start;
     final most = (width * .78 - (faces ? _gutter : 0)).clamp(180.0, 520.0);
     final kinds = m.reacts.values.toSet();
     // The caption may be on any photo of an album.
-    final said = poll || toy ? '' : photos.map((p) => p.text).where((s) => s.isNotEmpty).firstOrNull ?? m.text;
+    final said = poll || toy || m.once ? '' : photos.map((p) => p.text).where((s) => s.isNotEmpty).firstOrNull ?? m.text;
 
     // Messages sent in a row sit closer together at the sender's side.
     const wideR = Radius.circular(18), near = Radius.circular(6);
@@ -1116,12 +1117,21 @@ class Bubble extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(2, 0, 2, 4),
               child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(LucideIcons.forward, size: 12, color: t.quiet), const SizedBox(width: 5), Text('Forwarded', style: x.labelSmall)]),
             ),
+          if (m.opens > 0 && !m.sealed)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(2, 0, 2, 4),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(LucideIcons.hourglass, size: 12, color: t.quiet), const SizedBox(width: 5), Text('Time capsule', style: x.labelSmall)]),
+            ),
           if (poll)
             PollCard(m, width: most.clamp(0, 340), names: names, onVoters: onReacts, canVote: canVote)
           else if (m.board != null)
             GameCard(m, width: most.clamp(0, 328), names: names, canPlay: canVote)
           else if (m.luck != null)
             LuckCard(m, width: most.clamp(0, 260), fresh: fresh, onAgain: onAgain)
+          else if (m.sealed)
+            CapsuleCard(m, width: most.clamp(0, 280))
+          else if (m.once)
+            OnceCard(m, width: most.clamp(0, 260), group: group)
           else if (photos.isNotEmpty)
             Album(photos, width: most.clamp(0, 340), onMenu: onPhotoMenu)
           else if (card)
@@ -1131,7 +1141,7 @@ class Bubble extends StatelessWidget {
         ]),
       ),
     );
-    if (m.kind == 'text' && !large && canVote) {
+    if (m.kind == 'text' && !large && !m.sealed && canVote) {
       final inner = body;
       body = Builder(builder: (c) => DoubleTap(
         // Only ever adds a heart. Tapping the heart itself takes it back.
@@ -1192,6 +1202,7 @@ class Bubble extends StatelessWidget {
               padding: EdgeInsets.fromLTRB(faces ? _gutter + 12 : 12, 5, 12, 0),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 if (m.starred || photos.any((p) => p.starred)) Padding(padding: const EdgeInsets.only(right: 5), child: Icon(LucideIcons.star, size: 11, color: t.quiet, semanticLabel: 'Starred')),
+                if (m.quiet) Padding(padding: const EdgeInsets.only(right: 5), child: Icon(LucideIcons.bellOff, size: 11, color: t.quiet, semanticLabel: 'Sent quietly')),
                 Text('${m.edited ? 'Edited ' : ''}${clock(m.ts)}', style: x.labelSmall),
                 if (mine && !deleted && !notes) Padding(padding: const EdgeInsets.only(left: 4), child: Tick(m.status)),
               ]),
@@ -1326,14 +1337,18 @@ typedef Outgoing = ({String name, String mime, Uint8List data});
 
 /// The last look before photos or files are sent.
 class SendPreview extends StatefulWidget {
-  const SendPreview(this.all, {super.key, required this.to});
+  const SendPreview(this.all, {super.key, required this.to, this.once = true});
   final List<Outgoing> all;
+
+  /// Whether photos may be sent to open once.
+  final bool once;
   final String to;
   @override
   State<SendPreview> createState() => _SendPreviewState();
 }
 
 class _SendPreviewState extends State<SendPreview> {
+  bool _once = false;
   final _caption = TextEditingController();
 
   @override
@@ -1366,7 +1381,7 @@ class _SendPreviewState extends State<SendPreview> {
   Widget build(BuildContext context) {
     final all = widget.all, photos = all.every((f) => f.mime.startsWith('image/'));
     final what = photos ? (all.length == 1 ? 'photo' : '${all.length} photos') : (all.length == 1 ? 'file' : '${all.length} files');
-    void send() => Navigator.pop(context, _caption.text.trim());
+    void send() => Navigator.pop(context, (caption: _caption.text.trim(), once: _once));
     return Scaffold(
       appBar: panelBar(context, 'Send $what to ${widget.to}'),
       body: SafeArea(
@@ -1381,6 +1396,14 @@ class _SendPreviewState extends State<SendPreview> {
                   : ListView(children: [for (final f in all) _one(context, f)]),
             ),
           ),
+          if (photos && widget.once)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+              child: SwitchListTile(
+                title: const Text('Open once'), subtitle: Text(_once ? 'Gone when they close it. They could still photograph the screen' : 'Let ${all.length == 1 ? 'it' : 'each'} be looked at one time only'), //
+                value: _once, onChanged: (v) => setState(() => _once = v),
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
             child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
@@ -1874,11 +1897,23 @@ class _ComposerState extends State<Composer> {
 
   Future<void> _sendWith() async {
     if (_text.text.trim().isEmpty || widget.editing != null) return;
-    final fx = await pickEffect(context);
-    if (fx != null && mounted) await _send(fx);
+    final how = await pickEffect(context);
+    if (how == null || !mounted) return;
+    if (how == 'quiet') return _send(quiet: true);
+    if (how != 'capsule') return _send(fx: how);
+    final at = await pickOpening(context);
+    if (at != null && mounted) await _send(opens: at);
   }
 
-  Future<void> _send([String? fx]) async {
+  /// Without the trackers that links tend to carry, unless that is turned off.
+  Future<String> _tidy(String s) async {
+    final (clean, n) = cleanLinks(s);
+    if (n == 0 || await App.i.engine.db.get('no_clean') != null) return s;
+    if (mounted) toast(context, n == 1 ? 'Removed a tracker from your link' : 'Removed $n trackers from your link');
+    return clean;
+  }
+
+  Future<void> _send({String? fx, DateTime? opens, bool quiet = false}) async {
     final s = _text.text.trim();
     if (s.isEmpty) return;
     feel();
@@ -1886,12 +1921,12 @@ class _ComposerState extends State<Composer> {
     _text.clear();
     if (ed != null) {
       widget.onClear();
-      await attempt(context, () => App.i.engine.edit(ed.id, s));
+      await attempt(context, () async => App.i.engine.edit(ed.id, await _tidy(s)));
       return;
     }
     App.i.engine.setDraft(widget.chat.id, '');
     widget.onClear();
-    if (!await attempt(context, () => App.i.engine.sendText(widget.chat.id, s, reply: reply, fx: fx))) {
+    if (!await attempt(context, () async => App.i.engine.sendText(widget.chat.id, await _tidy(s), reply: reply, fx: fx, opens: opens, quiet: quiet))) {
       if (mounted && _text.text.isEmpty) _text.text = s;
       return;
     }
@@ -1901,16 +1936,17 @@ class _ComposerState extends State<Composer> {
   /// Shows what is about to be sent, with room for a caption.
   Future<void> _offer(List<Outgoing> all) async {
     if (all.isEmpty || !mounted) return;
-    final caption = await go<String>(context, SendPreview(all, to: widget.chat.title));
-    if (caption == null) return;
+    final said = await go<({String caption, bool once})>(context, SendPreview(all, to: widget.chat.title, once: !widget.chat.isNotes));
+    if (said == null) return;
+    final caption = await _tidy(said.caption);
     // Photos picked together are shown together.
-    final album = all.where((f) => f.mime.startsWith('image/')).length > 1 ? newId() : null;
+    final album = !said.once && all.where((f) => f.mime.startsWith('image/')).length > 1 ? newId() : null;
     for (final (i, f) in all.indexed) {
-      await _sendBytes(f.data, f.name, f.mime, caption: i == 0 ? caption : '', album: album);
+      await _sendBytes(f.data, f.name, f.mime, caption: i == 0 ? caption : '', album: album, once: said.once);
     }
   }
 
-  Future<void> _sendBytes(Uint8List raw, String name, String mime, {String caption = '', String? album}) async {
+  Future<void> _sendBytes(Uint8List raw, String name, String mime, {String caption = '', String? album, bool once = false}) async {
     var data = raw;
     final extra = <String, dynamic>{};
     if (mime.startsWith('image/')) {
@@ -1918,6 +1954,7 @@ class _ComposerState extends State<Composer> {
         final clean = stripPhotoMetadata(raw);
         final img = clean == null ? await decodeWithin(raw, 2048) : await decodeImageFromList(clean);
         if (album != null) extra['alb'] = album;
+        if (once) extra['once'] = 1;
         extra['w'] = img.width;
         extra['h'] = img.height;
         if (clean == null) {
@@ -1930,6 +1967,10 @@ class _ComposerState extends State<Composer> {
         }
         img.dispose();
       } catch (_) {
+        if (once) {
+          if (mounted) toast(context, 'Tacitly cannot open “$name”, so it cannot be sent to open once');
+          return;
+        }
         mime = 'application/octet-stream'; // Not a picture we can show.
         if (!mounted ||
             !await confirm(
@@ -1963,7 +2004,7 @@ class _ComposerState extends State<Composer> {
       const Pick(LucideIcons.brush, 'Drawing', 4),
       const Pick(LucideIcons.chartBarBig, 'Poll', 3),
       Pick(LucideIcons.gamepad2, wide ? 'Play something' : 'Play', 5),
-      if (_text.text.trim().isNotEmpty && widget.editing == null) Pick(LucideIcons.partyPopper, wide ? 'Send with an effect' : 'Effect', 6),
+      if (_text.text.trim().isNotEmpty && widget.editing == null) Pick(LucideIcons.partyPopper, wide ? 'Other ways to send' : 'Send as', 6),
     ]);
     if (pick == null || !mounted) return;
     if (pick == 6) return _sendWith();

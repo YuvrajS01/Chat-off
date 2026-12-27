@@ -177,8 +177,20 @@ class Msg {
   /// Photos sent together share this.
   String? get album => isImage ? body['alb'] as String? : null;
 
-  String get text => body['text'] as String? ?? '';
-  bool get isImage => kind == 'file' && (body['mime'] as String? ?? '').startsWith('image/');
+  /// What it says. Nothing yet while it is a time capsule that is still shut.
+  String get text => sealed ? '' : body['text'] as String? ?? '';
+
+  /// When this time capsule can be opened, or 0 for any other message.
+  int get opens => kind == 'text' ? (body['opens'] as num? ?? 0).toInt() : 0;
+  bool get sealed => opens > 0 && body['opened'] != 1;
+
+  /// A photo that can be looked at one time, and whether that has happened.
+  bool get once => kind == 'file' && body['once'] == 1;
+  bool get spent => body['seen'] == 1;
+
+  /// Sent without a sound.
+  bool get quiet => body['quiet'] == 1;
+  bool get isImage => kind == 'file' && !once && (body['mime'] as String? ?? '').startsWith('image/');
   bool get isVoice => kind == 'file' && body['voice'] == 1;
   bool get forwarded => body['fwd'] == 1;
 
@@ -190,6 +202,8 @@ class Msg {
 
   /// One line about it, for lists, quotes and notifications.
   String get summary => switch (kind) {
+    'text' when sealed => 'Time capsule',
+    _ when once => 'Photo to open once',
     'text' => plainOf(text.substring(0, cutAt(text, 400))),
     'info' => text,
     'poll' => 'Poll: $text',

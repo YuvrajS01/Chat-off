@@ -71,7 +71,8 @@ String _oneLine(Object? s, int max) => cut(cut(s, 400).replaceAll(_unseen, '').r
 Map<String, dynamic>? cleanBody(Object? kind, Object? body, int maxText) {
   if (body is! Map) return null;
   final text = cut(body['text'], maxText);
-  if (kind == 'text') return {'text': text, if (body['fwd'] == 1) 'fwd': 1, if (effects.containsKey(body['fx'])) 'fx': body['fx'], ..._mentions(body['at'], text)};
+  if (kind == 'text' && intIn(body['opens'], 0, _latest) > 0) return {'text': text, 'opens': intIn(body['opens'], 0, _latest)};
+  if (kind == 'text') return {'text': text, if (body['fwd'] == 1) 'fwd': 1, if (body['quiet'] == 1) 'quiet': 1, if (effects.containsKey(body['fx'])) 'fx': body['fx'], ..._mentions(body['at'], text)};
   if (kind == 'game') {
     final g = Game.values.asNameMap()[body['g']];
     return g == null || !isKey(body['b']) ? null : {'text': g.label, 'g': g.name, 'b': body['b']};
@@ -91,7 +92,7 @@ Map<String, dynamic>? cleanBody(Object? kind, Object? body, int maxText) {
   if (kind != 'file') return null;
   final k = body['key'];
   if (body['blob'] is! String || !_blob.hasMatch(body['blob'] as String) || k is! Map) return null;
-  final wave = body['wave'];
+  final wave = body['wave'], once = body['once'] == 1 && cut(body['mime'], 100).startsWith('image/');
   return {
     'name': cut(body['name'], 200), 'mime': cut(body['mime'], 100), 'blob': body['blob'], //
     'size': intIn(body['size'], 0, 100 << 20),
@@ -102,10 +103,14 @@ Map<String, dynamic>? cleanBody(Object? kind, Object? body, int maxText) {
       'wave': [if (wave is List) for (final v in wave.take(100)) intIn(v, 0, 255)],
     },
     if (text.isNotEmpty) 'text': text,
-    if (body['fwd'] == 1) 'fwd': 1,
-    if (isId(body['alb'])) 'alb': body['alb'],
+    if (once) 'once': 1,
+    if (body['fwd'] == 1 && !once) 'fwd': 1,
+    if (isId(body['alb']) && !once) 'alb': body['alb'],
   };
 }
+
+/// The end of 2099. No time capsule opens later than that.
+const _latest = 4102444799000;
 
 /// Different, and none of them empty. Nothing at all when that is not so.
 List<String> _choices(Object? v) {

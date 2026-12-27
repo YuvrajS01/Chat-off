@@ -90,6 +90,7 @@ class _SettingsState extends State<Settings> {
       Group(title: 'Privacy', children: [
         _toggle('no_read', LucideIcons.checkCheck, 'Read receipts', 'Let people see when you have read their messages', inverted: true),
         _toggle('no_typing', LucideIcons.messageCircleMore, 'Typing indicator', 'Show when you are writing, and see when others are. Turning it off works both ways', inverted: true),
+        _toggle('no_clean', LucideIcons.link2Off, 'Clean links', 'Take out the parts of a link that tell shops and ad networks who passed it on', inverted: true),
         _toggle('relay_only', LucideIcons.globeLock, 'Hide my internet address in calls', 'Direct calls show it to the other person, and it hints at your rough location. This sends calls through the server instead, with a little delay', also: (v) => App.i.calls.relayOnly = v),
         if (canNotify)
           Live(

@@ -1,0 +1,248 @@
+import 'dart:async';
+import 'dart:math' show pi;
+import 'dart:typed_data';
+
+import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../app.dart';
+import '../core/models.dart';
+import '../core/photo.dart';
+import 'effects.dart';
+import 'play.dart';
+import 'theme.dart';
+import 'widgets.dart';
+
+BoxDecoration _card(Tone t) => BoxDecoration(color: t.raised, borderRadius: BorderRadius.circular(18), border: Border.all(color: t.line));
+
+/// How long until [ms] from now, in one or two words.
+String untilWords(int ms) {
+  final min = (ms / 60000).ceil();
+  String n(int v, String one) => '$v $one${v == 1 ? '' : 's'}';
+  if (ms < 60000) return n((ms / 1000).ceil().clamp(1, 60), 'second');
+  if (min < 60) return n(min, 'minute');
+  if (min < 48 * 60) return n((min / 60).round(), 'hour');
+  if (min < 60 * 24 * 60) return n((min / 1440).round(), 'day');
+  if (min < 730 * 24 * 60) return n((min / 1440 / 30.44).round(), 'month');
+  return n((min / 1440 / 365.25).round(), 'year');
+}
+
+/// When a time capsule should open. Null when nothing was chosen.
+Future<DateTime?> pickOpening(BuildContext c) async {
+  final n = DateTime.now(), today = DateTime(n.year, n.month, n.day);
+  final evening = today.add(const Duration(hours: 20));
+  final pick = await pickOne<DateTime?>(c, [
+    Pick(LucideIcons.clock, 'In an hour', n.add(const Duration(hours: 1))),
+    if (evening.isAfter(n.add(const Duration(hours: 1)))) Pick(LucideIcons.moon, 'Tonight at ${clock(evening.millisecondsSinceEpoch)}', evening),
+    Pick(LucideIcons.sun, 'Tomorrow morning', DateTime(n.year, n.month, n.day + 1, 8)),
+    Pick(LucideIcons.calendarDays, 'In a week', DateTime(n.year, n.month, n.day + 7, n.hour, n.minute)),
+    Pick(LucideIcons.cake, 'In a year', DateTime(n.year + 1, n.month, n.day, n.hour, n.minute)),
+    Pick(LucideIcons.calendar, 'Pick a day and time', DateTime(0)),
+  ], header: (c) => Padding(
+    padding: EdgeInsets.fromLTRB(isWide(c) ? 14 : 22, isWide(c) ? 6 : 0, 14, 10),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('When should it open?', style: Theme.of(c).textTheme.labelLarge),
+      const SizedBox(height: 3),
+      Text('Nobody can read it before then, not even you.', style: Theme.of(c).textTheme.bodySmall),
+    ]),
+  ));
+  if (pick == null || pick.year != 0 || !c.mounted) return pick;
+  final day = await showDatePicker(context: c, firstDate: today, lastDate: DateTime(n.year + 10), initialDate: DateTime(n.year, n.month, n.day + 1), helpText: 'Day it opens', initialEntryMode: DatePickerEntryMode.calendarOnly);
+  if (day == null || !c.mounted) return null;
+  final at = await showTimePicker(context: c, initialTime: const TimeOfDay(hour: 9, minute: 0), helpText: 'Time it opens');
+  if (at == null || !c.mounted) return null;
+  final when = DateTime(day.year, day.month, day.day, at.hour, at.minute);
+  if (when.isAfter(DateTime.now())) return when;
+  toast(c, 'Pick a time that is still to come');
+  return null;
+}
+
+/// A message that stays shut until its moment, with the wait drawn as a ring.
+class CapsuleCard extends StatefulWidget {
+  const CapsuleCard(this.m, {super.key, required this.width});
+  final Msg m;
+  final double width;
+  @override
+  State<CapsuleCard> createState() => _CapsuleCardState();
+}
+
+class _CapsuleCardState extends State<CapsuleCard> {
+  Timer? _t;
+
+  int get _left => widget.m.opens - DateTime.now().millisecondsSinceEpoch;
+
+  void _wait() {
+    _t?.cancel();
+    if (_left <= 0) return;
+    // Only as often as the words can change.
+    _t = Timer(Duration(milliseconds: _left < 61000 ? 1000 : 30000), () {
+      if (mounted) setState(_wait);
+    });
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _wait();
+  }
+
+  @override
+  void dispose() {
+    _t?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _open() async {
+    feel();
+    if (await attempt(context, () => App.i.engine.openCapsule(widget.m.id)) && mounted) celebrate(context, 'confetti');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tone.of(context), x = Theme.of(context).textTheme, m = widget.m, left = _left, due = left <= 0;
+    final whole = m.opens - m.ts, done = due || whole <= 0 ? 1.0 : (1 - left / whole).clamp(0.0, 1.0);
+    return Container(
+      width: widget.width, padding: const EdgeInsets.all(14), decoration: _card(t), //
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          SizedBox.square(
+            dimension: 46,
+            child: CustomPaint(
+              painter: _Ring(done, t.line, t.signal),
+              child: Spring(on: due, from: .5, child: Icon(due ? LucideIcons.gift : LucideIcons.lock, size: 19, color: due ? t.signal : t.quiet)),
+            ),
+          ),
+          const SizedBox(width: 13),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Time capsule', style: x.labelLarge),
+              const SizedBox(height: 3),
+              Text(due ? 'Ready to be opened' : 'Opens in ${untilWords(left)}', style: x.bodySmall),
+              if (!due) Text('${_day(m.opens)}, ${clock(m.opens)}', style: x.labelSmall),
+            ]),
+          ),
+        ]),
+        if (due) ...[const SizedBox(height: 12), FilledButton(onPressed: _open, child: const Text('Open it'))],
+      ]),
+    );
+  }
+
+  static String _day(int ts) {
+    final d = DateTime.fromMillisecondsSinceEpoch(ts), n = DateTime.now();
+    final ahead = DateTime.utc(d.year, d.month, d.day).difference(DateTime.utc(n.year, n.month, n.day)).inDays;
+    return ahead == 1 ? 'Tomorrow' : dayLabel(ts);
+  }
+}
+
+class _Ring extends CustomPainter {
+  _Ring(this.done, this.back, this.front);
+  final double done;
+  final Color back, front;
+  @override
+  void paint(Canvas c, Size s) {
+    final p = Paint()..style = PaintingStyle.stroke..strokeWidth = 3..strokeCap = StrokeCap.round, r = (Offset.zero & s).deflate(1.5);
+    c.drawArc(r, 0, 2 * pi, false, p..color = back);
+    if (done > 0) c.drawArc(r, -pi / 2, 2 * pi * done, false, p..color = front);
+  }
+
+  @override
+  bool shouldRepaint(_Ring o) => o.done != done || o.back != back || o.front != front;
+}
+
+/// Stands for a photo that can be opened one time.
+class OnceCard extends StatelessWidget {
+  const OnceCard(this.m, {super.key, required this.width, required this.group});
+  final Msg m;
+  final double width;
+  final bool group;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tone.of(context), x = Theme.of(context).textTheme, mine = m.sender == App.i.engine.uid, ready = !mine && !m.spent;
+    final card = Container(
+      width: width, padding: const EdgeInsets.all(12), //
+      child: Row(children: [
+        Container(
+          width: 42, height: 42, alignment: Alignment.center, //
+          decoration: BoxDecoration(shape: BoxShape.circle, color: ready ? t.main : t.fill),
+          child: m.spent ? Icon(LucideIcons.check, size: 18, color: t.quiet) : Text('1', style: x.titleMedium!.copyWith(color: ready ? t.onMain : t.quiet, height: 1)),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(ready ? 'View photo' : 'Photo', style: x.labelLarge),
+            const SizedBox(height: 3),
+            Text(m.spent ? (mine && group ? 'Opened by everyone' : 'Opened') : (ready ? 'You can open it once' : (group ? 'Each person can open it once' : 'They can open it once')), style: x.bodySmall),
+          ]),
+        ),
+      ]),
+    );
+    return Material(
+      color: t.raised, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: t.line)), clipBehavior: Clip.antiAlias, //
+      child: ready ? InkWell(onTap: () => go(context, OnceView(m), full: true), child: card) : card,
+    );
+  }
+}
+
+/// The photo itself. Leaving this page, or the app, is the end of it.
+class OnceView extends StatefulWidget {
+  const OnceView(this.m, {super.key});
+  final Msg m;
+  @override
+  State<OnceView> createState() => _OnceViewState();
+}
+
+class _OnceViewState extends State<OnceView> with WidgetsBindingObserver {
+  late final Future<Uint8List> _f = _get();
+
+  Future<Uint8List> _get() async {
+    final d = await App.i.engine.openOnce(widget.m.id), n = photoPixels(d);
+    // As for any other photo: a tiny file can unpack into an enormous picture.
+    if (n == 0 || n > 64000000) throw const FormatException('This picture cannot be shown here.');
+    return d;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    App.i.coverScreen(true);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState s) {
+    if (s == AppLifecycleState.paused || s == AppLifecycleState.hidden) Navigator.maybePop(context);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    App.i.coverScreen(false);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Theme(
+    data: buildTheme(Brightness.dark, App.i.accent.value),
+    child: Builder(builder: (context) {
+      final x = Theme.of(context).textTheme;
+      return Scaffold(
+        backgroundColor: Colors.black,
+        appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white, titleSpacing: 4, title: const Text('Gone when you close it')),
+        body: Column(children: [
+          Expanded(
+            child: FutureBuilder(
+              future: _f,
+              builder: (c, s) {
+                if (s.hasError) return Center(child: Padding(padding: const EdgeInsets.all(32), child: Text(explain(s.error!), textAlign: TextAlign.center, style: x.bodyMedium!.copyWith(color: Colors.white))));
+                if (!s.hasData) return const Center(child: SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)));
+                return InteractiveViewer(maxScale: 6, child: SizedBox.expand(child: Image.memory(s.data!, fit: BoxFit.contain, semanticLabel: 'Photo', errorBuilder: (_, _, _) => const Icon(LucideIcons.imageOff, color: Colors.white))));
+              },
+            ),
+          ),
+          if (widget.m.text.isNotEmpty) SafeArea(top: false, child: Padding(padding: const EdgeInsets.all(20), child: Text(widget.m.text, textAlign: TextAlign.center, maxLines: 6, overflow: TextOverflow.ellipsis, style: x.bodyLarge!.copyWith(color: Colors.white)))),
+        ]),
+      );
+    }),
+  );
+}

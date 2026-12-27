@@ -190,7 +190,7 @@ class _CheersState extends State<Cheers> with SingleTickerProviderStateMixin {
       if (!mounted || _up.length > 24) return;
       final mine = c.uid == App.i.engine.uid;
       final x = _r.nextDouble() * .2;
-      setState(() => _up.add((n: _n++, emoji: c.emoji, from: mine ? '' : widget.name(c.uid), x: _n.isEven ? .04 + x : .76 + x, sway: _r.nextDouble() * 2 - 1, at: DateTime.now())));
+      setState(() => _up.add((n: _n++, emoji: c.emoji, from: mine ? '' : widget.name(c.uid), x: _n.isEven ? .04 + x : .64 + x, sway: _r.nextDouble() * 2 - 1, at: DateTime.now())));
       if (!_a.isAnimating) _a.repeat();
     });
     _a.addListener(() {

@@ -11,7 +11,7 @@ class Db extends GeneratedDatabase {
   Iterable<TableInfo<Table, dynamic>> get allTables => const [];
 
   @override
-  int get schemaVersion => 8;
+  int get schemaVersion => 9;
 
   /// Keeps counting unread messages quick however long the history gets.
   static const _unread = 'CREATE INDEX msgs_unread ON msgs(chat, sender) WHERE status=0';
@@ -25,6 +25,9 @@ class Db extends GeneratedDatabase {
   static const _photos = 'CREATE TABLE photos(id TEXT PRIMARY KEY, data BLOB NOT NULL, ts INTEGER NOT NULL) WITHOUT ROWID';
 
   static const _calls = "CREATE INDEX msgs_call ON msgs(ts) WHERE kind='call'";
+
+  /// Time capsules, few among many, to notice when one can be opened.
+  static const _capsules = "CREATE INDEX msgs_capsule ON msgs(ts) WHERE kind='text' AND json_extract(body,'\$.opens') IS NOT NULL";
 
   static const _stars = 'CREATE INDEX msgs_star ON msgs(ts) WHERE star=1';
 
@@ -51,6 +54,7 @@ class Db extends GeneratedDatabase {
     _up,
     _stars,
     _calls,
+    _capsules,
     _photos,
     _votes,
     'CREATE INDEX msgs_expires ON msgs(expires) WHERE expires IS NOT NULL',
@@ -104,6 +108,7 @@ class Db extends GeneratedDatabase {
         await customStatement('ALTER TABLE peers ADD COLUMN about_at INTEGER NOT NULL DEFAULT 0');
         await customStatement(_calls);
       }
+      if (from < 9) await customStatement(_capsules);
     },
   );
 

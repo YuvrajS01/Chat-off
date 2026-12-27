@@ -623,9 +623,12 @@ OverlayEntry? _toast;
 /// A short note near the bottom of the window, above whatever is open.
 void toast(BuildContext c, String text, {VoidCallback? undo}) {
   _toast?.remove();
+  // Made once: with a new one at each rebuild, its time would start over
+  // whenever a page or menu opens.
+  final key = UniqueKey();
   late final OverlayEntry e;
   e = _toast = OverlayEntry(
-    builder: (_) => _Toast(text, key: UniqueKey(), undo: undo, done: () {
+    builder: (_) => _Toast(text, key: key, undo: undo, done: () {
       if (_toast != e) return;
       _toast = null;
       e.remove();

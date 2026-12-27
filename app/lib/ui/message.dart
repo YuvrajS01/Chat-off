@@ -29,7 +29,7 @@ class MessageInfo extends StatelessWidget {
           String who(String u) => u == e.uid ? 'You' : names[u] ?? 'Someone who left';
           Widget person(String u, {Widget? end}) => ListTile(leading: Avatar(u == e.uid ? e.name : who(u), id: u, size: 34), title: Text(who(u)), trailing: end);
           List<Widget> at(int from, int to) => [for (final p in far.entries) if (p.value >= from && p.value <= to) person(p.key)];
-          final read = at(3, 3), there = at(2, 2), sent = at(0, 1);
+          final read = at(3, 4), there = at(2, 2), sent = at(0, 1);
           final left = m.expires == null ? null : m.expires! - DateTime.now().millisecondsSinceEpoch;
           return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Group(children: [
