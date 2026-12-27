@@ -244,7 +244,7 @@ void main() {
     final here = <String>{}, c = _InCall(v, here), got = <CallSignal>[], back = <CallSignal>[];
     addTearDown(c.dispose);
     v.calls.listen(got.add);
-    m.calls.listen(back.add);
+    m.calls.listen((x) => x.data['a'] == 'rung' ? null : back.add(x));
     final id = newId();
     Json call(String a, Json more) => {'t': 'call', 'ts': DateTime.now().millisecondsSinceEpoch, 'c': id, 'a': a, ...more};
     await evil(m, v.uid, call('ring', {'v': 1}));

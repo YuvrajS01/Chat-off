@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app.dart';
 import '../core/calls.dart';
+import 'dock.dart' show callGreen;
 import 'stage.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -65,7 +66,7 @@ class _CallAsideState extends State<CallAside> {
   @override
   Widget build(BuildContext context) {
     final on = App.i.callAside.value, q = MediaQuery.of(context), people = c.others;
-    final seen = c.video ? foremost(people) : null;
+    final seen = c.pictures ? foremost(people) : null;
     // The same shape either way, or the pages inside would start over.
     return Column(children: [
       if (on) _bar(context, q.padding.top) else const SizedBox.shrink(),
@@ -113,7 +114,7 @@ class _CallAsideState extends State<CallAside> {
       style: IconButton.styleFrom(fixedSize: const Size(44, 36), minimumSize: Size.zero, padding: EdgeInsets.zero, foregroundColor: on ? Colors.black : Colors.white, backgroundColor: on ? Colors.white : null, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
     );
     return Material(
-      color: _green,
+      color: callGreen,
       child: Padding(
         padding: EdgeInsets.only(top: top),
         child: SizedBox(
@@ -128,7 +129,7 @@ class _CallAsideState extends State<CallAside> {
                     height: _height,
                     child: Row(children: [
                       const SizedBox(width: 16),
-                      Icon(c.video ? LucideIcons.video : LucideIcons.phone, size: 15, color: Colors.white),
+                      Icon(c.sharing ? LucideIcons.monitorUp : (c.pictures ? LucideIcons.video : LucideIcons.phone), size: 15, color: Colors.white),
                       const SizedBox(width: 10),
                       Flexible(child: Text(_title, maxLines: 1, overflow: TextOverflow.ellipsis, style: white)),
                       const SizedBox(width: 10),
@@ -138,6 +139,7 @@ class _CallAsideState extends State<CallAside> {
                 ),
               ),
             ),
+            if (c.sharing) key('Stop sharing your screen', LucideIcons.monitorOff, c.stopSharing, on: true),
             key(c.micOn ? 'Mute' : 'Unmute', c.micOn ? LucideIcons.mic : LucideIcons.micOff, c.toggleMic, on: !c.micOn),
             key('End call', LucideIcons.phoneOff, c.hangUp),
             const SizedBox(width: 8),
@@ -147,5 +149,4 @@ class _CallAsideState extends State<CallAside> {
     );
   }
 
-  static const _green = Color(0xFF15803D);
 }

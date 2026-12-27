@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart' show ThemeMode;
 import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:flutter_webrtc/flutter_webrtc.dart' show Helper;
 import 'package:permission_handler/permission_handler.dart';
 import 'package:unifiedpush_android/unifiedpush_android.dart';
 import 'package:unifiedpush_platform_interface/data/push_endpoint.dart';
@@ -15,9 +16,23 @@ import 'core/crypto.dart';
 import 'core/engine.dart';
 import 'core/mesh.dart';
 import 'core/models.dart';
+import 'core/tones.dart';
 import 'platform/platform.dart';
 import 'ui/appearance.dart' show Backdrop;
 import 'ui/theme.dart' show Accent;
+
+/// Runs apart from everything else when Decline is tapped on a notification.
+@pragma('vm:entry-point')
+Future<void> _declined(NotificationResponse r) async {
+  if (r.actionId != 'decline') return;
+  WidgetsFlutterBinding.ensureInitialized();
+  // Whichever copy of us is running says no. If none is, we do it here.
+  if (await Handover.decline()) return;
+  await App.declineAlone();
+}
+
+/// Whether our own pages are kept out of a shared screen just now.
+bool screenCovered = false;
 
 bool get isAndroid => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
@@ -110,6 +125,30 @@ class App with WidgetsBindingObserver {
   Future<int>? _leftAt;
   VoidCallback? _next;
 
+  /// Chats with something unread, for the title of the browser tab.
+  final unread = ValueNotifier(0);
+  bool _counting = false;
+  Future<void> _count() async {
+    if (_counting) return;
+    _counting = true;
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    _counting = false;
+    try {
+      final r = await engine.db.one("SELECT count(DISTINCT m.chat) AS n FROM msgs m JOIN chats c ON c.id=m.chat WHERE m.status=0 AND m.sender<>? AND m.sender<>'' AND c.muted=0 AND c.archived=0", [engine.uid]);
+      unread.value = r?['n'] as int? ?? 0;
+    } catch (_) {
+      unread.value = 0; // Signed out.
+    }
+  }
+
+  /// Notices of the browser. False when it does not allow them.
+  Future<bool> setNotices(bool on) async {
+    final ok = !on || await askNotify();
+    await engine.db.set('notify', on && ok ? '1' : '0');
+    engine.refresh();
+    return ok;
+  }
+
   /// Turning the lock on asks for it once, so nobody is locked out by surprise.
   /// False when the phone has no screen lock to ask for.
   Future<bool> setLock(bool on) async {
@@ -168,7 +207,56 @@ class App with WidgetsBindingObserver {
         value == 'mic' ? calls.toggleMic() : calls.hangUp();
       case 'unlocked':
         behindLock.value = false;
+      case 'screenEnded':
+        calls.stopSharing();
     }
+  }
+
+  /// Android asks the person first, and wants a notice up before it lets us.
+  Future<bool> _askScreen() async {
+    if (!await Helper.requestCapturePermission()) return false;
+    if (await screenService(true)) {
+      coverScreen(true); // Our own chats stay out of what the others see.
+      _covered = screenCovered = true;
+      return true;
+    }
+    _doneScreen();
+    return false;
+  }
+
+  bool _covered = false;
+  void _doneScreen() {
+    if (_covered) coverScreen(false);
+    _covered = screenCovered = false;
+    screenService(false);
+  }
+
+  CallPhase _was = CallPhase.idle;
+  int _there = 0;
+  Tones? _loop;
+
+  /// What is heard of a call besides the people in it.
+  void _sounds() {
+    final p = calls.phase, there = calls.others.where((o) => o.connected).length;
+    final loop = calls.waiting != null
+        ? Tones.wait
+        : p == CallPhase.calling && calls.open
+        ? Tones.dial
+        // Phones ring with their own ringtone.
+        : p == CallPhase.ringing && kIsWeb
+        ? Tones.ring
+        : null;
+    final once = p == CallPhase.idle && (_was == CallPhase.active || _was == CallPhase.calling)
+        ? (calls.refused ? Tones.busy : Tones.end)
+        : p == CallPhase.active && there != _there
+        ? (there > _there ? Tones.join : (there > 0 ? Tones.left : null))
+        : null;
+    if (loop != _loop || once != null) {
+      if (loop != null || once != null || _loop != null) playTone(loop ?? once);
+      _loop = loop;
+    }
+    _was = p;
+    _there = there;
   }
 
   bool _awake = false;
@@ -176,9 +264,10 @@ class App with WidgetsBindingObserver {
 
   /// Keeps the screen on during a video call, and lets it shrink to a window.
   void _callWindow() {
-    final on = calls.video && (calls.phase == CallPhase.active || calls.phase == CallPhase.calling);
+    final on = calls.pictures && (calls.phase == CallPhase.active || calls.phase == CallPhase.calling);
     if (on != _awake) stayAwake(_awake = on);
-    final small = on && !behindLock.value;
+    // While we show our screen, a window of ours would only be in the way.
+    final small = on && !behindLock.value && !calls.sharing;
     final next = (on: small, leave: small && !callAside.value, muted: !calls.micOn, shape: calls.others.length > 1 ? (3, 4) : (9, 16));
     if (next != _pipNow && (small || _pipNow != null)) {
       setPip(on: next.on, leave: next.leave, muted: next.muted, shape: next.shape);
@@ -241,24 +330,40 @@ class App with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(a);
     unawaited(tidy());
     await Notices.init((chat) => a.onOpenChat?.call(chat), answer: a._answer);
+    Handover.onDecline = () => a.calls.waiting != null ? a.calls.declineWaiting() : a.calls.decline();
     a._answerNext = await Notices.launchedToAnswer();
     a.engine.incoming.listen((m) => a._notify(m));
+    a.engine.unanswered.listen((m) async {
+      if (a._visible && a.openChat == m.chat) return;
+      await Notices.missed(a.engine, m.chat, video: m.video);
+    });
     a.calls
       ..relayOnly = await a.engine.db.get('relay_only') != null
       ..onRing = a._ring
       ..onStopRing = a._stopRinging
+      ..onWaiting = a._waiting
+      ..addListener(a._sounds)
       ..addListener(a._keepAlive)
       ..addListener(a._callWindow)
       ..addListener(() {
         if (a.calls.phase == CallPhase.idle || a.calls.phase == CallPhase.ringing) a.callAside.value = false;
       })
       ..addListener(a._goOn);
+    if (isAndroid) {
+      a.calls
+        ..askScreen = a._askScreen
+        ..doneScreen = a._doneScreen;
+    }
     a.locked.addListener(a._goOn);
     a.behindLock
       ..addListener(a._goOn)
       ..addListener(a._callWindow);
     a.callAside.addListener(a._callWindow);
     onSystem(a._system);
+    if (kIsWeb) {
+      a.engine.changes.listen((_) => a._count());
+      unawaited(a._count());
+    }
     var pushed = false;
     a.engine.changes.listen((_) {
       if (!pushed && a.engine.online && a.engine.phase == Phase.ready && a.engine.vapid.isNotEmpty) {
@@ -321,7 +426,9 @@ class App with WidgetsBindingObserver {
   /// Set when Answer was tapped on the notification before the call was loaded.
   bool _answerNext = false;
   void _answer() {
-    if (calls.phase == CallPhase.ringing) {
+    if (calls.waiting != null) {
+      answerWaiting();
+    } else if (calls.phase == CallPhase.ringing) {
       calls.accept();
     } else {
       _answerNext = true;
@@ -339,6 +446,22 @@ class App with WidgetsBindingObserver {
     final shut = await overLockScreen(true);
     if (turn == _lockTurn) behindLock.value = shut;
     await Notices.call(engine, calls.caller!, video: calls.video, more: calls.guests.length);
+  }
+
+  /// Someone else calls while we talk: a quiet notice, for when another app is open.
+  void _waiting(bool on) {
+    if (!on) {
+      unawaited(Notices.cancelCall());
+    } else if (!_visible || pip.value) {
+      final w = calls.waiting!;
+      unawaited(Notices.call(engine, w.uid, video: w.video, more: w.more, quiet: true));
+    }
+  }
+
+  /// Ends this call for the one that is waiting, and shows it.
+  Future<void> answerWaiting() async {
+    callAside.value = false;
+    await calls.answerWaiting();
   }
 
   bool _aliveMesh = false, _aliveCall = false;
@@ -454,12 +577,17 @@ class App with WidgetsBindingObserver {
       if (stop) return;
       final en = await _makeEngine();
       e = en; // From here on, finish closes it.
+      Handover.onDecline = () => declineRinging(en).ignore();
       if (stop) return;
       quiet();
       en.incoming.listen((m) async {
         quiet();
         final c = await en.chat(m.chat);
         if (c != null && !_hushed(c, m, en.uid)) await Notices.message(en, m, c);
+      });
+      en.unanswered.listen((m) {
+        quiet();
+        Notices.missed(en, m.chat, video: m.video).ignore();
       });
       // One at a time, so that the end of a call never overtakes its start.
       var last = Future<void>.value();
@@ -469,12 +597,16 @@ class App with WidgetsBindingObserver {
           // Opening the app from here answers with the screen, not this copy.
           await en.db.set('ringing', jsonEncode({'u': s.uid, 'd': s.device, 'm': s.data, 'at': s.sentAt.millisecondsSinceEpoch}));
           await Notices.call(en, s.uid, video: s.data['v'] == 1, more: (s.data['with'] as List?)?.length ?? 0);
+          await en.signal(s.uid, {'c': s.data['c'], 'a': 'rung'}, dev: s.device);
         } else if (a == 'end' || a == 'taken') {
           // Only whoever rings can stop, and only we can have answered.
           final on = await en.db.getJson('ringing');
           if ((on['m'] as Map?)?['c'] != s.data['c'] || s.uid != (a == 'end' ? on['u'] : en.uid)) return;
           await Notices.cancelCall();
           await en.db.set('ringing', null);
+          if (a == 'end') await en.missedCall(CallSignal(on['u'] as String, on['d'] as String, on['m'] as Map<String, dynamic>, DateTime.fromMillisecondsSinceEpoch(on['at'] as int)));
+        } else if (a == 'missed' || a == 'ring') {
+          await en.missedCall(s);
         }
       }).catchError((Object e) => debugPrint('call: $e')));
       await en.open();
@@ -506,6 +638,35 @@ class App with WidgetsBindingObserver {
     );
   }
 
+  /// Declines the call that rang while the app was closed.
+  static Future<void> declineAlone() async {
+    if (!await Handover.takeForBackground(() async {})) return;
+    Engine? e;
+    try {
+      e = await _makeEngine();
+      await e.open();
+      await declineRinging(e);
+      // Sent before we stop.
+      for (var i = 0; i < 40 && await e.db.one("SELECT 1 FROM jobs WHERE expires IS NOT NULL LIMIT 1") != null; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      }
+    } finally {
+      await e?.close();
+      Handover.release();
+    }
+  }
+
+  static Future<void> declineRinging(Engine e) async {
+    final j = await e.db.getJson('ringing');
+    if (j.isEmpty) return;
+    await e.db.set('ringing', null);
+    final s = CallSignal(j['u'] as String, j['d'] as String, j['m'] as Map<String, dynamic>, DateTime.fromMillisecondsSinceEpoch(j['at'] as int));
+    await e.signal(e.uid, {'c': s.data['c'], 'a': 'taken'});
+    await e.signal(s.uid, {'c': s.data['c'], 'a': 'decline'}, dev: s.device);
+    await e.missedCall(s, tell: false);
+    await e.pump();
+  }
+
   /// Picks up a call that started ringing while the app was closed.
   Future<void> resumeRinging() async {
     // An old tap on Answer must never pick up some later call.
@@ -525,9 +686,11 @@ class Notices {
       _n.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
 
   static Future<void> init(void Function(String chat) open, {void Function()? answer}) async {
+    if (kIsWeb) _open = open;
     if (!isAndroid) return;
     await _n.initialize(
       settings: const InitializationSettings(android: AndroidInitializationSettings('ic_stat_tacitly')),
+      onDidReceiveBackgroundNotificationResponse: _declined,
       onDidReceiveNotificationResponse: (r) {
         if (r.actionId == 'answer') return answer?.call();
         if ((r.payload ?? '').isNotEmpty) open(r.payload!);
@@ -551,18 +714,26 @@ class Notices {
 
   static int _id(String chat) => 100 + (chat.hashCode & 0xffffff);
 
+  static void Function(String chat)? _open;
+
+  /// Also while our screen is being shared, where everyone would read along.
+  static Future<bool> _hide(Engine e) async => await e.db.get('hide_preview') != null || !kIsWeb && screenCovered;
+
   static Future<void> message(Engine e, Msg m, Chat c) async {
-    if (!isAndroid) return;
-    final hide = await e.db.get('hide_preview') != null;
+    if (!isAndroid && !kIsWeb) return;
+    if (kIsWeb && await _off(e)) return;
+    final hide = await _hide(e);
     // Told about a game again after a move, not when it is first sent.
     final moved = (m.board?.moves ?? 0) > 0;
     final who = c.isGroup && !moved ? '${(await e.peer(m.sender))?.label ?? 'Someone'}: ' : '';
     final text = !moved ? m.summary : '${m.turn == e.uid ? 'Your turn' : m.winner == null ? 'A draw' : 'Game over'} in ${m.text}';
     final request = c.peer?.state == 'in';
+    final title = hide ? 'Tacitly' : c.title, body = hide ? 'New message' : (request ? 'Wants to chat with you' : '$who$text');
+    if (kIsWeb) return notice(title, body, tag: m.chat, open: () => _open?.call(m.chat));
     await _n.show(
       id: _id(m.chat),
-      title: hide ? 'Tacitly' : c.title,
-      body: hide ? 'New message' : (request ? 'Wants to chat with you' : '$who$text'),
+      title: title,
+      body: body,
       payload: m.chat,
       notificationDetails: const NotificationDetails(
         android: AndroidNotificationDetails(
@@ -576,19 +747,58 @@ class Notices {
     );
   }
 
+  /// Not wanted, or already seen in the list of chats.
+  static Future<bool> _off(Engine e) async => looking || await e.db.get('notify') != '1';
+
+  static Future<void> missed(Engine e, String chat, {required bool video}) async {
+    if (!isAndroid && !kIsWeb || kIsWeb && await _off(e)) return;
+    final hide = await _hide(e), title = hide ? 'Tacitly' : (await e.chat(chat))?.title ?? 'Tacitly';
+    final body = video ? 'Missed video call' : 'Missed call';
+    if (kIsWeb) return notice(title, body, tag: chat, open: () => _open?.call(chat));
+    await _n.show(
+      id: _id(chat), title: title, body: body, payload: chat, //
+      notificationDetails: const NotificationDetails(
+        android: AndroidNotificationDetails(
+          'messages', 'Messages',
+          importance: Importance.high,
+          priority: Priority.high,
+          category: AndroidNotificationCategory.missedCall,
+          visibility: NotificationVisibility.private,
+        ),
+      ),
+    );
+  }
+
   static Future<void> clear(String chat) async {
+    if (kIsWeb) return unnotice(chat);
     if (isAndroid) await _n.cancel(id: _id(chat));
   }
 
-  static Future<void> call(Engine e, String from, {required bool video, int more = 0}) async {
-    if (!isAndroid) return;
-    final hide = await e.db.get('hide_preview') != null;
+  /// [quiet] while we are in another call already.
+  static Future<void> call(Engine e, String from, {required bool video, int more = 0, bool quiet = false}) async {
+    if (!isAndroid && !kIsWeb || kIsWeb && await _off(e)) return;
+    final hide = await _hide(e);
     final who = hide ? 'Tacitly' : (await e.peer(from))?.label ?? 'Someone';
+    // Nobody should answer to people they did not expect.
+    final body = '${video ? 'Incoming video call' : 'Incoming call'}${more == 0 ? '' : more == 1 ? ', with 1 other person' : ', with $more other people'}';
+    if (kIsWeb) return notice(who, body, tag: 'call', open: () {}, stay: true);
+    if (quiet) {
+      return _n.show(
+        id: _callId, title: who, body: body, //
+        notificationDetails: const NotificationDetails(
+          android: AndroidNotificationDetails(
+            'calls_waiting', 'Calls while you are in a call',
+            playSound: false, importance: Importance.max, priority: Priority.max, category: AndroidNotificationCategory.call, //
+            actions: [_no, AndroidNotificationAction('answer', 'End and answer', showsUserInterface: true)],
+            ongoing: true, timeoutAfter: 45000, visibility: NotificationVisibility.public,
+          ),
+        ),
+      );
+    }
     await _n.show(
       id: _callId,
       title: who,
-      // Nobody should answer to people they did not expect.
-      body: '${video ? 'Incoming video call' : 'Incoming call'}${more == 0 ? '' : more == 1 ? ', with 1 other person' : ', with $more other people'}',
+      body: body,
       notificationDetails: NotificationDetails(
         android: AndroidNotificationDetails(
           'calls', 'Calls',
@@ -596,7 +806,7 @@ class Notices {
           audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
           additionalFlags: Int32List.fromList([4]), // Keep ringing until answered or cancelled.
           vibrationPattern: Int64List.fromList([0, 900, 700, 900, 700]),
-          actions: const [AndroidNotificationAction('answer', 'Answer', showsUserInterface: true)],
+          actions: const [_no, AndroidNotificationAction('answer', 'Answer', showsUserInterface: true)],
           importance: Importance.max,
           priority: Priority.max,
           category: AndroidNotificationCategory.call,
@@ -609,7 +819,10 @@ class Notices {
     );
   }
 
+  static const _no = AndroidNotificationAction('decline', 'Decline');
+
   static Future<void> cancelCall() async {
+    if (kIsWeb) return unnotice('call');
     if (isAndroid) await _n.cancel(id: _callId);
   }
 }

@@ -1,3 +1,5 @@
+import java.net.URI
+import java.util.Base64
 import java.util.Properties
 
 plugins {
@@ -12,6 +14,12 @@ val signing = Properties().apply {
     if (f.exists()) f.inputStream().use { load(it) }
     else logger.warn("No key.properties: release builds get the debug key. Do not hand them out.")
 }
+
+// Invite links of the server given with --dart-define=RELAY open in the app.
+val linkHost = (findProperty("dart-defines") as String? ?: "").split(",")
+    .map { String(Base64.getDecoder().decode(it)) }
+    .firstOrNull { it.startsWith("RELAY=https://") }
+    ?.let { URI(it.removePrefix("RELAY=")).host } ?: "tacitly.invalid"
 
 android {
     namespace = "io.github.yuvrajs01.tacitly"
@@ -36,6 +44,7 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        manifestPlaceholders["linkHost"] = linkHost
     }
 
     signingConfigs {

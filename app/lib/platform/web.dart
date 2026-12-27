@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:js_interop';
+import 'dart:js_interop_unsafe';
 import 'dart:typed_data';
 
 import 'package:drift/wasm.dart';
@@ -11,6 +12,7 @@ import 'package:web/web.dart' as web;
 import '../core/db.dart';
 import '../core/engine.dart';
 import '../core/mesh.dart';
+import '../core/tones.dart';
 
 /// Where this build's files live, such as `/v-abc/`. Empty while developing.
 const webBase = String.fromEnvironment('WEB_BASE');
@@ -122,12 +124,67 @@ Future<bool> overLockScreen(bool on) async => false;
 Future<bool> answeredOverLock() async => false;
 Future<void> stayAwake(bool on) async {}
 Future<void> setPip({required bool on, required bool leave, required bool muted, required (int, int) shape}) async {}
+/// Browsers on phones cannot.
+final canShare = (web.window.navigator as JSObject).getProperty<JSObject?>('mediaDevices'.toJS)?.hasProperty('getDisplayMedia'.toJS).toDart ?? false;
+
 Future<void> closePip() async {}
+Future<bool> screenService(bool on) async => true;
+
+final _sounds = <Tones, web.HTMLAudioElement>{};
+web.HTMLAudioElement? _playing;
+
+/// Browsers stay silent until someone has clicked on the page once.
+Future<void> playTone(Tones? t) async {
+  _playing?.pause();
+  if (t == null) return;
+  final a = _playing = _sounds[t] ??= web.HTMLAudioElement()
+    ..src = web.URL.createObjectURL(web.Blob([t.wav.toJS].toJS, web.BlobPropertyBag(type: 'audio/wav')))
+    ..loop = t.loop;
+  a.currentTime = 0;
+  await a.play().toDart.then((_) {}, onError: (_) {});
+}
+
+bool get canNotify => web.window.hasProperty('Notification'.toJS).toDart;
+bool get mayNotify => canNotify && web.Notification.permission == 'granted';
+Future<bool> askNotify() async => canNotify && (await web.Notification.requestPermission().toDart).toDart == 'granted';
+
+final _notices = <String, web.Notification>{};
+
+/// Shown by the computer itself. Nothing about it leaves this device.
+void notice(String title, String body, {required String tag, required void Function() open, bool stay = false}) {
+  if (!mayNotify) return;
+  unnotice(tag);
+  try {
+    final n = _notices[tag] = web.Notification(title, web.NotificationOptions(body: body, tag: tag, icon: '${webBase}icons/Icon-192.png', requireInteraction: stay));
+    n.onclick = ((web.Event _) {
+      web.window.focus();
+      n.close();
+      open();
+    }).toJS;
+  } catch (_) {
+    // Browsers on phones have them only for installed apps.
+  }
+}
+
+void unnotice(String tag) => _notices.remove(tag)?.close();
+
+/// Whether the page is in front of someone.
+bool get looking => web.document.hasFocus();
+
+bool get onAndroidWeb => web.window.navigator.userAgent.contains('Android');
+
+/// Through the app's own kind of address, which no other app gets to see on the
+/// way: it is named, and nothing happens where it is missing.
+void openInApp(String link) =>
+    web.window.location.href = 'intent://i#${link.split('#').last}#Intent;scheme=tacitly;package=io.github.yuvrajs01.tacitly;end';
+
 void onSystem(void Function(String what, Object? value) f) {}
 MeshTransport? bleTransport() => null;
 
 /// Tabs share one database, and only one may use it at a time.
 class Handover {
+  static void Function()? onDecline;
+  static Future<bool> decline() async => false;
   static Future<void> takeForUi(void Function() poke) async {
     final ch = web.BroadcastChannel('tacitly');
     ch.postMessage('taken'.toJS);

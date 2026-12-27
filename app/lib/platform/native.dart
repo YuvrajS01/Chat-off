@@ -15,6 +15,7 @@ import '../core/crypto.dart';
 import '../core/db.dart';
 import '../core/engine.dart';
 import '../core/mesh.dart';
+import '../core/tones.dart';
 
 Future<void> initCrypto() => fvod.init();
 
@@ -184,11 +185,38 @@ Future<void> setPip({required bool on, required bool leave, required bool muted,
   if (Platform.isAndroid) await _system.invokeMethod('pip', {'on': on, 'leave': leave, 'muted': muted, 'w': shape.$1, 'h': shape.$2}).catchError((_) {});
 }
 
+/// Plays a sound of the call where the call itself is heard: at the ear, on the
+/// loudspeaker or in headphones. Takes the place of the one before.
+Future<void> playTone(Tones? t) async {
+  if (!Platform.isAndroid) return;
+  await (t == null ? _system.invokeMethod('quiet') : _system.invokeMethod('tone', {'pcm': t.pcm, 'rate': Tones.rate, 'loop': t.loop})).catchError((_) {});
+}
+
+/// Android allows showing the screen only while a notice says so. False when it
+/// did not let us.
+Future<bool> screenService(bool on) async =>
+    Platform.isAndroid && (await _system.invokeMethod<bool>('screen', on).catchError((_) => false) ?? false);
+
+/// Notices of the browser. Phones have their own.
+bool get canNotify => false;
+bool get mayNotify => false;
+Future<bool> askNotify() async => false;
+void notice(String title, String body, {required String tag, required void Function() open, bool stay = false}) {}
+void unnotice(String tag) {}
+bool get looking => true;
+
+/// Hands an invite on to the installed app. Only from a browser.
+bool get onAndroidWeb => false;
+void openInApp(String link) {}
+
+/// Whether this device can show its screen to others.
+bool get canShare => Platform.isAndroid;
+
 Future<void> closePip() async {
   if (Platform.isAndroid) await _system.invokeMethod('closePip').catchError((_) {});
 }
 
-/// What the phone tells us: `pip`, `pipAction` and `unlocked`.
+/// What the phone tells us: `pip`, `pipAction`, `unlocked` and `screenEnded`.
 void onSystem(void Function(String what, Object? value) f) {
   if (Platform.isAndroid) _system.setMethodCallHandler((c) async => f(c.method, c.arguments));
 }
@@ -266,12 +294,21 @@ class Handover {
       if (q == 'release' && !ui) {
         await release();
         back.send('ok');
+      } else if (q == 'decline') {
+        onDecline?.call();
+        back.send('ok');
       } else {
         poke();
         back.send(ui ? 'ui' : 'bg');
       }
     });
   }
+
+  /// What to do when a call is declined from its notification.
+  static void Function()? onDecline;
+
+  /// True when a running copy of the app has taken care of it.
+  static Future<bool> decline() async => await _ask('decline') != null;
 
   /// The visible app always wins.
   static Future<void> takeForUi(void Function() poke) async {

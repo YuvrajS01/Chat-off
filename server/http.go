@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"crypto/hmac"
+	"encoding/json"
 	"errors"
 	"io"
 	"mime"
@@ -51,6 +52,7 @@ func (s *Server) Handler() http.Handler {
 	m := http.NewServeMux()
 	m.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "ok") })
 	m.HandleFunc("GET /ws", s.serveWS)
+	m.HandleFunc("GET /.well-known/assetlinks.json", s.assetLinks)
 	m.HandleFunc("POST /join", s.checkJoin)
 	m.HandleFunc("PUT /blob", s.putBlob)
 	m.HandleFunc("GET /blob/{id}", s.getBlob)
@@ -60,6 +62,21 @@ func (s *Server) Handler() http.Handler {
 		m.Handle("GET /", webApp(s.cfg.WebDir))
 	}
 	return m
+}
+
+// Tells Android that invite links to this server may open in the Tacitly app.
+// Only an app signed with the certificate named here gets them.
+func (s *Server) assetLinks(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "max-age=3600")
+	_ = json.NewEncoder(w).Encode([]any{map[string]any{
+		"relation": []string{"delegate_permission/common.handle_all_urls"},
+		"target": map[string]any{
+			"namespace":                "android_app",
+			"package_name":             "io.github.yuvrajs01.tacitly",
+			"sha256_cert_fingerprints": s.cfg.AppCerts,
+		},
+	}})
 }
 
 // Lets the sign-up form say whether a join code is needed, and whether it is
@@ -313,7 +330,7 @@ func webApp(dir string) http.Handler {
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Strict-Transport-Security", "max-age=31536000") // browsers ignore this on plain http
-		h.Set("Permissions-Policy", "camera=(self), microphone=(self), geolocation=(), payment=(), usb=(), serial=(), hid=(), midi=(), browsing-topics=()")
+		h.Set("Permissions-Policy", "camera=(self), microphone=(self), display-capture=(self), geolocation=(), payment=(), usb=(), serial=(), hid=(), midi=(), browsing-topics=()")
 		h.Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob: data:; font-src 'self' data:; connect-src 'self' blob: data:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'none'")
 		h.Set("Cache-Control", "no-cache")
 		// Each build asks for its files under its own /v-…/ address, so browsers

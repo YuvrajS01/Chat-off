@@ -13,6 +13,7 @@ import 'platform/platform.dart';
 import 'ui/add.dart';
 import 'ui/aside.dart';
 import 'ui/call.dart';
+import 'ui/dock.dart';
 import 'ui/home.dart';
 import 'ui/lock.dart';
 import 'ui/onboarding.dart';
@@ -121,9 +122,9 @@ class _TacitlyAppState extends State<TacitlyApp> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([App.i.themeMode, App.i.accent, App.i.textSize, App.i.contrast, App.i.still]),
+    listenable: Listenable.merge([App.i.themeMode, App.i.accent, App.i.textSize, App.i.contrast, App.i.still, if (kIsWeb) App.i.unread]),
     builder: (_, _) => MaterialApp(
-    themeMode: App.i.themeMode.value, title: 'Tacitly', navigatorKey: navigator, debugShowCheckedModeBanner: false, //
+    themeMode: App.i.themeMode.value, title: kIsWeb && App.i.unread.value > 0 ? '(${App.i.unread.value}) Tacitly' : 'Tacitly', navigatorKey: navigator, debugShowCheckedModeBanner: false, //
     theme: buildTheme(Brightness.light, App.i.accent.value, strong: App.i.contrast.value), darkTheme: buildTheme(Brightness.dark, App.i.accent.value, strong: App.i.contrast.value), //
     highContrastTheme: buildTheme(Brightness.light, App.i.accent.value, strong: true), highContrastDarkTheme: buildTheme(Brightness.dark, App.i.accent.value, strong: true),
     // See [Reveal], which does it instead.
@@ -134,7 +135,7 @@ class _TacitlyAppState extends State<TacitlyApp> {
       final system = MediaQuery.textScalerOf(c).scale(14) / 14;
       return Listener(onPointerDown: (e) => lastPointer = e.position, behavior: HitTestBehavior.translucent, child: MediaQuery(
         data: MediaQuery.of(c).copyWith(textScaler: App.i.textSize.value == 1 ? null : TextScaler.linear(system * App.i.textSize.value), disableAnimations: App.i.still.value ? true : null),
-        child: PipGate(child: Reveal(child: LockGate(child: CallAside(child: child!)))),
+        child: PipGate(child: WaitingGate(child: Reveal(child: LockGate(child: CallAside(child: child!))))),
       ));
     },
     home: switch (_phase) {

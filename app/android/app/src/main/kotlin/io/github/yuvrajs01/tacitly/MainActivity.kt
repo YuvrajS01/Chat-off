@@ -14,6 +14,10 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.drawable.Icon
+import android.hardware.display.DisplayManager
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -51,6 +55,66 @@ class MainActivity : FlutterActivity() {
                 PIP_ACTION -> system?.invokeMethod("pipAction", intent.getStringExtra("do"))
             }
         }
+    }
+
+    // The sounds of a call, such as the one while it rings on the other side.
+    private var tone: AudioTrack? = null
+
+    private fun quiet() {
+        val t = tone ?: return
+        tone = null
+        try {
+            t.pause()
+            t.flush()
+        } catch (_: Exception) {}
+        t.release()
+    }
+
+    /// Follows the call: to the ear, the loudspeaker or the headphones.
+    private fun play(pcm: ByteArray, rate: Int, loop: Boolean) {
+        quiet()
+        try {
+            val t = AudioTrack(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION_SIGNALLING)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build(),
+                AudioFormat.Builder().setSampleRate(rate)
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build(),
+                pcm.size, AudioTrack.MODE_STATIC, 0, // no session of its own
+            )
+            tone = t
+            t.write(pcm, 0, pcm.size)
+            if (loop) t.setLoopPoints(0, pcm.size / 2, -1)
+            t.play()
+        } catch (_: Exception) {
+            quiet() // A call without its sounds is still a call.
+        }
+    }
+
+    // While the screen is shared, Android makes a display for it. When that goes
+    // away, sharing was stopped from the status bar or by locking the phone.
+    private var shared = -1
+    private val displays = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(id: Int) {
+            val d = getSystemService(DisplayManager::class.java).getDisplay(id)
+            if (d?.name == "WebRTC_ScreenCapture") shared = id
+        }
+
+        override fun onDisplayChanged(id: Int) {}
+        override fun onDisplayRemoved(id: Int) {
+            if (id != shared) return
+            shared = -1
+            system?.invokeMethod("screenEnded", null)
+        }
+    }
+
+    private fun screen(on: Boolean, result: MethodChannel.Result) {
+        val manager = getSystemService(DisplayManager::class.java)
+        manager.unregisterDisplayListener(displays)
+        shared = -1
+        if (on) manager.registerDisplayListener(displays, Handler(Looper.getMainLooper()))
+        KeepAliveService.share(this, on) { result.success(it) }
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -113,6 +177,15 @@ class MainActivity : FlutterActivity() {
                     if (Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode) moveTaskToBack(true)
                     result.success(null)
                 }
+                "tone" -> {
+                    play(call.argument("pcm")!!, call.argument("rate")!!, call.argument("loop") ?: false)
+                    result.success(null)
+                }
+                "quiet" -> {
+                    quiet()
+                    result.success(null)
+                }
+                "screen" -> screen(call.arguments as Boolean, result)
                 "secureScreen" -> {
                     if (call.arguments as Boolean) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                     else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -236,6 +309,8 @@ class MainActivity : FlutterActivity() {
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         mesh?.stop()
         mesh = null
+        quiet()
+        getSystemService(DisplayManager::class.java).unregisterDisplayListener(displays)
         system = null
         try {
             unregisterReceiver(events)

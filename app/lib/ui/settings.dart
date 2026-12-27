@@ -91,7 +91,18 @@ class _SettingsState extends State<Settings> {
         _toggle('no_read', LucideIcons.checkCheck, 'Read receipts', 'Let people see when you have read their messages', inverted: true),
         _toggle('no_typing', LucideIcons.messageCircleMore, 'Typing indicator', 'Show when you are writing, and see when others are. Turning it off works both ways', inverted: true),
         _toggle('relay_only', LucideIcons.globeLock, 'Hide my internet address in calls', 'Direct calls show it to the other person, and it hints at your rough location. This sends calls through the server instead, with a little delay', also: (v) => App.i.calls.relayOnly = v),
-        if (isAndroid) _toggle('hide_preview', LucideIcons.bell, 'Hide notification content', 'Show only that a message arrived'),
+        if (canNotify)
+          Live(
+            query: () async => mayNotify && await e.db.get('notify') == '1',
+            builder: (c, on) => SwitchListTile(
+              secondary: icon(LucideIcons.bellRing), title: const Text('Notifications on this computer'), subtitle: const Text('Shown by your browser while this page is open. Nothing about them goes to anyone else'), //
+              value: on,
+              onChanged: (v) async {
+                if (!await App.i.setNotices(v) && c.mounted) toast(c, 'Your browser does not allow it for this page. You can change that beside the address');
+              },
+            ),
+          ),
+        if (isAndroid || canNotify) _toggle('hide_preview', LucideIcons.bell, 'Hide notification content', 'Show only that a message arrived'),
         if (isAndroid) ...[
           _toggle('lock', LucideIcons.fingerprint, 'Lock Tacitly', 'Ask for your fingerprint, face or screen lock after a minute away', may: (v) async => v || await App.i.prove(), also: (v) async {
             if (!await App.i.setLock(v) && context.mounted) toast(context, 'Set up a screen lock on this phone first');

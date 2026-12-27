@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 
 import 'crypto.dart';
+import 'emoji.dart';
 import 'engine.dart';
 import 'models.dart';
 
@@ -17,11 +18,14 @@ class _Leg {
   final renderer = RTCVideoRenderer();
   final early = <RTCIceCandidate>[]; // candidates that beat the description
   final outbox = <Map<String, dynamic>>[];
-  bool described = false, offered = false, connected = false, eased = false;
+  bool described = false, offered = false, connected = false;
   bool met = false; // was connected at least once
-  bool cam = true, mic = true; // what they say they are sending
+  bool cam = true, mic = true, screen = false; // what they say they are sending
+  RTCRtpSender? view; // carries our picture, once there has been one
+  (double, int)? tuned;
+  Future<void> line = Future.value(); // our offers, one after another
   int round = 0; // counts our offers, so that a late answer to an old one is noticed
-  DateTime? tried;
+  DateTime? tried, cheered;
   Timer? flush, gone, nudge;
 
   /// Was here, and is not just now.
@@ -29,7 +33,13 @@ class _Leg {
 }
 
 /// Someone else in the call.
-typedef Person = ({String uid, RTCVideoRenderer video, bool connected, bool met, bool cam, bool mic});
+///
+/// [cam] says that there is a picture to see, and [screen] that it is what is on
+/// their screen.
+typedef Person = ({String uid, RTCVideoRenderer video, bool connected, bool met, bool cam, bool mic, bool screen});
+
+/// Somebody who rings while we are in a call.
+typedef Waiting = ({String uid, bool video, String? group, int more});
 
 /// One call at a time, with up to four people connected directly to each other.
 class Calls extends ChangeNotifier {
@@ -46,6 +56,10 @@ class Calls extends ChangeNotifier {
 
   final _queue = <String, Future<void>>{};
 
+  /// Makes a connection. Tests have none to make.
+  @visibleForTesting
+  Future<RTCPeerConnection> Function(Map<String, dynamic>) connect = createPeerConnection;
+
   static const maxPeople = 4;
 
   final Engine engine;
@@ -54,7 +68,8 @@ class Calls extends ChangeNotifier {
   CallPhase phase = CallPhase.idle;
   String? chat;
   String? caller; // who is ringing us
-  bool video = false, micOn = true, cameraOn = false, speaker = false, relayOnly = false;
+  bool video = false; // began as a video call
+  bool micOn = true, cameraOn = false, sharing = false, speaker = false, relayOnly = false;
   bool front = true; // which camera
   bool _away = false; // the app is out of sight, where phones stop the camera
   String? error; // shown once, also during a call
@@ -64,7 +79,11 @@ class Calls extends ChangeNotifier {
 
   String? _id;
   bool _outgoing = false;
-  MediaStream? _stream;
+  MediaStream? _stream; // the microphone, and often the camera
+  MediaStreamTrack? _lens; // the camera, while it is on
+  MediaStream? _lensHome; // where it came from
+  MediaStream? _screen;
+  bool _shy = false; // answered without the camera
   Future<bool>? _media; // done once the camera and microphone are open
   String _callerDevice = '';
   List<String> _people = [];
@@ -90,15 +109,43 @@ class Calls extends ChangeNotifier {
 
   /// The people we are connected to, with their video.
   List<Person> get others => [
-    for (final l in _legs.values) (uid: l.uid, video: l.renderer, connected: l.connected, met: l.met, cam: l.cam, mic: l.mic),
+    for (final l in _legs.values) (uid: l.uid, video: l.renderer, connected: l.connected, met: l.met, cam: l.cam || l.screen, mic: l.mic, screen: l.screen),
   ];
+
+  /// Whether there is anything to look at, whatever kind of call it began as.
+  bool get pictures => cameraOn || sharing || _legs.values.any((l) => l.cam || l.screen);
+
+  /// Whether the microphone is open.
+  bool get open => _stream != null;
+
+  /// Tells one call from the next.
+  String? get id => _id;
+
+  /// Whether the device of anyone we call has begun to ring, and whether they
+  /// are in another call just now.
+  bool get rung => _rang.isNotEmpty;
+  bool onAnother = false;
+  final _rang = <String>{};
+
+  /// How the last call ended, for the sound it makes.
+  bool refused = false;
+
+  /// Small things people send each other during a call.
+  final cheers = StreamController<({String uid, String emoji})>.broadcast();
 
   void Function()? onRing;
   void Function(bool answered)? onStopRing;
 
+  /// Someone else rings while we are in a call, or has stopped doing so.
+  void Function(bool on)? onWaiting;
+
+  /// Asks the device for its screen before it is shared, and tidies up after.
+  Future<bool> Function()? askScreen;
+  void Function()? doneScreen;
+
   /// Never fails: a call must go on, or end, whether or not this gets through.
-  Future<void> _tell(String uid, String action, {String dev = '', Map<String, dynamic> more = const {}, bool ring = false}) =>
-      engine.signal(uid, {'c': _id, 'a': action, ...more}, dev: dev, ring: ring).catchError((Object e) => debugPrint('call: $e'));
+  Future<void> _tell(String uid, String action, {String dev = '', Map<String, dynamic> more = const {}, bool ring = false, String? call}) =>
+      engine.signal(uid, {'c': call ?? _id, 'a': action, ...more}, dev: dev, ring: ring).catchError((Object e) => debugPrint('call: $e'));
 
   Future<void> start(String chatId, {required bool withVideo}) async {
     if (phase != CallPhase.idle) return;
@@ -115,6 +162,7 @@ class Calls extends ChangeNotifier {
     _outgoing = true;
     _people = people;
     error = null;
+    refused = false;
     phase = CallPhase.calling;
     notifyListeners();
     if (!await (_media = openMedia())) return;
@@ -126,19 +174,42 @@ class Calls extends ChangeNotifier {
       });
     }
     _timeout = Timer(const Duration(seconds: 45), () {
-      if (_legs.isEmpty) hangUp();
+      if (_legs.isNotEmpty) return _leaveWord();
+      error = rung ? 'No answer.' : 'They couldn’t be reached. They will see that you called.';
+      hangUp();
     });
   }
 
-  Future<void> accept() async {
+  final _words = <String>{};
+
+  /// A ring is worth nothing late. Whoever has no device that got it finds a
+  /// missed call later instead.
+  void _leaveWord() {
+    if (!_outgoing) return;
+    for (final u in _people) {
+      if (_rang.contains(u) || _been.contains(u) || joined(u) || !_words.add(u)) continue;
+      final g = chat != null && chat!.startsWith('g:') ? chat : null;
+      unawaited(engine.signal(u, {'c': _id, 'a': 'missed', 'v': video ? 1 : 0, 'g': ?g}, keep: true).catchError((Object e) => debugPrint('call: $e')));
+    }
+  }
+
+  /// Picks up. Without [camera] a video call shows our name instead of our face,
+  /// and the camera is never opened.
+  Future<void> accept({bool camera = true}) async {
     if (phase != CallPhase.ringing) return;
     onStopRing?.call(true);
+    await _pickUp(camera: camera);
+  }
+
+  Future<void> _pickUp({required bool camera, Future<void>? after}) async {
+    _shy = !camera;
     _timeout?.cancel();
     _since = DateTime.now();
     phase = CallPhase.active;
     notifyListeners();
     unawaited(_tell(engine.uid, 'taken'));
-    if (!await (_media = openMedia())) return;
+    // The call before this one may still have the camera.
+    if (!await (_media = after == null ? openMedia() : after.then((_) => openMedia()))) return;
     // The caller may have vanished before we picked up.
     _timeout = Timer(const Duration(seconds: 45), () {
       if (_legs.isEmpty) hangUp();
@@ -157,9 +228,66 @@ class Calls extends ChangeNotifier {
     await _finish(missed: true);
   }
 
+  // ------------------------------------------------ someone else rings meanwhile
+
+  CallSignal? _next;
+  Timer? _nextGone;
+  Waiting? get waiting => switch (_next) {
+    null => null,
+    final s => (uid: s.uid, video: s.data['v'] == 1, group: s.data['g'] as String?, more: (s.data['with'] as List?)?.length ?? 0),
+  };
+
+  /// Keeps them ringing while we decide. They hear that we are talking.
+  void _hold(CallSignal s) {
+    _next = s;
+    final left = const Duration(seconds: 45) - DateTime.now().difference(s.sentAt);
+    _nextGone = Timer(left.isNegative ? Duration.zero : left, () => _release(missed: true));
+    unawaited(_tell(s.uid, 'wait', dev: s.device, call: s.data['c'] as String));
+    onWaiting?.call(true);
+    notifyListeners();
+  }
+
+  void _release({bool missed = false, bool tell = true}) {
+    final s = _next;
+    if (s == null) return;
+    _next = null;
+    _nextGone?.cancel();
+    onWaiting?.call(false);
+    notifyListeners();
+    if (missed) unawaited(engine.missedCall(s, tell: tell).catchError((Object e) => debugPrint('call: $e')));
+  }
+
+  void declineWaiting() {
+    final s = _next;
+    if (s == null) return;
+    final call = s.data['c'] as String;
+    unawaited(_tell(engine.uid, 'taken', call: call));
+    unawaited(_tell(s.uid, 'decline', dev: s.device, call: call));
+    _release(missed: true, tell: false);
+  }
+
+  /// Ends the call we are in and picks up the other one.
+  Future<void> answerWaiting() async {
+    final s = _next;
+    if (s == null) return;
+    if (phase == CallPhase.active || phase == CallPhase.calling) {
+      for (final u in [..._people]) {
+        unawaited(_tell(u, 'end'));
+      }
+    }
+    _next = null;
+    _nextGone?.cancel();
+    onWaiting?.call(false);
+    // Nobody hears of the moment in between, so the page simply goes on.
+    final closing = _finish(missed: startedAt == null, silent: true);
+    _begin(s, s.data['g'] as String?);
+    await _pickUp(camera: true, after: closing);
+  }
+
   Future<void> hangUp() async {
     if (phase == CallPhase.idle) return;
     if (phase == CallPhase.ringing) return decline();
+    _leaveWord();
     // Not waited for. Without a connection that would keep us in the call.
     for (final u in [..._people]) {
       unawaited(_tell(u, 'end'));
@@ -344,43 +472,237 @@ class Calls extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Whether others can see us just now.
-  bool get _seen => cameraOn && !_away && !_starved;
+  /// Whether others can see our face just now.
+  bool get _seen => cameraOn && !_away && !_starved && !sharing;
   bool _starved = false; // the browser has stopped the camera
 
   /// Tells the others whether to expect sound and picture, so that they see our
   /// face or name instead of a frozen or black picture.
   void _say([_Leg? to]) {
     for (final l in to == null ? _legs.values : [to]) {
-      if (l.connected) unawaited(_tell(l.uid, 'now', dev: l.device, more: {'cam': _seen ? 1 : 0, 'mic': micOn ? 1 : 0}));
+      if (l.connected) unawaited(_tell(l.uid, 'now', dev: l.device, more: {'cam': _seen ? 1 : 0, 'mic': micOn ? 1 : 0, 'scr': sharing ? 1 : 0}));
     }
-  }
-
-  void _shutter() {
-    for (final t in _stream?.getVideoTracks() ?? const <MediaStreamTrack>[]) {
-      t.enabled = cameraOn && !_away;
-    }
-    _say();
-    notifyListeners();
   }
 
   /// The app went out of sight, or came back. Our camera never runs unseen.
   void hidden(bool away) {
     if (_away == away) return;
     _away = away;
-    if (video && _stream != null) _shutter();
+    if (_lens == null) return;
+    _lens!.enabled = !away;
+    _say();
+    notifyListeners();
   }
 
+  /// What the others get to see: our screen, or else our face.
+  MediaStreamTrack? get _picture => _screen?.getVideoTracks().firstOrNull ?? _lens;
+
+  /// Sends that to everyone, whatever they got before.
+  Future<void> _cast() async {
+    for (final l in _legs.values.toList()) {
+      try {
+        await _castTo(l);
+      } catch (e) {
+        debugPrint('cast: $e'); // That connection has just been closed.
+      }
+    }
+  }
+
+  Future<void> _castTo(_Leg l) async {
+    final t = _picture;
+    if (l.view case final v?) {
+      await v.replaceTrack(t);
+      l.tuned = null;
+      return _tune(l);
+    }
+    if (t == null) return;
+    l.view = await l.pc.addTrack(t, _stream!);
+    // The first picture on this connection has to be agreed on. Only the side
+    // that made the first offer makes any, so that two never meet halfway.
+    if (l.offered) return _offer(l);
+    if (l.described) await _tell(l.uid, 'restart', dev: l.device, more: {'v': 1});
+  }
+
+  /// How much of our picture goes to each: as much as the number of people allows.
+  Future<void> _tune(_Leg l) async {
+    final v = l.view;
+    if (v == null || !l.connected || _picture == null) return;
+    final many = _legs.length > 1;
+    // A phone's screen has far more dots than anyone can tell apart in a call.
+    final want = sharing ? (kIsWeb ? 1.0 : 1.5, many ? 1200000 : 2500000) : (_sharp && many ? 2.0 : 1.0, many ? 800000 : 2500000);
+    if (l.tuned == want) return;
+    l.tuned = want;
+    try {
+      final p = v.parameters;
+      for (final e in p.encodings ?? const <RTCRtpEncoding>[]) {
+        e
+          ..scaleResolutionDownBy = want.$1
+          ..maxBitrate = want.$2;
+      }
+      await v.setParameters(p);
+    } catch (e) {
+      debugPrint('tune: $e'); // Only costs bandwidth.
+    }
+  }
+
+  void _tuneAll() {
+    for (final l in _legs.values.toList()) {
+      unawaited(_tune(l));
+    }
+  }
+
+  Map<String, dynamic> get _view {
+    _sharp = _people.length == 1;
+    return {
+      'facingMode': front ? 'user' : 'environment', 'frameRate': 30,
+      // In a group each person's video is sent several times over.
+      if (_sharp) ...{'width': 1280, 'height': 720} else ...{'width': 640, 'height': 360},
+    };
+  }
+
+  bool _turning = false; // the camera or the screen is being switched
+
+  /// Turns the camera on or off. Off means off: its light goes out too. Works in
+  /// a voice call as well, which others then see us in.
   Future<void> toggleCamera() async {
-    if (!video) return;
-    cameraOn = !cameraOn;
-    _shutter();
+    if (_turning || _stream == null || sharing) return;
+    _turning = true;
+    try {
+      cameraOn ? await _closeCamera() : await _openCamera();
+    } finally {
+      _turning = false;
+    }
+  }
+
+  Future<void> _openCamera() async {
+    final call = _id;
+    try {
+      final s = await navigator.mediaDevices.getUserMedia({'audio': false, 'video': _view});
+      if (_id != call) return await _stop(s);
+      _useCamera(s, s.getVideoTracks().first);
+    } catch (e) {
+      debugPrint('camera: $e');
+      if (_id != call) return;
+      error = 'The camera can’t be used. Check that Tacitly is allowed to, and that no other app has it.';
+      return notifyListeners();
+    }
+    // Nobody holds a phone to their ear to be seen.
+    if (!kIsWeb && !speaker) {
+      speaker = true;
+      await Helper.setSpeakerphoneOnButPreferBluetooth();
+    }
+    notifyListeners();
+    await _cast();
+    _say();
+  }
+
+  void _useCamera(MediaStream home, MediaStreamTrack t) {
+    final call = _id;
+    _lens = t..enabled = !_away;
+    _lensHome = home;
+    local.srcObject = home;
+    cameraOn = true;
+    _starved = false;
+    if (!kIsWeb) return;
+    // Browsers on phones stop the camera when another app is opened.
+    void starve(bool on) {
+      if (_id != call || _lens != t || _starved == on) return;
+      _starved = on;
+      _say();
+    }
+
+    t
+      ..onMute = (() => starve(true))
+      ..onUnMute = (() => starve(false));
+  }
+
+  Future<void> _closeCamera() async {
+    final t = _lens, home = _lensHome;
+    cameraOn = false;
+    _lens = _lensHome = null;
+    _say();
+    notifyListeners();
+    await _cast(); // Nothing may still be using it.
+    if (_lens == null && _localReady) local.srcObject = null;
+    await _dropLens(t, home);
+  }
+
+  Future<void> _dropLens(MediaStreamTrack? t, MediaStream? home) async {
+    if (t == null || home == null) return;
+    if (home != _stream) return _stop(home).catchError((Object e) => debugPrint('stop: $e'));
+    try {
+      await home.removeTrack(t);
+      await t.stop();
+    } catch (e) {
+      debugPrint('stop: $e');
+    }
+  }
+
+  bool _camAfter = false; // turn the camera back on after sharing
+
+  /// Shows everyone our screen in place of our face, until we stop.
+  Future<void> share() async {
+    if (_turning || sharing || startedAt == null || _stream == null) return;
+    _turning = true;
+    final call = _id;
+    MediaStream? s;
+    try {
+      if (!(await askScreen?.call() ?? true)) return;
+      try {
+        s = await navigator.mediaDevices.getDisplayMedia({'video': kIsWeb ? {'frameRate': 15} : true, 'audio': false});
+      } catch (e) {
+        debugPrint('screen: $e'); // They thought better of it.
+      }
+      final t = s?.getVideoTracks().firstOrNull;
+      if (_id != call || t == null) {
+        await _stop(s);
+        return doneScreen?.call();
+      }
+      _camAfter = cameraOn;
+      if (cameraOn) await _closeCamera();
+      if (_id != call) {
+        await _stop(s);
+        return doneScreen?.call();
+      }
+      _screen = s;
+      sharing = true;
+      // Browsers and phones have a button of their own to stop it.
+      t.onEnded = () {
+        if (_screen == s) stopSharing();
+      };
+      notifyListeners();
+      await _cast();
+      _say();
+    } finally {
+      _turning = false;
+    }
+  }
+
+  Future<void> stopSharing() async {
+    final s = _screen;
+    if (s == null) return;
+    _screen = null;
+    sharing = false;
+    _say();
+    notifyListeners();
+    await _cast();
+    await _stop(s).catchError((Object e) => debugPrint('stop: $e'));
+    doneScreen?.call();
+    if (_camAfter && !cameraOn && !_turning && phase == CallPhase.active) await toggleCamera();
+  }
+
+  /// Sends a little something that floats up on everyone's screen.
+  void cheer(String emoji) {
+    cheers.add((uid: engine.uid, emoji: emoji));
+    for (final l in _legs.values) {
+      if (l.connected) unawaited(_tell(l.uid, 'cheer', dev: l.device, more: {'e': emoji}));
+    }
   }
 
   Future<void> flipCamera() async {
-    final t = _stream?.getVideoTracks();
-    if (t == null || t.isEmpty) return;
-    front = await Helper.switchCamera(t.first);
+    final t = _lens;
+    if (t == null) return;
+    front = await Helper.switchCamera(t);
     notifyListeners(); // Only our own face is shown as in a mirror.
   }
 
@@ -398,79 +720,43 @@ class Calls extends ChangeNotifier {
         await local.initialize();
         _localReady = true;
       }
-      final stream = await navigator.mediaDevices.getUserMedia({
-        'audio': true,
-        'video': video ? {
-          'facingMode': 'user', 'frameRate': 30,
-          // In a group each person's video is sent several times over.
-          if (_people.length > 1) ...{'width': 640, 'height': 360} else ...{'width': 1280, 'height': 720},
-        } : false,
-      });
+      final see = video && !_shy;
+      MediaStream? stream;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({'audio': true, 'video': see ? _view : false});
+      } catch (_) {
+        if (!see || _id != call) rethrow;
+        // No camera, or not allowed. Talking still works.
+        stream = await navigator.mediaDevices.getUserMedia({'audio': true, 'video': false});
+        error = 'Your camera can’t be used, so they only hear you.';
+      }
       if (_id != call) {
         // Hung up while the camera was opening. It must not stay on.
         await _stop(stream);
         return false;
       }
       _stream = stream;
-      local.srcObject = stream;
-      _sharp = video && _people.length == 1;
       // Muting may have been quicker than the microphone.
       for (final t in stream.getAudioTracks()) {
         t.enabled = micOn;
       }
-      cameraOn = video;
-      front = true;
-      _starved = false;
+      if (stream.getVideoTracks().firstOrNull case final t?) _useCamera(stream, t);
       if (!kIsWeb) {
         speaker = video;
         // Headphones that are already connected come before the loudspeaker.
         await (speaker ? Helper.setSpeakerphoneOnButPreferBluetooth() : Helper.setSpeakerphoneOn(false));
-      } else if (stream.getVideoTracks().firstOrNull case final t?) {
-        // Browsers on phones stop the camera when another app is opened.
-        void starve(bool on) {
-          if (_id != call || _starved == on) return;
-          _starved = on;
-          _say();
-        }
-
-        t
-          ..onMute = (() => starve(true))
-          ..onUnMute = (() => starve(false));
       }
       notifyListeners();
       return true;
     } catch (_) {
       if (_id != call) return false;
-      error = video ? 'Allow the camera and microphone to make video calls.' : 'Allow the microphone to make calls.';
+      error = video && !_shy ? 'Allow the camera and microphone to make video calls.' : 'Allow the microphone to make calls.';
       await hangUp();
       return false;
     }
   }
 
   bool _sharp = false; // the camera was opened for one other person
-
-  /// A picture made for one person is too much to send to several.
-  Future<void> _ease() async {
-    if (!_sharp || _legs.length < 2) return;
-    for (final l in _legs.values.toList()) {
-      if (l.eased || !l.connected) continue;
-      l.eased = true;
-      try {
-        for (final s in await l.pc.getSenders()) {
-          if (s.track?.kind != 'video') continue;
-          final p = s.parameters;
-          for (final e in p.encodings ?? const <RTCRtpEncoding>[]) {
-            e
-              ..scaleResolutionDownBy = 2
-              ..maxBitrate = 800000;
-          }
-          await s.setParameters(p);
-        }
-      } catch (e) {
-        debugPrint('ease: $e'); // Only costs bandwidth.
-      }
-    }
-  }
 
   Future<_Leg?> _leg(String uid, String device, {String? key}) async {
     // Connecting first would leave the other side without our sound and picture.
@@ -481,7 +767,7 @@ class Calls extends ChangeNotifier {
     // never added get the relay's instead, when there is one.
     final canRelay = servers.any((s) => '${s['urls']}'.contains('turn'));
     final stranger = !((await engine.peer(uid))?.isContact ?? false);
-    final pc = await createPeerConnection({
+    final pc = await connect({
       'iceServers': servers,
       'sdpSemantics': 'unified-plan',
       'bundlePolicy': 'max-bundle',
@@ -493,8 +779,15 @@ class Calls extends ChangeNotifier {
     }
     final l = _legs[uid] = _Leg(uid, device, pc, key ?? newId());
     await l.renderer.initialize();
-    for (final t in _stream?.getTracks() ?? const <MediaStreamTrack>[]) {
+    l.cam = video;
+    for (final t in _stream?.getAudioTracks() ?? const <MediaStreamTrack>[]) {
       await pc.addTrack(t, _stream!);
+    }
+    if (_picture case final t? when _stream != null) {
+      l.view = await pc.addTrack(t, _stream!);
+    } else if (key == null) {
+      // Room for a picture, theirs now or ours later.
+      await pc.addTransceiver(kind: RTCRtpMediaType.RTCRtpMediaTypeVideo, init: RTCRtpTransceiverInit(direction: TransceiverDirection.RecvOnly));
     }
     pc
       ..onTrack = (e) {
@@ -534,9 +827,9 @@ class Calls extends ChangeNotifier {
           startedAt ??= DateTime.now();
           _waits.remove(uid)?.cancel();
           if (_adding == uid) _adding = null;
-          if (!micOn || video && !_seen) _say(l);
+          if (!micOn || sharing || video != _seen) _say(l);
           notifyListeners();
-          unawaited(_ease());
+          _tuneAll();
         } else if (s == RTCPeerConnectionState.RTCPeerConnectionStateDisconnected || s == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
           l.connected = false;
           _watch(l, 40);
@@ -599,11 +892,20 @@ class Calls extends ChangeNotifier {
     if (_people.isEmpty) return _finish(missed: startedAt == null);
     // Those we rang ourselves may still answer.
     final early = DateTime.now().difference(_since) < const Duration(seconds: 45);
+    _tuneAll();
     if (_legs.isEmpty && !(early && (_outgoing || startedAt == null))) return hangUp();
     notifyListeners();
   }
 
-  Future<void> _offer(_Leg l, {bool restart = false}) async {
+  Future<void> _offer(_Leg l, {bool restart = false}) {
+    final turn = l.line.then((_) async {
+      if (_legs[l.uid] == l) await _makeOffer(l, restart);
+    });
+    l.line = turn.catchError((Object _) {});
+    return turn;
+  }
+
+  Future<void> _makeOffer(_Leg l, bool restart) async {
     l
       ..offered = true
       ..tried = DateTime.now();
@@ -628,6 +930,12 @@ class Calls extends ChangeNotifier {
   Future<void> _signal(CallSignal s) async {
     final d = s.data, action = d['a'], from = s.uid;
     if (action == 'ring') return _ring(s);
+    if (action == 'missed') return engine.missedCall(s);
+    if (_next case final n? when n.data['c'] == d['c'] && d['c'] != _id) {
+      if (from == engine.uid && action == 'taken') _release();
+      if (from == n.uid && action == 'end') _release(missed: true);
+      return;
+    }
     if (d['c'] != _id || phase == CallPhase.idle) return;
     if (from == engine.uid) {
       // Another of our own devices picked up or declined.
@@ -635,6 +943,7 @@ class Calls extends ChangeNotifier {
       return;
     }
     if (!_people.contains(from)) return;
+    if (action == 'accept' || action == 'decline' || action == 'busy') _rang.add(from);
 
     switch (action) {
       case 'accept':
@@ -713,14 +1022,28 @@ class Calls extends ChangeNotifier {
         notifyListeners();
       case 'restart':
         final l = _legs[from];
-        if (l != null && l.device == s.device) await _again(l);
+        // Asked for by hand when they have a picture to add, else to mend things.
+        if (l != null && l.device == s.device) await (d['v'] == 1 && l.offered ? _offer(l) : _again(l));
       case 'now':
         final l = _legs[from];
         if (l == null || l.device != s.device) return;
         l
           ..cam = d['cam'] != 0
-          ..mic = d['mic'] != 0;
+          ..mic = d['mic'] != 0
+          ..screen = d['scr'] == 1;
         notifyListeners();
+      case 'rung' || 'wait':
+        if (phase != CallPhase.calling) return;
+        _rang.add(from);
+        onAnother = action == 'wait' && _people.length == 1;
+        notifyListeners();
+      case 'cheer':
+        final l = _legs[from], e = d['e'];
+        if (l == null || l.device != s.device || e is! String || e.isEmpty || e.length > 16 || !onlyEmoji(e)) return;
+        final now = DateTime.now();
+        if (l.cheered != null && now.difference(l.cheered!) < const Duration(milliseconds: 120)) return;
+        l.cheered = now;
+        cheers.add((uid: from, emoji: e));
       case 'decline' || 'busy' || 'end':
         final l = _legs[from];
         if (l != null && action != 'end' && l.device != s.device) return;
@@ -732,8 +1055,11 @@ class Calls extends ChangeNotifier {
           error = action == 'busy' ? '$name is on another call.' : '$name can’t join now.';
           return notifyListeners();
         }
-        if (action == 'busy' && _people.length == 1) error = 'They are on another call.';
-        if (phase == CallPhase.ringing && from == caller) return _finish(missed: true);
+        if (action != 'end' && _people.length == 1) {
+          refused = true;
+          error = action == 'busy' ? 'They are on another call.' : 'They can’t talk right now.';
+        }
+        if (phase == CallPhase.ringing && from == caller) return _finish(missed: true, tell: true);
         await _left(from);
     }
   }
@@ -770,7 +1096,7 @@ class Calls extends ChangeNotifier {
     final d = s.data;
     final g = d['g'] as String?;
     final late = DateTime.now().difference(s.sentAt) > const Duration(seconds: 50);
-    if (late) return engine.logCall(g ?? s.uid, outgoing: false, missed: true, video: d['v'] == 1);
+    if (late) return engine.missedCall(s);
     if (s.uid == engine.uid) return;
     if (phase != CallPhase.idle) {
       if (d['c'] == _id) return phase == CallPhase.active && _been.contains(s.uid) ? _rejoin(s) : null;
@@ -786,13 +1112,23 @@ class Calls extends ChangeNotifier {
         return accept();
       }
       if (phase == CallPhase.calling && g == null && chat == s.uid) return;
+      if (_next?.data['c'] == d['c']) return;
+      final known = g != null || ((await engine.peer(s.uid))?.isContact ?? false);
+      if (phase == CallPhase.idle) return _ring(s); // Ours has just ended.
+      // One at a time, and not from someone we only know from this call.
+      if (known && phase != CallPhase.ringing && _next == null) return _hold(s);
       await engine.signal(s.uid, {'c': d['c'], 'a': 'busy'}, dev: s.device);
-      return engine.logCall(g ?? s.uid, outgoing: false, missed: true, video: d['v'] == 1);
+      return engine.missedCall(s);
     }
     _begin(s, g);
-    onRing?.call();
-    _timeout = Timer(const Duration(seconds: 45), () => _finish(missed: true));
+    _announce(s);
     notifyListeners();
+  }
+
+  void _announce(CallSignal s) {
+    unawaited(_tell(s.uid, 'rung', dev: s.device));
+    onRing?.call();
+    _timeout = Timer(const Duration(seconds: 45), () => _finish(missed: true, tell: true));
   }
 
   void _begin(CallSignal s, String? g) {
@@ -804,6 +1140,7 @@ class Calls extends ChangeNotifier {
     chat = g ?? s.uid;
     video = d['v'] == 1;
     error = null;
+    refused = false;
     _people = [
       for (final p in (d['people'] as List).take(maxPeople))
         if (p != engine.uid) p as String,
@@ -844,12 +1181,16 @@ class Calls extends ChangeNotifier {
   /// Everything is taken away at once, so that a call that begins while this
   /// one is still closing keeps its own.
   Future<void> _closeMedia() async {
-    final legs = [..._legs.values], stream = _stream;
+    final legs = [..._legs.values], streams = {_stream, _lensHome, _screen}.nonNulls.toList(), shared = _screen != null;
     _legs.clear();
-    _stream = null;
+    _stream = _lensHome = _screen = null;
+    _lens = null;
     _media = null;
     if (_localReady) local.srcObject = null;
-    await _stop(stream).catchError((Object e) => debugPrint('stop: $e'));
+    for (final s in streams) {
+      await _stop(s).catchError((Object e) => debugPrint('stop: $e'));
+    }
+    if (shared) doneScreen?.call();
     for (final l in legs) {
       await _close(l);
     }
@@ -873,26 +1214,42 @@ class Calls extends ChangeNotifier {
     _asked.clear();
     if (_agreed?.isCompleted == false) _agreed!.complete(false);
     _agreed = null;
-    _sharp = cameraOn = false;
-    micOn = true;
+    _sharp = cameraOn = sharing = _shy = _camAfter = _starved = false;
+    onAnother = false;
+    _rang.clear();
+    _words.clear();
+    micOn = front = true;
   }
 
-  Future<void> _finish({bool missed = false, bool log = true}) async {
+  /// [silent] when another call takes its place at once.
+  Future<void> _finish({bool missed = false, bool log = true, bool silent = false, bool tell = false}) async {
     if (phase == CallPhase.idle) return;
-    onStopRing?.call(false);
-    final c = chat!;
+    if (!silent) onStopRing?.call(false);
+    final c = chat!, id = _id!;
     final secs = startedAt == null ? 0 : DateTime.now().difference(startedAt!).inSeconds;
     final out = _outgoing, v = video;
     _reset();
     final closing = _closeMedia();
-    notifyListeners();
+    if (!silent) {
+      // Whoever was waiting for us now simply rings.
+      final n = _next;
+      if (n != null) {
+        _next = null;
+        _nextGone?.cancel();
+        onWaiting?.call(false);
+        _begin(n, n.data['g'] as String?);
+        _announce(n);
+      }
+      notifyListeners();
+    }
     await closing;
-    if (log) await engine.logCall(c, outgoing: out, missed: missed, seconds: secs, video: v);
+    if (log) await engine.logCall(c, outgoing: out, missed: missed, seconds: secs, video: v, id: id, tell: tell);
   }
 
   @override
   void dispose() {
     _sub.cancel();
+    cheers.close();
     _closeMedia();
     super.dispose();
   }

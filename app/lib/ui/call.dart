@@ -9,6 +9,8 @@ import 'package:material_ui/material_ui.dart';
 import '../app.dart';
 import '../core/calls.dart';
 import '../core/models.dart';
+import 'dock.dart';
+import 'glass.dart';
 import 'people.dart' show NobodyYet;
 import 'stage.dart';
 import 'theme.dart';
@@ -32,6 +34,7 @@ class _CallScreenState extends State<CallScreen> {
   final _strangers = <String>{};
   Timer? _tick;
   bool _bare = false; // nothing but the pictures
+  String? _call; // which one this is, as another may take its place
 
   @override
   void initState() {
@@ -45,6 +48,7 @@ class _CallScreenState extends State<CallScreen> {
   }
 
   Future<void> _load() async {
+    _call = c.id;
     if (c.chat == null) return;
     final k = await App.i.engine.chat(c.chat!);
     _title = k?.title ?? '';
@@ -75,6 +79,14 @@ class _CallScreenState extends State<CallScreen> {
         ..popUntil((r) => r == us || r.isFirst)
         ..pop(); // Not maybePop, which our PopScope would refuse.
       return;
+    }
+    if (c.id != _call) {
+      // The next one has begun, without a page of its own.
+      Navigator.of(context).popUntil((r) => r == ModalRoute.of(context) || r.isFirst);
+      _names.clear();
+      _strangers.clear();
+      _bare = false;
+      _load();
     }
     _learn();
     setState(() {});
@@ -134,7 +146,7 @@ class _CallScreenState extends State<CallScreen> {
 
   String get _state {
     if (c.phase == CallPhase.ringing) return c.video ? 'Incoming video call' : 'Incoming call';
-    if (c.phase == CallPhase.calling) return 'Ringing…';
+    if (c.phase == CallPhase.calling) return c.onAnother ? 'On another call. Still ringing…' : (c.rung ? 'Ringing…' : 'Calling…');
     if (c.startedAt == null) return 'Connecting…';
     if (c.others.isEmpty) return 'Ringing…';
     if (c.others.every((o) => !o.connected)) return 'Reconnecting…';
@@ -148,7 +160,7 @@ class _CallScreenState extends State<CallScreen> {
     child: Theme(
       data: buildTheme(Brightness.dark, App.i.accent.value),
       child: Builder(builder: (ctx) {
-        final people = c.others, showVideo = c.video && people.any((p) => p.met);
+        final people = c.others, showVideo = c.pictures && people.any((p) => p.met);
         return AnnotatedRegion<SystemUiOverlayStyle>(value: SystemUiOverlayStyle.light, child: Scaffold(
           backgroundColor: showVideo ? Colors.black : Tone.night.side,
           body: showVideo ? _seen(ctx, people) : _heard(ctx, people),
@@ -164,7 +176,7 @@ class _CallScreenState extends State<CallScreen> {
     // With a screen reader there is no telling that a tap would bring them back.
     final bare = _bare && !q.accessibleNavigation && people.every((p) => p.connected);
     final time = q.disableAnimations ? Duration.zero : const Duration(milliseconds: 220);
-    final top = q.viewPadding.top + 60, low = q.viewPadding.bottom + 84;
+    final top = q.viewPadding.top + 60, low = q.viewPadding.bottom + 88;
     final side = EdgeInsets.only(left: q.viewPadding.left, right: q.viewPadding.right);
     Widget chrome(Widget child) => IgnorePointer(ignoring: bare, child: ExcludeSemantics(excluding: bare, child: ExcludeFocus(excluding: bare, child: AnimatedOpacity(opacity: bare ? 0 : 1, duration: time, child: child))));
     return MediaQuery.withClampedTextScaling(
@@ -188,8 +200,8 @@ class _CallScreenState extends State<CallScreen> {
           ])),
         ),
         Positioned(
-          left: side.left, right: side.right, bottom: q.viewPadding.bottom, height: 84, //
-          child: chrome(Center(child: Row(mainAxisSize: MainAxisSize.min, spacing: 18, children: _controls(named: false)))),
+          left: side.left, right: side.right, bottom: q.viewPadding.bottom, height: 88, //
+          child: chrome(CallDock(onAdd: _adding)),
         ),
         AnimatedPositioned(
           duration: time, curve: Curves.easeOutCubic, //
@@ -199,13 +211,16 @@ class _CallScreenState extends State<CallScreen> {
             child: Padding(
               // Clear of the camera hole, for our own picture at least.
               padding: EdgeInsets.only(top: bare && people.length > 1 ? q.viewPadding.top : 0),
-              child: Stage(people: people, name: _name, tag: _tag),
+              child: Stage(people: people, name: _name, tag: _tag, bare: bare),
             ),
           ),
         ),
+        Positioned.fill(child: Cheers(name: _name)),
       ]),
     );
   }
+
+  VoidCallback? get _adding => !_shut && c.canAdd ? _add : null;
 
   Widget? _adder() {
     // Not above the lock, where it would show who you know.
@@ -231,36 +246,55 @@ class _CallScreenState extends State<CallScreen> {
           if (people.length > 1 || people.any((p) => !p.mic || p.met && !p.connected))
             Padding(padding: const EdgeInsets.fromLTRB(24, 12, 24, 0), child: Text([for (final p in people) _line(p)].join('\n'), textAlign: TextAlign.center, style: x.bodySmall)),
           const Spacer(flex: 3),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 0, 12, 28),
-            child: Wrap(spacing: 22, runSpacing: 12, alignment: WrapAlignment.center, children: c.phase == CallPhase.ringing ? _ringing() : _controls()),
-          ),
+          if (c.phase == CallPhase.ringing) ...[
+            Wrap(spacing: 10, runSpacing: 8, alignment: WrapAlignment.center, children: [
+              if (c.video) _soft(LucideIcons.videoOff, 'Answer without camera', () => c.accept(camera: false)),
+              if (!_shut && !_group && c.caller != null) _soft(LucideIcons.messageCircle, 'Reply', () => _reply(ctx)),
+            ]),
+            const SizedBox(height: 30),
+            const Padding(padding: EdgeInsets.fromLTRB(24, 0, 24, 34), child: AnswerKeys()),
+          ] else
+            Padding(padding: const EdgeInsets.only(bottom: 20), child: SizedBox(height: 88, child: CallDock(onAdd: _adding))),
         ]),
       ),
       if (_canLeave) Positioned(left: 12, top: top + 10, child: Tool('Back to chats', LucideIcons.minimize2, () => App.i.callAside.value = true, color: Colors.white)),
       if (_adder() case final add?) Positioned(right: 12, top: top + 10, child: add),
-      if (c.video && c.cameraOn && c.phase != CallPhase.ringing) Positioned(right: 16, top: top + 60, width: 104, height: 148, child: const SelfView(radius: 14)),
+      if (c.cameraOn && c.phase != CallPhase.ringing) Positioned(right: 14, top: top + (c.startedAt == null ? 12 : 64), width: 96, height: 136, child: const SelfView(radius: 14, small: true)),
       if (kIsWeb)
         // Browsers play sound only through an element on the page.
         for (final p in people) Positioned(key: ObjectKey(p.video), left: 0, top: 0, width: 1, height: 1, child: RTCVideoView(p.video)),
+      Positioned.fill(child: Cheers(name: _name)),
     ]);
   }
 
   String _line(Person p) => '${_tag(p.uid)}${!p.connected && p.met ? ', reconnecting' : !p.mic ? ', muted' : ''}';
 
-  static final _end = Tone.night.stop;
+  Widget _soft(IconData i, String label, VoidCallback f) => Squish(
+    to: .95,
+    child: TextButton.icon(
+      onPressed: f, icon: Icon(i, size: 17), label: Text(label), //
+      style: TextButton.styleFrom(foregroundColor: Colors.white, backgroundColor: Colors.white.withValues(alpha: .1), shape: const StadiumBorder(), padding: const EdgeInsets.symmetric(horizontal: 18), minimumSize: const Size(48, 46)),
+    ),
+  );
 
-  List<Widget> _ringing() => [
-    _Btn(LucideIcons.phoneOff, 'Decline', c.decline, bg: _end, fg: Colors.white),
-    _Btn(c.video ? LucideIcons.video : LucideIcons.phone, 'Answer', c.accept, bg: Colors.white, fg: Colors.black),
-  ];
-
-  List<Widget> _controls({bool named = true}) => [
-    _Btn(c.micOn ? LucideIcons.mic : LucideIcons.micOff, c.micOn ? 'Mute' : 'Unmute', c.toggleMic, on: !c.micOn, named: named),
-    if (c.video) _Btn(c.cameraOn ? LucideIcons.video : LucideIcons.videoOff, c.cameraOn ? 'Camera off' : 'Camera on', c.toggleCamera, on: !c.cameraOn, named: named),
-    if (!kIsWeb) _Btn(LucideIcons.volume2, 'Speaker', c.toggleSpeaker, on: c.speaker, named: named),
-    _Btn(LucideIcons.phoneOff, 'End', c.hangUp, bg: _end, fg: Colors.white, named: named),
-  ];
+  /// Declines, and says why.
+  Future<void> _reply(BuildContext ctx) async {
+    const own = 'Write something else';
+    final to = c.caller!, call = c.id;
+    final s = await pickOne(ctx, const [
+      Pick(LucideIcons.clock, 'Can’t talk now. I’ll call you back.', 'Can’t talk now. I’ll call you back.'),
+      Pick(LucideIcons.footprints, 'On my way!', 'On my way!'),
+      Pick(LucideIcons.messageCircleQuestionMark, 'Can’t talk now. What’s up?', 'Can’t talk now. What’s up?'),
+      Pick(LucideIcons.pencil, own, own),
+    ]);
+    if (s == null || c.id != call || c.phase != CallPhase.ringing) return;
+    await c.decline();
+    if (s != own) {
+      await App.i.engine.sendText(to, s);
+    } else {
+      App.i.onOpenChat?.call(to);
+    }
+  }
 }
 
 /// Picks someone to bring into the call, or back into it.
@@ -384,23 +418,4 @@ class _Rings extends CustomPainter {
 
   @override
   bool shouldRepaint(_Rings o) => false;
-}
-
-class _Btn extends StatelessWidget {
-  const _Btn(this.icon, this.label, this.onTap, {this.on = false, this.bg, this.fg, this.named = true});
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-  final bool on, named;
-  final Color? bg, fg;
-  @override
-  Widget build(BuildContext context) {
-    final button = IconButton.filled(
-      style: IconButton.styleFrom(backgroundColor: bg ?? (on ? Colors.white : Tone.night.fill), foregroundColor: fg ?? (on ? Colors.black : Colors.white), minimumSize: const Size(56, 56)),
-      onPressed: onTap, tooltip: named ? null : label, //
-      icon: Icon(icon, size: 22, semanticLabel: named ? label : null),
-    );
-    // With the name written below, a tooltip would only cover it.
-    return named ? Column(mainAxisSize: MainAxisSize.min, children: [button, const SizedBox(height: 6), ExcludeSemantics(child: Text(label, style: Theme.of(context).textTheme.labelSmall))]) : button;
-  }
 }

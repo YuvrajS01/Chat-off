@@ -67,6 +67,10 @@ class Engine {
   Stream<String> get changes => _changes.stream;
   Stream<CallSignal> get calls => _calls.stream;
 
+  /// Calls nobody here answered, as they are noted down.
+  Stream<({String chat, bool video})> get unanswered => _missed.stream;
+  final _missed = StreamController<({String chat, bool video})>.broadcast();
+
   /// People somebody brought into the call we are in. Until it ends they may
   /// send us what a call needs, and nothing else, without being contacts.
   final callGuests = <String>{};
@@ -148,6 +152,7 @@ class Engine {
     if (_drafts.isNotEmpty || _unsent.isNotEmpty) await _saveDrafts().catchError((_) {});
     await _changes.close();
     await _calls.close();
+    await _missed.close();
     await _incoming.close();
     await _typing.close();
     await db.close();
@@ -2241,17 +2246,37 @@ class Engine {
   // -------------------------------------------------------------------- calls
 
   /// Call setup messages are worthless late, so they expire instead of queueing.
-  Future<void> signal(String to, Json data, {String dev = '', bool ring = false}) => _act(
-    () => _job(to, {'t': 'call', 'ts': now, ...data}, dev: dev, wake: ring ? 'call' : '', expires: now + 45000),
+  /// Except with [keep], for what is still worth knowing tomorrow.
+  Future<void> signal(String to, Json data, {String dev = '', bool ring = false, bool keep = false}) => _act(
+    () => _job(to, {'t': 'call', 'ts': now, ...data}, dev: dev, wake: ring ? 'call' : '', expires: keep ? null : now + 45000),
   );
 
-  Future<void> logCall(String chat, {required bool outgoing, required bool missed, int seconds = 0, bool video = false}) => _act(() async {
+  /// Notes a call down. With its [id] it is noted only once, however many times
+  /// and ways we hear of it. [tell] when nobody here chose not to answer.
+  Future<void> logCall(String chat, {required bool outgoing, required bool missed, int seconds = 0, bool video = false, String? id, DateTime? at, bool tell = false}) => _act(() async {
+    final row = id == null ? newId() : 'c:$id', ts = at?.millisecondsSinceEpoch ?? now;
+    if (id != null && await db.one('SELECT 1 FROM msgs WHERE id=?', [row]) != null) return;
     await db.run('INSERT INTO msgs(id,chat,sender,ts,kind,body,status) VALUES(?,?,?,?,?,?,?)', [
-      newId(), chat, outgoing ? uid : (chat.startsWith('g:') ? '' : chat), now, 'call', //
+      row, chat, outgoing ? uid : (chat.startsWith('g:') ? '' : chat), ts, 'call', //
       jsonEncode({'missed': missed ? 1 : 0, 'secs': seconds, 'video': video ? 1 : 0}), missed && !outgoing ? 0 : 3,
     ]);
-    await db.run('UPDATE chats SET last=? WHERE id=?', [now, chat]);
+    await db.run('UPDATE chats SET last=max(last,?) WHERE id=?', [ts, chat]);
+    if (tell) _missed.add((chat: chat, video: video));
   });
+
+  /// Someone called and got no answer: from a ring that came too late, or from
+  /// the word they left because nothing of ours could be reached.
+  Future<void> missedCall(CallSignal s, {bool tell = true}) async {
+    final g = s.data['g'];
+    if (s.uid == uid) return;
+    if (g is String) {
+      final k = await group(g);
+      if (k == null || !k.has(s.uid) || !k.has(uid)) return;
+    } else if ((await peer(s.uid))?.isContact != true) {
+      return;
+    }
+    await logCall(g is String ? g : s.uid, outgoing: false, missed: true, video: s.data['v'] == 1, id: s.data['c'] as String, at: s.sentAt, tell: tell);
+  }
 
   Future<List<Json>> iceServers() async =>
       [for (final i in (await relay!.request({'t': 'ice'}))['ice'] as List? ?? const []) i as Json];

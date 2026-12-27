@@ -1,12 +1,14 @@
 import 'dart:async';
 
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart' hide Shortcuts;
 
 import '../app.dart';
 import '../core/marks.dart';
 import '../core/models.dart';
+import '../platform/platform.dart';
 import 'about.dart';
 import 'add.dart';
 import 'calls.dart';
@@ -627,6 +629,7 @@ class _ChatListState extends State<ChatList> {
         ),
         const _StatusLine(),
         const _SavePhrase(),
+        const _AllowNotices(),
       ],
     );
     return Live(
@@ -759,6 +762,40 @@ class _StatusLineState extends State<_StatusLine> {
 const _small = ButtonStyle(minimumSize: WidgetStatePropertyAll(Size(0, 38)), padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 14)));
 
 /// Asks once there is something to lose, and again a week after "Later".
+/// Offers to show what arrives while another page or program is in front.
+class _AllowNotices extends StatelessWidget {
+  const _AllowNotices();
+  @override
+  Widget build(BuildContext context) => Live(
+    query: () async {
+      final e = App.i.engine;
+      return kIsWeb && canNotify && await e.db.get('notify') == null && await e.db.one('SELECT 1 AS x FROM chats LIMIT 1') != null;
+    },
+    builder: (c, ask) => !ask
+        ? const SizedBox.shrink()
+        : Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+            child: Notice(LucideIcons.bellRing, 'Hear about new messages and calls while you do something else?', children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Row(children: [
+                  FilledButton(
+                    style: _small,
+                    onPressed: () async {
+                      final on = await App.i.setNotices(true);
+                      if (!on && c.mounted) toast(c, 'Your browser does not allow it for this page. You can change that beside the address');
+                    },
+                    child: const Text('Turn on'),
+                  ),
+                  const SizedBox(width: 6),
+                  TextButton(style: _small, onPressed: () => App.i.setNotices(false), child: const Text('No thanks')),
+                ]),
+              ),
+            ]),
+          ),
+  );
+}
+
 class _SavePhrase extends StatelessWidget {
   const _SavePhrase();
   @override

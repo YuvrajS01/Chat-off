@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -50,5 +51,24 @@ func TestWebAppServesCompressedCopies(t *testing.T) {
 		if c.path == "/app.js" && (w.Header().Get("Content-Type") != "text/javascript; charset=utf-8" || w.Header().Get("Vary") == "") {
 			t.Errorf("%s: headers %v", c.path, w.Header())
 		}
+	}
+}
+
+func TestAppMayOpenInviteLinks(t *testing.T) {
+	s := &Server{cfg: Config{AppCerts: list(officialCert)}}
+	w := httptest.NewRecorder()
+	s.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/.well-known/assetlinks.json", nil))
+	var got []struct {
+		Relation []string
+		Target   struct {
+			Package string   `json:"package_name"`
+			Certs   []string `json:"sha256_cert_fingerprints"`
+		}
+	}
+	if err := json.NewDecoder(w.Body).Decode(&got); err != nil || w.Code != 200 || w.Header().Get("Content-Type") != "application/json" {
+		t.Fatalf("%d %v", w.Code, err)
+	}
+	if len(got) != 1 || got[0].Target.Package != "io.github.yuvrajs01.tacitly" || len(got[0].Target.Certs) != 1 || len(got[0].Target.Certs[0]) != 95 {
+		t.Errorf("%+v", got)
 	}
 }

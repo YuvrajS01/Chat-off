@@ -33,7 +33,11 @@ type Config struct {
 	TrustProxy   bool
 	AllowOrigins []string
 	WebDir       string
+	AppCerts     []string // which signatures of the Android app may open invite links
 }
+
+// The certificate of the app on the project's releases page.
+const officialCert = "C9:FF:28:69:8C:1E:0B:17:33:56:BB:4A:81:5E:FC:FF:E7:4A:2F:C0:FC:DD:F0:3F:83:82:CF:26:17:00:18:B8"
 
 func env(k, def string) string {
 	if v := os.Getenv(k); v != "" {
@@ -85,6 +89,7 @@ func main() {
 		TrustProxy:   env("TACITLY_TRUST_PROXY", "") == "1",
 		AllowOrigins: list(env("TACITLY_ORIGINS", "")),
 		WebDir:       env("TACITLY_WEB_DIR", ""),
+		AppCerts:     list(env("TACITLY_APP_CERT", officialCert)),
 	}
 
 	if *health {

@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../app.dart';
 import '../core/models.dart';
@@ -76,6 +77,13 @@ class Welcome extends StatelessWidget {
         style: x.bodyLarge!.copyWith(color: t.quiet, fontSize: 16, height: 1.5),
       ),
       const SizedBox(height: 26),
+      // Someone who has the app wants the invite there, not here.
+      if (from != null && onAndroidWeb) ...[
+        FilledButton.icon(onPressed: () => openInApp(from.link), icon: const Mark(size: 16, color: Colors.white), label: const Text('Open in the Tacitly app')),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(onPressed: () => attempt(context, () => launchUrl(Uri.parse('https://github.com/YuvrajS01/tacitly/releases/latest'), mode: LaunchMode.externalApplication)), icon: const Icon(LucideIcons.download, size: 16), label: const Text('Get the app')),
+        Padding(padding: const EdgeInsets.fromLTRB(0, 22, 0, 12), child: Text('Or use it here in your browser', textAlign: TextAlign.center, style: x.bodySmall)),
+      ],
       FilledButton(onPressed: linkFirst ? toLink : toCreate, child: linkFirst ? link : create),
       const SizedBox(height: 8),
       OutlinedButton(onPressed: linkFirst ? toCreate : toLink, child: linkFirst ? create : link),
