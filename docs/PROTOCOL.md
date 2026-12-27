@@ -38,6 +38,22 @@ and it is dropped unless the text really contains it. It gets past a muted chat 
 `tacitly-live-v1|<json>`, padded, sealed as in step 3 and sent with `live`. Recipients check the signature, that `r` and `to` are
 themselves, that `at` is within five minutes, and that the sender is a contact or in the group. It shows for six seconds.
 
+**Calls** are set up with messages of type `call`, `{c: call id, a: action}`: `ring`, `accept`, `offer`, `answer`, `ice`, `restart`,
+`decline`, `busy`, `taken`, `end`. They expire after 45 seconds. Everyone connects to everyone, four people at most, and WebRTC
+encrypts sound and picture with keys whose fingerprints travel in these messages.
+
+Bringing a contact into a call that is under way:
+1. The one adding sends `{a: add, u, n}` to each device in the call. `n` is what the new person calls themselves, never a nickname.
+2. Each answers `{a: added, u, ok}`. They count an `add` only from a device they are connected to, and only one at a time.
+   No answer within ten seconds means an older version, and then nobody is added.
+3. The new person gets a `ring` with `with: [{u, n}]`, the others in the call. That list counts only from a contact, and is shown before
+   answering. A group's name or id is not passed on.
+4. They send `accept` with `x: 1` to everyone. Without the mark theirs is an older version, and the call to them ends.
+5. `{a: unadd, u}` takes it back when they decline or do not answer.
+
+Until the call ends, people in it who are not contacts may send each other `call` messages and nothing more. Their media goes through the
+server's call relay when it has one, as for group members who are not contacts.
+
 Files use AES-256-CTR with a fresh key; the key and the SHA-256 of the ciphertext travel in the message.
 Backups use AES-256-GCM with a key derived from the phrase (`tacitly-backup-v1`).
 

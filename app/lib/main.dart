@@ -104,7 +104,7 @@ class _TacitlyAppState extends State<TacitlyApp> {
     }
     final e = App.i.calls.error;
     final c = navigator.currentContext;
-    if (!busy && e != null && c != null) {
+    if (e != null && c != null && (!busy || App.i.calls.startedAt != null)) {
       App.i.calls.error = null;
       WidgetsBinding.instance.addPostFrameCallback((_) => toast(c, e));
     }

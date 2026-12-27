@@ -38,10 +38,15 @@ class _CallAsideState extends State<CallAside> {
     if (on && _tick == null) {
       _tick = Timer.periodic(const Duration(seconds: 1), (_) => mounted ? setState(() {}) : null);
       _title = '';
-      if (c.chat != null) App.i.engine.chat(c.chat!).then((k) => mounted ? setState(() => _title = k?.title ?? '') : null);
+      if (c.chat != null) App.i.engine.chat(c.chat!).then((k) => mounted && (c.guests.isEmpty || c.others.isEmpty) ? setState(() => _title = k?.title ?? '') : null);
     } else if (!on) {
       _tick?.cancel();
       _tick = null;
+    }
+    // People may have been brought in, and whoever it began with may have left.
+    final there = c.others;
+    if (on && c.guests.isNotEmpty && there.isNotEmpty) {
+      c.nameOf(there.first.uid).then((n) => mounted ? setState(() => _title = there.length == 1 ? n : '$n +${there.length - 1}') : null);
     }
     setState(() {});
   }
@@ -82,7 +87,7 @@ class _CallAsideState extends State<CallAside> {
                       clipBehavior: Clip.antiAlias, //
                       decoration: BoxDecoration(color: Colors.black, borderRadius: BorderRadius.circular(14), boxShadow: Tone.night.shadow),
                       foregroundDecoration: BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border.all(color: Colors.white.withValues(alpha: .28))),
-                      child: IgnorePointer(child: RTCVideoView(seen.video, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover)),
+                      child: IgnorePointer(child: RTCVideoView(seen.video, key: ObjectKey(seen.video), objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover)),
                     ),
                   ),
                 ),
@@ -90,7 +95,7 @@ class _CallAsideState extends State<CallAside> {
             if (on && kIsWeb)
               // Browsers play sound only through an element on the page.
               for (final p in people)
-                if (p.uid != seen?.uid) Positioned(left: 0, top: 0, width: 1, height: 1, child: RTCVideoView(p.video)),
+                if (p.uid != seen?.uid) Positioned(key: ObjectKey(p.video), left: 0, top: 0, width: 1, height: 1, child: RTCVideoView(p.video)),
           ]),
         ),
       ),

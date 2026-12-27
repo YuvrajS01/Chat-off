@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app.dart';
 import '../core/calls.dart';
+import 'people.dart' show NobodyYet;
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -26,6 +27,7 @@ class _CallScreenState extends State<CallScreen> {
   String _title = '';
   bool _group = false;
   final _names = <String, String>{};
+  final _strangers = <String>{};
   Timer? _tick;
 
   @override
@@ -35,6 +37,7 @@ class _CallScreenState extends State<CallScreen> {
     App.i.callAside.addListener(_aside);
     _tick = Timer.periodic(const Duration(seconds: 1), (_) => mounted ? setState(() {}) : null);
     _load();
+    _learn();
   }
 
   Future<void> _load() async {
@@ -57,16 +60,59 @@ class _CallScreenState extends State<CallScreen> {
     if (!mounted) return;
     if (c.phase == CallPhase.idle) {
       c.removeListener(_update);
-      if (!widget.overLock) Navigator.of(context).pop(); // Not maybePop, which our PopScope would refuse.
+      if (widget.overLock) return;
+      // The list of people to add may be open above us.
+      final us = ModalRoute.of(context);
+      Navigator.of(context)
+        ..popUntil((r) => r == us || r.isFirst)
+        ..pop(); // Not maybePop, which our PopScope would refuse.
       return;
     }
-    for (final o in c.others) {
-      if (!_names.containsKey(o.uid)) {
-        _names[o.uid] = '';
-        App.i.engine.peer(o.uid).then((p) => mounted ? setState(() => _names[o.uid] = p?.label ?? '') : null);
-      }
-    }
+    _learn();
     setState(() {});
+  }
+
+  void _learn() {
+    for (final u in {...c.people, ...c.guests.keys}) {
+      if (_names.containsKey(u)) continue;
+      _names[u] = '';
+      c.nameOf(u).then((n) => mounted ? setState(() => _names[u] = n) : null);
+      App.i.engine.peer(u).then((p) => mounted && p?.isContact != true ? setState(() => _strangers.add(u)) : null);
+    }
+  }
+
+  String _name(String u) => _names[u] ?? '';
+
+  /// Someone we have not added goes by the name that whoever brought them gave.
+  String _tag(String u) {
+    final g = c.guests[u];
+    if (g == null || g.by == App.i.engine.uid || !_strangers.contains(u)) return _name(u);
+    return g.first ? '${_name(u)}, not in your contacts' : '${_name(u)}, added by ${_name(g.by)}';
+  }
+
+  /// Who the call is with. One between two that has grown is named after everyone.
+  String get _with {
+    final there = [for (final o in c.others) _name(o.uid)];
+    return _group || there.length < 2 ? (_group || there.isEmpty || c.guests.isEmpty ? _title : there.first) : _list(there);
+  }
+
+  static String _list(List<String> n) => n.length < 2 ? n.join() : '${n.sublist(0, n.length - 1).join(', ')} and ${n.last}';
+
+  /// Who is on the way, or already there while it rings.
+  String? get _news {
+    if (c.phase == CallPhase.ringing) return c.guests.isEmpty ? null : 'Already in the call: ${_list([for (final u in c.guests.keys) _name(u)])}';
+    final u = c.expected;
+    if (u == null) return null;
+    final by = c.guests[u]?.by;
+    return by == App.i.engine.uid ? 'Ringing ${_name(u)}…' : '${_name(by ?? '')} is adding ${_name(u)}';
+  }
+
+  Future<void> _add() async {
+    final who = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => _AddToCall({...c.people})));
+    if (who == null) return;
+    // What it is called may have changed since, or have been somebody else's word.
+    _names.remove(who);
+    await c.add(who);
   }
 
   @override
@@ -102,15 +148,18 @@ class _CallScreenState extends State<CallScreen> {
             SafeArea(
               child: Column(children: [
                 const SizedBox(height: 20),
-                if (!showVideo) ...[const Spacer(flex: 2), _Face(_title, id: c.chat ?? c.caller ?? '', group: _group, waiting: c.startedAt == null), const SizedBox(height: 52)],
+                if (!showVideo) ...[const Spacer(flex: 2), _Face(_group || people.isEmpty ? _title : _name(people.first.uid), id: _group || people.isEmpty ? c.chat ?? c.caller ?? '' : people.first.uid, group: _group, waiting: c.startedAt == null), const SizedBox(height: 52)],
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 24),
-                  child: Text(_title, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: showVideo ? x.titleMedium : x.headlineSmall),
+                  // Clear of our own picture in the corner.
+                  padding: EdgeInsets.symmetric(horizontal: showVideo ? 128 : 24),
+                  child: Text(_with, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: showVideo ? x.titleMedium : x.headlineSmall),
                 ),
                 const SizedBox(height: 4),
                 Semantics(liveRegion: c.phase != CallPhase.active, child: Text(_state, style: x.bodyMedium!.copyWith(color: showVideo ? Colors.white : Tone.night.quiet, fontFeatures: const [FontFeature.tabularFigures()]))),
+                if (_news case final news?)
+                  Padding(padding: EdgeInsets.fromLTRB(showVideo ? 128 : 24, 10, showVideo ? 128 : 24, 0), child: Semantics(liveRegion: true, child: Text(news, textAlign: TextAlign.center, style: x.bodyMedium!.copyWith(color: Colors.white)))),
                 if (!showVideo && people.length > 1)
-                  Padding(padding: const EdgeInsets.only(top: 12), child: Text(people.map((p) => _names[p.uid] ?? '').join(', '), style: x.bodySmall)),
+                  Padding(padding: const EdgeInsets.fromLTRB(24, 12, 24, 0), child: Text(people.map((p) => _tag(p.uid)).join('\n'), textAlign: TextAlign.center, style: x.bodySmall)),
                 const Spacer(flex: 3),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(12, 0, 12, 32),
@@ -152,7 +201,7 @@ class _CallScreenState extends State<CallScreen> {
             key: ObjectKey(p.video),
             child: Stack(fit: StackFit.expand, children: [
               RTCVideoView(p.video, objectFit: people.length == 1 && k.maxWidth > k.maxHeight ? RTCVideoViewObjectFit.RTCVideoViewObjectFitContain : RTCVideoViewObjectFit.RTCVideoViewObjectFitCover),
-              if (people.length > 1) Positioned(left: 14, bottom: 14, child: Text(_names[p.uid] ?? '', style: const TextStyle(color: Colors.white, shadows: [Shadow(blurRadius: 6)]))),
+              if (people.length > 1) Positioned(left: 14, bottom: 14, right: 14, child: Text(_tag(p.uid), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, shadows: [Shadow(blurRadius: 6)]))),
             ]),
           ),
       ],
@@ -171,8 +220,49 @@ class _CallScreenState extends State<CallScreen> {
     if (c.video) _Btn(c.cameraOn ? LucideIcons.video : LucideIcons.videoOff, c.cameraOn ? 'Camera off' : 'Camera on', c.toggleCamera, on: !c.cameraOn),
     if (c.video && !kIsWeb) _Btn(LucideIcons.switchCamera, 'Flip', c.flipCamera),
     if (!kIsWeb) _Btn(LucideIcons.volume2, 'Speaker', c.toggleSpeaker, on: c.speaker),
+    // Not above the lock, where it would show who you know.
+    if (!widget.overLock && c.addingNow)
+      _Btn(LucideIcons.userX, 'Cancel', c.stopAdding)
+    else if (!widget.overLock && c.canAdd)
+      _Btn(LucideIcons.userPlus, 'Add', _add),
     _Btn(LucideIcons.phoneOff, 'End', c.hangUp, bg: _end, fg: Colors.white),
   ];
+}
+
+/// Picks a contact to bring into the call.
+class _AddToCall extends StatelessWidget {
+  const _AddToCall(this.there);
+  final Set<String> there;
+  @override
+  Widget build(BuildContext context) => Panel(title: 'Add to call', children: [
+    Live(
+      query: () => App.i.engine.peers('contact'),
+      builder: (c, all) {
+        final can = [for (final p in all) if (!there.contains(p.uid)) p];
+        if (all.isEmpty) return const NobodyYet();
+        final quiet = Theme.of(c).textTheme.bodySmall;
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (can.isEmpty)
+            Padding(padding: const EdgeInsets.all(20), child: Text('Everyone you have added is already here.', style: quiet))
+          else ...[
+            Group(title: 'People', children: [
+              for (final p in can)
+                // On its own, or a single person would melt into the heading for screen readers.
+                Semantics(
+                  container: true, button: true, //
+                  child: ListTile(
+                    leading: Avatar(p.label, id: p.uid, size: 38), title: Text(p.label, maxLines: 1, overflow: TextOverflow.ellipsis), //
+                    subtitle: p.about.isEmpty ? null : Text(p.about, maxLines: 1, overflow: TextOverflow.ellipsis),
+                    onTap: () => Navigator.pop(c, p.uid),
+                  ),
+                ),
+            ]),
+            Padding(padding: const EdgeInsets.fromLTRB(20, 4, 20, 20), child: Text('Everyone in the call sees their name, and they see everyone’s. They don’t see any of your messages.', style: quiet)),
+          ],
+        ]);
+      },
+    ),
+  ]);
 }
 
 /// The other person. While we wait for an answer, thin rings spread from them.

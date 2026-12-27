@@ -282,7 +282,7 @@ class App with WidgetsBindingObserver {
       return calls.accept();
     }
     await overLockScreen(true);
-    await Notices.call(engine, calls.caller!, video: calls.video);
+    await Notices.call(engine, calls.caller!, video: calls.video, more: calls.guests.length);
   }
 
   bool _aliveMesh = false, _aliveCall = false;
@@ -412,7 +412,7 @@ class App with WidgetsBindingObserver {
         if (a == 'ring' && DateTime.now().difference(s.sentAt).inSeconds < 45) {
           // Opening the app from here answers with the screen, not this copy.
           await en.db.set('ringing', jsonEncode({'u': s.uid, 'd': s.device, 'm': s.data, 'at': s.sentAt.millisecondsSinceEpoch}));
-          await Notices.call(en, s.uid, video: s.data['v'] == 1);
+          await Notices.call(en, s.uid, video: s.data['v'] == 1, more: (s.data['with'] as List?)?.length ?? 0);
         } else if (a == 'end' || a == 'taken') {
           // Only whoever rings can stop, and only we can have answered.
           final on = await en.db.getJson('ringing');
@@ -524,14 +524,15 @@ class Notices {
     if (isAndroid) await _n.cancel(id: _id(chat));
   }
 
-  static Future<void> call(Engine e, String from, {required bool video}) async {
+  static Future<void> call(Engine e, String from, {required bool video, int more = 0}) async {
     if (!isAndroid) return;
     final hide = await e.db.get('hide_preview') != null;
     final who = hide ? 'Tacitly' : (await e.peer(from))?.label ?? 'Someone';
     await _n.show(
       id: _callId,
       title: who,
-      body: video ? 'Incoming video call' : 'Incoming call',
+      // Nobody should answer to people they did not expect.
+      body: '${video ? 'Incoming video call' : 'Incoming call'}${more == 0 ? '' : more == 1 ? ', with 1 other person' : ', with $more other people'}',
       notificationDetails: NotificationDetails(
         android: AndroidNotificationDetails(
           'calls', 'Calls',

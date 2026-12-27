@@ -107,6 +107,7 @@ The app explains all of this too, under **Settings → How Tacitly works**.
 **Call**
 
 - **Voice and video calls**, for up to four people. They go directly between devices when they can.
+- **Add someone** while you talk. The others see who is coming, and the new person sees who is there before answering.
 - **Step out of a call** to read or write, and step back in.
 - **A calls page** to call back and see what you missed.
 
@@ -222,7 +223,7 @@ A few more things worth knowing:
 - **Typing indicators** pass through the server as they happen and are never stored. It cannot read them, but someone
   watching it could notice when you are writing. Turn them off in Settings and nothing is sent.
 - **Calls** usually connect directly, which shows your internet address to the other person. You can turn that
-  off in Settings. With group members you have not added yourself, calls go through the server when it offers that.
+  off in Settings. With people you have not added yourself, calls go through the server when it offers that.
 - **Notifications** on Android go through Google, which learns that one happened but not what it says. If you
   install a [UnifiedPush](https://unifiedpush.org) app, Tacitly uses that instead.
 - **The web version** is sent by the server each time you open it, so you are trusting the server to send

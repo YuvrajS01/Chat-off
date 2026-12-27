@@ -50,6 +50,18 @@ class _NoCamera extends Calls {
   }
 }
 
+/// In a call with [here], without any real connection.
+class _InCall extends Calls {
+  _InCall(super.engine, this.here);
+  final Set<String> here;
+  @override
+  bool isHere(String uid, String device) => here.contains(uid);
+  @override
+  bool joined(String uid) => here.contains(uid);
+  @override
+  Future<bool> openMedia() async => true;
+}
+
 void main() {
   late TestServer s;
   setUpAll(initCrypto);
@@ -220,6 +232,114 @@ void main() {
     await evil(m, v.uid, ring({'people': [m.uid, mum.uid], 'ts': 1000}));
     await until(() => c.phase == CallPhase.ringing, 'rings');
     expect([c.caller, c.chat, got.single.data['people']], [m.uid, m.uid, [m.uid]]);
+  });
+
+  test('only someone in the call can bring others into it', () async {
+    final v = await join(s, 'V'), m = await join(s, 'M'), n = await join(s, 'N'), o = await join(s, 'O');
+    await befriend(v, m);
+    await befriend(m, n);
+    final here = <String>{}, c = _InCall(v, here), got = <CallSignal>[], back = <CallSignal>[];
+    addTearDown(c.dispose);
+    v.calls.listen(got.add);
+    m.calls.listen(back.add);
+    final id = newId();
+    Json call(String a, Json more) => {'t': 'call', 'ts': DateTime.now().millisecondsSinceEpoch, 'c': id, 'a': a, ...more};
+    await evil(m, v.uid, call('ring', {'v': 1}));
+    await until(() => c.phase == CallPhase.ringing, 'rings');
+    c.phase = CallPhase.active;
+
+    // Not connected to us, so not in the call.
+    await evil(m, v.uid, call('add', {'u': n.uid, 'n': 'N'}));
+    await nap();
+    expect([back, c.people, v.callGuests], [isEmpty, [m.uid], isEmpty]);
+    // Nobody we do not know can reach the call by themselves.
+    await evil(n, v.uid, call('accept', {'x': 1}));
+    await evil(n, v.uid, call('add', {'u': o.uid, 'n': 'O'}));
+    await nap();
+    expect(got.where((s) => s.uid == n.uid), isEmpty);
+
+    here.add(m.uid);
+    // Not a person, ourselves, and a name made to mislead.
+    await evil(m, v.uid, call('add', {'u': 'x', 'n': 'N'}));
+    await evil(m, v.uid, call('add', {'u': v.uid, 'n': 'N'}));
+    await until(() => back.length == 1, 'refused');
+    expect([back.last.data['ok'], c.people], [0, [m.uid]]);
+    await evil(m, v.uid, call('add', {'u': n.uid, 'n': '\u202e\u200bN'}));
+    await until(() => back.length == 2, 'agreed');
+    expect([back.last.data['ok'], c.people, c.guests[n.uid]!.name, c.guests[n.uid]!.by], [1, [m.uid, n.uid], 'N', m.uid]);
+    // One at a time, or the two would not know of each other.
+    await evil(m, v.uid, call('add', {'u': o.uid, 'n': 'O'}));
+    await until(() => back.length == 3, 'one at a time');
+    expect([back.last.data['ok'], c.people.length], [0, 2]);
+
+    // The guest may now send what a call needs, and only that.
+    await evil(n, v.uid, call('restart', {}));
+    await until(() => got.any((s) => s.uid == n.uid), 'let through');
+    await evil(n, v.uid, {'t': 'pin', 'id': newId()});
+    await evil(n, v.uid, call('ring', {'c': newId(), 'v': 1}));
+    await nap();
+    expect([(await v.peer(n.uid))?.isContact ?? false, await v.chat(n.uid), got.where((s) => s.uid == n.uid && s.data['a'] == 'ring')], [false, null, isEmpty]);
+    // Another in the call cannot take back what is not theirs, but whoever brought them can.
+    await evil(n, v.uid, call('unadd', {'u': n.uid}));
+    await nap();
+    expect(c.people, contains(n.uid));
+    await evil(m, v.uid, call('unadd', {'u': n.uid}));
+    await until(() => c.people.length == 1, 'taken back');
+    expect(v.callGuests, isEmpty);
+  });
+
+  test('an older version is noticed when someone is brought in', () async {
+    final a = await join(s, 'A'), b = await join(s, 'B'), n = await join(s, 'N');
+    await befriend(a, b);
+    await befriend(a, n);
+    final c = _InCall(a, {b.uid}), atN = <CallSignal>[], atB = <CallSignal>[];
+    addTearDown(c.dispose);
+    n.calls.listen(atN.add);
+    b.calls.listen(atB.add);
+    await c.start(b.uid, withVideo: false);
+    await until(() => atB.isNotEmpty, 'rings');
+    final id = atB.first.data['c'];
+    Json call(String x, [Json more = const {}]) => {'t': 'call', 'ts': DateTime.now().millisecondsSinceEpoch, 'c': id, 'a': x, ...more};
+    c
+      ..phase = CallPhase.active
+      ..startedAt = DateTime.now();
+    // Whoever is in the call says nothing, as 0.5.0 would.
+    await c.add(n.uid);
+    expect(c.error, contains('B may need to update'));
+    expect([c.people, a.callGuests, atN], [[b.uid], isEmpty, isEmpty], reason: 'nobody was rung');
+    // They agree, but the new person's version does not know how to join.
+    c.error = null;
+    final adding = c.add(n.uid);
+    await until(() => atB.where((s) => s.data['a'] == 'add').length == 2, 'asked');
+    expect(atN, isEmpty, reason: 'not before everyone agreed');
+    await evil(b, a.uid, call('added', {'u': n.uid, 'ok': 1}));
+    await adding;
+    await until(() => atN.isNotEmpty, 'rings');
+    expect([atN.single.data['with'], atN.single.data['g']], [[{'u': b.uid, 'n': 'B'}], null]);
+    await evil(n, a.uid, call('accept'));
+    await until(() => c.error != null, 'noticed');
+    expect(c.error, 'N has to update Tacitly to join this call.');
+    await until(() => atN.any((s) => s.data['a'] == 'end') && atB.any((s) => s.data['a'] == 'unadd' && s.data['u'] == n.uid), 'everyone knows');
+    expect([c.people, c.phase], [[b.uid], CallPhase.active], reason: 'the call goes on');
+  });
+
+  test('a ring says who is there, and a stranger cannot use that', () async {
+    final v = await join(s, 'V'), m = await join(s, 'M'), n = await join(s, 'N'), x = await join(s, 'X');
+    await befriend(v, m);
+    final c = _InCall(v, {}), got = <CallSignal>[];
+    addTearDown(c.dispose);
+    v.calls.listen(got.add);
+    Json ring(List people) => {'t': 'call', 'ts': DateTime.now().millisecondsSinceEpoch, 'c': newId(), 'a': 'ring', 'v': 0, 'with': people};
+    await evil(x, v.uid, ring([{'u': n.uid, 'n': 'N'}]));
+    await nap();
+    expect([got, c.phase, v.callGuests], [isEmpty, CallPhase.idle, isEmpty]);
+    // Junk, ourselves, the caller, twice the same and too many.
+    await evil(m, v.uid, ring([5, {'u': 'x'}, {'u': v.uid, 'n': 'V'}, {'u': m.uid, 'n': 'M'}, {'u': n.uid, 'n': 7}, {'u': n.uid, 'n': 'N'}, {'u': x.uid, 'n': 'X'}, {'u': (await join(s, 'Z')).uid, 'n': 'Z'}]));
+    await until(() => c.phase == CallPhase.ringing, 'rings');
+    expect([c.people, c.guests.keys.toList(), c.guests[n.uid]!.name], [[m.uid, n.uid, x.uid], [n.uid, x.uid], 'N']);
+    // It ends, and with it what they were allowed.
+    await c.decline();
+    expect([c.guests, v.callGuests], [isEmpty, isEmpty]);
   });
 
   test('messages stay at the relay while our storage is failing', () async {

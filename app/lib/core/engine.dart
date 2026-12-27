@@ -67,6 +67,10 @@ class Engine {
   Stream<String> get changes => _changes.stream;
   Stream<CallSignal> get calls => _calls.stream;
 
+  /// People somebody brought into the call we are in. Until it ends they may
+  /// send us what a call needs, and nothing else, without being contacts.
+  final callGuests = <String>{};
+
   /// New messages from other people, for notifications.
   Stream<Msg> get incoming => _incoming.stream;
 
@@ -955,8 +959,21 @@ class Engine {
           if (!self && g == null && state != 'contact') return after;
           final asked = m['people'];
           call['people'] = [from, if (g != null && asked is List) for (final p in asked) if (p != from && p is String && g.has(p)) p];
-        } else if (!self && state != 'contact' && !await _sharesGroup(from)) {
+          // Brought into a call that is under way: a contact says who else is there.
+          final there = <String, String>{};
+          if (!self && g == null && m['with'] is List) {
+            for (final p in (m['with'] as List).take(8)) {
+              if (p is Map && isKey(p['u']) && p['u'] != uid && p['u'] != from) there[p['u'] as String] = _clean(p['n']);
+            }
+          }
+          call.remove('with');
+          if (there.isNotEmpty) call['with'] = [for (final e in there.entries) {'u': e.key, 'n': e.value}];
+        } else if (!self && state != 'contact' && !callGuests.contains(from) && !await _sharesGroup(from)) {
           return after;
+        }
+        if (const {'add', 'added', 'unadd'}.contains(m['a'])) {
+          if (self || !isKey(m['u'])) return after;
+          call['n'] = _clean(m['n']);
         }
         // How long the relay held it is certain. Two phones' clocks may disagree.
         final sent = age != null ? now - age * 1000 : intIn(m['ts'], 0, now, now);
