@@ -35,6 +35,7 @@ class _CallScreenState extends State<CallScreen> {
   Timer? _tick;
   bool _bare = false; // nothing but the pictures
   String? _call; // which one this is, as another may take its place
+  bool _over = false;
 
   @override
   void initState() {
@@ -45,6 +46,8 @@ class _CallScreenState extends State<CallScreen> {
     _tick = Timer.periodic(const Duration(seconds: 1), (_) => mounted ? setState(() {}) : null);
     _load();
     _learn();
+    // It may have ended before we began to listen.
+    if (c.phase == CallPhase.idle && !widget.overLock) WidgetsBinding.instance.addPostFrameCallback((_) => _update());
   }
 
   Future<void> _load() async {
@@ -67,8 +70,9 @@ class _CallScreenState extends State<CallScreen> {
   bool get _canLeave => !_shut && c.phase != CallPhase.ringing;
 
   void _update() {
-    if (!mounted) return;
+    if (!mounted || _over) return;
     if (c.phase == CallPhase.idle) {
+      _over = true;
       c.removeListener(_update);
       App.i.behindLock.removeListener(_update);
       _tick?.cancel(); // The last picture stays as it was while we close.
