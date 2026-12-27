@@ -220,13 +220,20 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     // A few times a second is plenty, and costs nothing while still.
     if (at - _looked < 90) return;
     _looked = at;
+    // Once things have moved.
+    WidgetsBinding.instance.addPostFrameCallback((_) => mounted && _scroll.hasClients ? _findDay() : null);
+  }
+
+  void _findDay() {
     final view = _view.currentContext?.findRenderObject();
     if (view is! RenderBox || _scroll.offset < 40) return _day.value = null;
     (double, int)? top;
     for (final s in _built) {
       final b = s.context.findRenderObject();
       if (b is! RenderBox || !b.attached || !b.hasSize) continue;
-      final y = b.localToGlobal(Offset(0, b.size.height), ancestor: view).dy;
+      final y = b.localToGlobal(Offset(0, b.size.height), ancestor: view).dy, from = y - b.size.height;
+      // The day's own line is there already.
+      if (s.widget.first && from > -36 && from < 44) return _day.value = null;
       if (y > 24 && (top == null || y < top.$1)) top = (y, s.widget.ts);
     }
     if (top == null) return;
@@ -507,9 +514,12 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     bool joins(Msg? a, Msg b) => a != null && a.sender == b.sender && a.kind != 'info' && b.kind != 'info' && a.kind != 'call' && b.kind != 'call' && (a.ts - b.ts).abs() < 300000;
     final mine = m.sender == App.i.engine.uid;
     Widget pickable(Widget w) => _picked == null || m.kind == 'deleted' ? w : _choice(c, m, photos.isEmpty ? [m] : photos, w);
-    return _Enter(key: ValueKey(_keyOf(m, sets)), on: _fresh.contains(m.id), child: _Stamp(m.ts, _built, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    return _Enter(key: ValueKey(_keyOf(m, sets)), on: _fresh.contains(m.id), child: _Stamp(m.ts, _built, first: newDay, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (newDay)
-        _Marker(dayLabel(m.ts)),
+        Semantics(
+          container: true, button: true, label: '${dayLabel(m.ts)}, go to a day', excludeSemantics: true, onTap: () => _pickDay(m.ts), //
+          child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => _pickDay(m.ts), child: _Marker(dayLabel(m.ts))),
+        ),
       if (holds(_firstNew)) _Marker('New messages', color: Tone.of(c).signal),
       if (m.kind == 'info' || m.kind == 'call')
         _Line(m)
@@ -658,8 +668,11 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
 
 /// Marks a message in the list with its time, for as long as it is built.
 class _Stamp extends StatefulWidget {
-  const _Stamp(this.ts, this.all, {required this.child});
+  const _Stamp(this.ts, this.all, {required this.first, required this.child});
   final int ts;
+
+  /// Whether the line with the day is above it.
+  final bool first;
   final Set<_StampState> all;
   final Widget child;
   @override
@@ -1601,10 +1614,14 @@ class _ComposerState extends State<Composer> {
       f.hideToolbar();
     }
 
+    final usual = f.contextMenuButtonItems;
+    // Next to copy and paste, or a phone puts them out of sight.
+    final at = usual.lastIndexWhere((i) => const [ContextMenuButtonType.cut, ContextMenuButtonType.copy, ContextMenuButtonType.paste].contains(i.type)) + 1;
     final items = [
-      ...f.contextMenuButtonItems,
+      ...usual.take(at),
       if (!f.textEditingValue.selection.isCollapsed)
-        for (final (label, mark) in const [('Bold', '*'), ('Italic', '_'), ('Strike', '~'), ('Hide until tapped', '||')]) ContextMenuButtonItem(label: label, onPressed: () => pick(mark)),
+        for (final (label, mark) in const [('Bold', '*'), ('Italic', '_'), ('Strike', '~'), ('Hide', '||')]) ContextMenuButtonItem(label: label, onPressed: () => pick(mark)),
+      ...usual.skip(at),
     ];
     if (!hasKeyboard) return AdaptiveTextSelectionToolbar.buttonItems(anchors: f.contextMenuAnchors, buttonItems: items);
     // The usual list, in our own type.
