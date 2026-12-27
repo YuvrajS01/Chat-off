@@ -155,7 +155,7 @@ class _More extends StatelessWidget {
         if (share)
           c.sharing
               ? row(LucideIcons.monitorOff, 'Stop sharing', 'They see your whole screen just now', () => then(c.stopSharing))
-              : row(LucideIcons.monitorUp, 'Share your screen', kIsWeb ? 'You choose what they see' : 'They see everything on it, except your chats in Tacitly', () => then(c.share)),
+              : row(LucideIcons.monitorUp, 'Share your screen', kIsWeb ? 'You choose what they see' : 'They never see your chats in Tacitly', () => then(c.share)),
         if (!kIsWeb && c.cameraOn) row(LucideIcons.volume2, 'Speaker', c.speaker ? 'Everyone nearby can hear them' : 'Only you can hear them', c.toggleSpeaker, on: c.speaker),
         if (onAdd != null) row(LucideIcons.userPlus, 'Add someone', 'Up to ${Calls.maxPeople} people can talk together', () => then(onAdd!)),
         if (kIsWeb || onAdd == null) const SizedBox(height: 4),

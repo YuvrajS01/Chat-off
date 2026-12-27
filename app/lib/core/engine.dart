@@ -286,10 +286,17 @@ class Engine {
     return r;
   }
 
+  DateTime _seen = DateTime.now();
+
   void _connect() {
+    _seen = DateTime.now();
     relay?.stop();
     relay = _makeRelay()..start();
     _tick ??= Timer.periodic(const Duration(seconds: 5), (_) {
+      // A phone may have stood still for a while, and its connection with it.
+      final seen = _seen;
+      _seen = DateTime.now();
+      if (_seen.difference(seen).inSeconds > 20) poke();
       sweep();
       if (!online && meshSend != null) pump();
     });
@@ -2315,7 +2322,7 @@ class Engine {
   /// Call setup messages are worthless late, so they expire instead of queueing.
   /// Except with [keep], for what is still worth knowing tomorrow.
   Future<void> signal(String to, Json data, {String dev = '', bool ring = false, bool keep = false}) => _act(
-    () => _job(to, {'t': 'call', 'ts': now, ...data}, dev: dev, wake: ring ? 'call' : '', expires: keep ? null : now + 45000),
+    () => _job(to, {'t': 'call', 'ts': now, ...data}, dev: dev, wake: ring ? 'call' : (keep ? 'msg' : ''), expires: keep ? null : now + 45000),
   );
 
   /// Notes a call down. With its [id] it is noted only once, however many times

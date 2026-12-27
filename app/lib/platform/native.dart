@@ -318,7 +318,7 @@ class Handover {
 
   /// False when another copy is alive; it has been told to check for messages.
   static Future<bool> takeForBackground(Future<void> Function() release) async {
-    if (await _ask('poke') != null) return false;
+    if (await _ask('poke', 2) != null) return false;
     _own(false, release, () {});
     return true;
   }

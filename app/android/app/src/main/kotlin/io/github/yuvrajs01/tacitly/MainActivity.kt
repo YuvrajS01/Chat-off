@@ -15,6 +15,7 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.drawable.Icon
 import android.hardware.display.DisplayManager
+import android.view.Display
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
@@ -92,18 +93,26 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    // While the screen is shared, Android makes a display for it. When that goes
-    // away, sharing was stopped from the status bar or by locking the phone.
+    // While the screen is shared, Android makes a display for it. When sharing is
+    // stopped from the status bar or by locking the phone, that display is
+    // switched off, and on some versions taken away.
     private var shared = -1
     private val displays = object : DisplayManager.DisplayListener {
+        private fun display(id: Int) = getSystemService(DisplayManager::class.java).getDisplay(id)
+
         override fun onDisplayAdded(id: Int) {
-            val d = getSystemService(DisplayManager::class.java).getDisplay(id)
-            if (d?.name == "WebRTC_ScreenCapture") shared = id
+            if (display(id)?.name == "WebRTC_ScreenCapture") shared = id
         }
 
-        override fun onDisplayChanged(id: Int) {}
+        override fun onDisplayChanged(id: Int) {
+            if (id == shared && display(id)?.state == Display.STATE_OFF) ended()
+        }
+
         override fun onDisplayRemoved(id: Int) {
-            if (id != shared) return
+            if (id == shared) ended()
+        }
+
+        private fun ended() {
             shared = -1
             system?.invokeMethod("screenEnded", null)
         }

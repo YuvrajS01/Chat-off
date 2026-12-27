@@ -182,12 +182,13 @@ class Calls extends ChangeNotifier {
 
   final _words = <String>{};
 
-  /// A ring is worth nothing late. Whoever has no device that got it finds a
-  /// missed call later instead.
+  /// A ring is worth nothing late, and neither is the word that it has ended.
+  /// Whoever did not answer finds a missed call instead, however late. Those who
+  /// saw it end already note it down only once.
   void _leaveWord() {
     if (!_outgoing) return;
     for (final u in _people) {
-      if (_rang.contains(u) || _been.contains(u) || joined(u) || !_words.add(u)) continue;
+      if (_been.contains(u) || joined(u) || !_words.add(u)) continue;
       final g = chat != null && chat!.startsWith('g:') ? chat : null;
       unawaited(engine.signal(u, {'c': _id, 'a': 'missed', 'v': video ? 1 : 0, 'g': ?g}, keep: true).catchError((Object e) => debugPrint('call: $e')));
     }

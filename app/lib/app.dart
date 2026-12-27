@@ -317,8 +317,12 @@ class App with WidgetsBindingObserver {
   String? openChat;
   void Function(String chat)? onOpenChat;
 
+  /// The encryption library refuses to be started twice, and the copy without a
+  /// screen makes a new engine each time it is woken.
+  static Future<void>? _crypto;
+
   static Future<Engine> _makeEngine() async {
-    await initCrypto();
+    await (_crypto ??= initCrypto());
     final words = (await rootBundle.loadString('assets/words.txt')).trim().split('\n');
     final db = await openDb();
     return Engine(db: db, files: await openFiles(db), phrase: Phrase(words));
@@ -550,7 +554,8 @@ class App with WidgetsBindingObserver {
   /// what is waiting, show notifications, and stop.
   static Future<void> background() async {
     Engine? e;
-    Timer? idle;
+    Timer? idle, ringing;
+    var alive = DateTime.now();
     Future<void>? starting, ending;
     var stop = false;
 
@@ -559,6 +564,8 @@ class App with WidgetsBindingObserver {
     Future<void> finish() => ending ??= () async {
       stop = true;
       idle?.cancel();
+      ringing?.cancel();
+      ringing = null;
       await starting?.catchError((_) {});
       final en = e;
       e = null;
@@ -568,7 +575,18 @@ class App with WidgetsBindingObserver {
 
     void quiet() {
       idle?.cancel();
-      idle = Timer(const Duration(seconds: 12), finish);
+      idle = Timer(const Duration(seconds: 12), () => ringing == null ? finish() : quiet());
+    }
+
+    /// Nobody rings any longer. [missed] when nobody chose so.
+    Future<void> hush(Engine en, {bool missed = false}) async {
+      ringing?.cancel();
+      ringing = null;
+      quiet();
+      await Notices.cancelCall();
+      final on = await en.db.getJson('ringing');
+      await en.db.set('ringing', null);
+      if (missed && on.isNotEmpty) await en.missedCall(CallSignal(on['u'] as String, on['d'] as String, on['m'] as Map<String, dynamic>, DateTime.fromMillisecondsSinceEpoch(on['at'] as int)));
     }
 
     Future<void> begin() async {
@@ -577,7 +595,12 @@ class App with WidgetsBindingObserver {
       if (stop) return;
       final en = await _makeEngine();
       e = en; // From here on, finish closes it.
-      Handover.onDecline = () => declineRinging(en).ignore();
+      Handover.onDecline = () {
+        ringing?.cancel();
+        ringing = null;
+        quiet();
+        declineRinging(en).ignore();
+      };
       if (stop) return;
       quiet();
       en.incoming.listen((m) async {
@@ -598,14 +621,16 @@ class App with WidgetsBindingObserver {
           await en.db.set('ringing', jsonEncode({'u': s.uid, 'd': s.device, 'm': s.data, 'at': s.sentAt.millisecondsSinceEpoch}));
           await Notices.call(en, s.uid, video: s.data['v'] == 1, more: (s.data['with'] as List?)?.length ?? 0);
           await en.signal(s.uid, {'c': s.data['c'], 'a': 'rung'}, dev: s.device);
+          // In case we never hear that they gave up.
+          ringing?.cancel();
+          ringing = Timer(const Duration(seconds: 47), () => hush(en, missed: true).ignore());
         } else if (a == 'end' || a == 'taken') {
           // Only whoever rings can stop, and only we can have answered.
           final on = await en.db.getJson('ringing');
           if ((on['m'] as Map?)?['c'] != s.data['c'] || s.uid != (a == 'end' ? on['u'] : en.uid)) return;
-          await Notices.cancelCall();
-          await en.db.set('ringing', null);
-          if (a == 'end') await en.missedCall(CallSignal(on['u'] as String, on['d'] as String, on['m'] as Map<String, dynamic>, DateTime.fromMillisecondsSinceEpoch(on['at'] as int)));
+          await hush(en, missed: a == 'end');
         } else if (a == 'missed' || a == 'ring') {
+          if (((await en.db.getJson('ringing'))['m'] as Map?)?['c'] == s.data['c']) await hush(en);
           await en.missedCall(s);
         }
       }).catchError((Object e) => debugPrint('call: $e')));
@@ -615,7 +640,10 @@ class App with WidgetsBindingObserver {
     Future<void> run() async {
       if (e != null || starting != null) {
         quiet();
-        return e?.poke();
+        // The system may have put us to sleep since, and our connection with us.
+        final gone = DateTime.now().difference(alive).inSeconds > 5;
+        alive = DateTime.now();
+        return gone ? e?.reconnect() : e?.poke();
       }
       await ending;
       if (starting != null) return;
@@ -623,13 +651,17 @@ class App with WidgetsBindingObserver {
       ending = null;
       try {
         await (starting = begin());
-      } catch (_) {
+      } catch (e) {
+        debugPrint('background: $e');
         unawaited(finish());
       } finally {
         starting = null;
       }
     }
 
+    Timer.periodic(const Duration(seconds: 1), (_) {
+      if (DateTime.now().difference(alive).inSeconds < 5) alive = DateTime.now();
+    });
     await _up.initializeCallback(
       onNewEndpoint: (_, _) async {},
       onRegistrationFailed: (_, _) async {},
@@ -658,8 +690,9 @@ class App with WidgetsBindingObserver {
 
   static Future<void> declineRinging(Engine e) async {
     final j = await e.db.getJson('ringing');
-    if (j.isEmpty) return;
+    if (j.isEmpty) return Notices.cancelCall();
     await e.db.set('ringing', null);
+    await Notices.cancelCall();
     final s = CallSignal(j['u'] as String, j['d'] as String, j['m'] as Map<String, dynamic>, DateTime.fromMillisecondsSinceEpoch(j['at'] as int));
     await e.signal(e.uid, {'c': s.data['c'], 'a': 'taken'});
     await e.signal(s.uid, {'c': s.data['c'], 'a': 'decline'}, dev: s.device);
@@ -672,7 +705,7 @@ class App with WidgetsBindingObserver {
     // An old tap on Answer must never pick up some later call.
     if (_answerNext) Timer(const Duration(seconds: 5), () => _answerNext = false);
     final j = await engine.db.getJson('ringing');
-    if (j.isEmpty) return;
+    if (j.isEmpty) return calls.phase == CallPhase.ringing ? null : Notices.cancelCall();
     await engine.db.set('ringing', null);
     await calls.receive(CallSignal(j['u'] as String, j['d'] as String, j['m'] as Map<String, dynamic>, DateTime.fromMillisecondsSinceEpoch(j['at'] as int)));
   }
@@ -795,12 +828,7 @@ class Notices {
         ),
       );
     }
-    await _n.show(
-      id: _callId,
-      title: who,
-      body: body,
-      notificationDetails: NotificationDetails(
-        android: AndroidNotificationDetails(
+    final details = AndroidNotificationDetails(
           'calls', 'Calls',
           sound: const UriAndroidNotificationSound('content://settings/system/ringtone'),
           audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
@@ -814,15 +842,22 @@ class Notices {
           ongoing: true,
           timeoutAfter: 45000,
           visibility: NotificationVisibility.public,
-        ),
-      ),
     );
+    try {
+      // Android lets a closed app stand still ten seconds after waking it. As a
+      // service we keep listening, so the ringing ends when they give up.
+      await _android!.startForegroundService(id: _callId, title: who, body: body, notificationDetails: details, startType: AndroidServiceStartType.startNotSticky);
+    } catch (_) {
+      await _n.show(id: _callId, title: who, body: body, notificationDetails: NotificationDetails(android: details));
+    }
   }
 
   static const _no = AndroidNotificationAction('decline', 'Decline');
 
   static Future<void> cancelCall() async {
     if (kIsWeb) return unnotice('call');
-    if (isAndroid) await _n.cancel(id: _callId);
+    if (!isAndroid) return;
+    await _android?.stopForegroundService().catchError((_) {});
+    await _n.cancel(id: _callId);
   }
 }

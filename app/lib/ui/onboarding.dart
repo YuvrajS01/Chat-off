@@ -62,7 +62,7 @@ class Welcome extends StatelessWidget {
     final from = out ? null : invitedBy;
     // Someone with an invite is most likely new, and so is someone on a phone's browser.
     final linkFirst = kIsWeb && wide && from == null;
-    void toCreate() => go(context, const Create(), full: true);
+    void toCreate() => go(context, Create(invitedBy: from), full: true);
     void toLink() => go(context, const LinkThis(), full: true);
 
     final words = Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
@@ -226,15 +226,21 @@ class _DemoState extends State<_Demo> with SingleTickerProviderStateMixin {
 }
 
 class Create extends StatefulWidget {
-  const Create({super.key, this.restore = false});
+  const Create({super.key, this.restore = false, this.invitedBy});
   final bool restore;
+
+  /// Their link says which server they use, so nobody has to type it.
+  final Invite? invitedBy;
   @override
   State<Create> createState() => _CreateState();
 }
 
 class _CreateState extends State<Create> {
-  final _name = TextEditingController(), _relay = TextEditingController(text: defaultRelay), _code = TextEditingController(), _words = TextEditingController();
-  late bool _advanced = defaultRelay.isEmpty;
+  late final _name = TextEditingController(), _relay = TextEditingController(text: _start), _code = TextEditingController(), _words = TextEditingController();
+  late bool _advanced = _start.isEmpty;
+
+  /// A page in a browser can only talk to the server it came from.
+  late final String _start = kIsWeb || widget.restore ? defaultRelay : parseRelay(widget.invitedBy?.server ?? '')?.toString() ?? defaultRelay;
 
   final _codeFocus = FocusNode();
 
@@ -247,7 +253,7 @@ class _CreateState extends State<Create> {
   @override
   void initState() {
     super.initState();
-    final srv = parseRelay(defaultRelay);
+    final srv = parseRelay(_start);
     if (srv == null || widget.restore) return;
     App.i.engine.checkJoin(srv, '').then((v) => mounted && v == 'code' ? setState(() => _needsCode = true) : null);
   }
@@ -349,6 +355,8 @@ class _CreateState extends State<Create> {
         const SizedBox(height: 7),
         Text('The computer that passes messages between people. Everyone you chat with must use the same one.', style: x.bodySmall),
       ],
+      if (!_advanced && _start != defaultRelay)
+        Padding(padding: const EdgeInsets.only(top: 16), child: Text('You will join the server at ${parseRelay(_start)!.host}, like ${widget.invitedBy!.name.isEmpty ? 'the person who invited you' : widget.invitedBy!.name}.', style: x.bodySmall)),
       if (_error != null) Padding(padding: const EdgeInsets.only(top: 16), child: Text(_error!, style: x.bodyMedium!.copyWith(color: t.danger))),
       const SizedBox(height: 24),
       FilledButton(onPressed: _busy ? null : _go, child: Text(_busy ? 'Setting up…' : (widget.restore ? 'Restore' : 'Create account'))),
