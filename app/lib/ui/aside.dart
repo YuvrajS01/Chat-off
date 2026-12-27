@@ -23,7 +23,7 @@ class _CallAsideState extends State<CallAside> {
   final c = App.i.calls;
   Timer? _tick;
   String _title = '';
-  Offset _at = const Offset(16, 96); // From the right and bottom.
+  Offset _at = const Offset(16, 72); // From the right and top, clear of the newest messages.
 
   @override
   void initState() {
@@ -72,12 +72,12 @@ class _CallAsideState extends State<CallAside> {
             Positioned.fill(child: Semantics(container: true, explicitChildNodes: true, child: widget.child)),
             if (on && seen != null)
               Positioned(
-                right: _at.dx.clamp(8, q.size.width - 118), bottom: _at.dy.clamp(8, q.size.height - 260), width: 110, height: 156, //
+                right: _at.dx.clamp(8, q.size.width - 118), top: _at.dy.clamp(8, q.size.height - 260), width: 110, height: 156, //
                 child: Semantics(
                   container: true, button: true, label: 'Return to the call', excludeSemantics: true, onTap: _back, //
                   child: GestureDetector(
                     onTap: _back,
-                    onPanUpdate: (d) => setState(() => _at = Offset((_at.dx - d.delta.dx).clamp(8, q.size.width - 118), (_at.dy - d.delta.dy).clamp(8, q.size.height - 260))),
+                    onPanUpdate: (d) => setState(() => _at = Offset((_at.dx - d.delta.dx).clamp(8, q.size.width - 118), (_at.dy + d.delta.dy).clamp(8, q.size.height - 260))),
                     child: Container(
                       clipBehavior: Clip.antiAlias, //
                       decoration: BoxDecoration(color: Colors.black, borderRadius: BorderRadius.circular(14), boxShadow: Tone.night.shadow),
