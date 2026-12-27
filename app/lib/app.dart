@@ -62,6 +62,13 @@ class App with WidgetsBindingObserver {
     await engine.db.set('contrast', on ? '1' : null);
   }
 
+  /// Whether the bars of a chat are clear, with messages showing through.
+  final glass = ValueNotifier(true);
+  Future<void> setGlass(bool on) async {
+    glass.value = on;
+    await engine.db.set('solid', on ? null : '1');
+  }
+
   /// Leaves out animations, on top of what the device asks for.
   final still = ValueNotifier(false);
   Future<void> setStill(bool on) async {
@@ -210,6 +217,7 @@ class App with WidgetsBindingObserver {
     a.backdrop.value = Backdrop.values.asNameMap()[await a.engine.db.get('backdrop')] ?? Backdrop.doodles;
     a.looks.value = {for (final r in await a.engine.db.all("SELECT k,v FROM kv WHERE k LIKE 'look:%'")) (r['k'] as String).substring(5): _look(r['v'] as String)};
     a.contrast.value = await a.engine.db.get('contrast') != null;
+    a.glass.value = await a.engine.db.get('solid') == null;
     a.still.value = await a.engine.db.get('still') != null;
     a.faces.value = await a.engine.db.get('letters') == null;
     a._lock = a.locked.value = isAndroid && await a.engine.db.get('lock') != null;

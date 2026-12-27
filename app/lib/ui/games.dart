@@ -10,6 +10,7 @@ import '../core/games.dart';
 import '../core/models.dart';
 import 'effects.dart';
 import 'play.dart';
+import 'glass.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -78,8 +79,8 @@ class _Shelf extends StatelessWidget {
               width: w,
               child: Semantics(
                 button: true, label: label, excludeSemantics: true, onTap: () => Navigator.pop(c, v), //
-                child: Material(
-                  color: t.fill.withValues(alpha: .6), borderRadius: BorderRadius.circular(12), clipBehavior: Clip.antiAlias, //
+                child: Squish(to: .93, child: Material(
+                  color: t.fill.withValues(alpha: .6), borderRadius: BorderRadius.circular(18), clipBehavior: Clip.antiAlias, //
                   child: InkWell(
                     onTap: () => Navigator.pop(c, v),
                     child: Padding(
@@ -90,7 +91,7 @@ class _Shelf extends StatelessWidget {
                       ]),
                     ),
                   ),
-                ),
+                )),
               ),
             ),
         ]);

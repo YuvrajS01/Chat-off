@@ -26,6 +26,7 @@ import 'draw.dart';
 import 'effects.dart';
 import 'emoji.dart';
 import 'games.dart';
+import 'glass.dart';
 import 'home.dart';
 import 'message.dart';
 import 'numbers.dart';
@@ -76,21 +77,17 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
     if (p.isEmpty) _picked = null;
   });
 
-  AppBar _choosing(BuildContext c, Chat chat, List<Msg> every, Map<String, String> names) {
+  PreferredSizeWidget _choosing(BuildContext c, Chat chat, List<Msg> every, Map<String, String> names) {
     final t = Tone.of(c), e = App.i.engine;
     // Oldest first, as they read.
     final all = [for (final m in every.reversed) if (_picked!.contains(m.id)) m];
     void done() => mounted ? setState(() => _picked = null) : null;
     final texts = [for (final m in all) if (m.text.isNotEmpty) m], mixed = {for (final m in texts) m.sender}.length > 1;
     final star = all.any((m) => !m.starred);
-    return AppBar(
-      automaticallyImplyLeading: false, titleSpacing: 8, //
-      title: Row(children: [
+    return _bar([Expanded(child: Glass(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: Row(children: [
         Tool('Cancel', LucideIcons.x, done, color: t.ink),
         const SizedBox(width: 8),
-        Flexible(child: Semantics(liveRegion: true, child: Text('${all.length} selected', overflow: TextOverflow.ellipsis))),
-      ]),
-      actions: [
+        Expanded(child: Semantics(liveRegion: true, child: Text('${all.length} selected', maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(c).textTheme.titleMedium))),
         if (texts.isNotEmpty)
           Tool('Copy', LucideIcons.copy, () {
             copyText(c, [for (final m in texts) mixed ? '${m.sender == e.uid ? e.name : names[m.sender] ?? ''}: ${m.text}' : m.text].join('\n'), 'Copied');
@@ -117,11 +114,26 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
           });
           done();
         }, color: t.ink),
-        const SizedBox(width: 8),
-      ],
-      bottom: const PreferredSize(preferredSize: Size.fromHeight(1), child: Divider()),
-    );
+    ]))))]);
   }
+
+  /// Separate pieces of glass over the messages, instead of one bar.
+  static PreferredSizeWidget _bar(List<Widget> pieces) => PreferredSize(
+    preferredSize: const Size.fromHeight(60),
+    // An ordinary bar would cut off the shadows.
+    child: Builder(
+      builder: (c) => AnnotatedRegion(
+        value: Theme.of(c).appBarTheme.systemOverlayStyle!,
+        child: SafeArea(
+          bottom: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+            child: DefaultTextStyle(style: Theme.of(c).textTheme.titleMedium!, child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: pieces)),
+          ),
+        ),
+      ),
+    ),
+  );
 
   static bool _canForward(Msg m) => m.kind == 'text' || m.kind == 'file' && m.body['blob'] != null;
 
@@ -267,6 +279,9 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
   final _built = <_StampState>{};
   final _day = ValueNotifier<int?>(null);
   final _view = GlobalKey();
+
+  /// How much of the view is behind the bar.
+  double _top = 0;
   Timer? _dayOff;
   int _looked = 0;
 
@@ -288,8 +303,8 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
       if (b is! RenderBox || !b.attached || !b.hasSize) continue;
       final y = b.localToGlobal(Offset(0, b.size.height), ancestor: view).dy, from = y - b.size.height;
       // The day's own line is there already.
-      if (s.widget.first && from > -36 && from < 44) return _day.value = null;
-      if (y > 24 && (top == null || y < top.$1)) top = (y, s.widget.ts);
+      if (s.widget.first && from > _top - 36 && from < _top + 44) return _day.value = null;
+      if (y > _top + 24 && (top == null || y < top.$1)) top = (y, s.widget.ts);
     }
     if (top == null) return;
     if (_day.value == null || dayLabel(_day.value!) != dayLabel(top.$2)) _day.value = top.$2;
@@ -410,76 +425,92 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
             : chat.peer!.about.isEmpty
             ? null
             : chat.peer!.about;
-        return PopScope(canPop: _picked == null, onPopInvokedWithResult: (done, _) => done ? null : setState(() => _picked = null), child: Scaffold(
-          appBar: _picked != null ? _choosing(c, chat, every, names) : AppBar(
-            automaticallyImplyLeading: !widget.pane,
-            titleSpacing: widget.pane ? 10 : 0,
-            title: Semantics(container: true, button: true, child: InkWell(
-              borderRadius: BorderRadius.circular(10),
+        final pinned = top != null && top.chat == chat.id && top.kind != 'deleted' ? top : null;
+        // As tall as its one line of text, which people can make larger.
+        final pin = pinned == null ? 0.0 : max(42.0, MediaQuery.textScalerOf(c).scale(14) * 1.4 + 20) + 6;
+        final list = SliverList.builder(
+          itemCount: msgs.length,
+          // Keeps a playing voice message going when a new one arrives.
+          findChildIndexCallback: (k) => places[(k as ValueKey<String>).value],
+          itemBuilder: (c, i) => _item(c, chat, msgs, sets, names, quotes, i, latest),
+        );
+        return PopScope(canPop: _picked == null, onPopInvokedWithResult: (done, _) => done ? null : setState(() => _picked = null), child: BackdropGroup(child: Scaffold(
+          // Messages run behind the glass, and behind the keyboard, so the page
+          // keeps its size while that opens.
+          extendBody: true, extendBodyBehindAppBar: true, resizeToAvoidBottomInset: false,
+          appBar: _picked != null ? _choosing(c, chat, every, names) : _bar([
+            if (!widget.pane && Navigator.canPop(c)) ...[
+              Glass(child: Tool('Back', LucideIcons.arrowLeft, () => Navigator.maybePop(c), size: 44, color: t.ink)),
+              const SizedBox(width: 8),
+            ],
+            Expanded(child: Align(alignment: Alignment.centerLeft, heightFactor: 1, child: SizedBox(height: 44, child: Glass(child: Semantics(container: true, button: true, child: InkWell(
               onTap: () => widget.pane && (HomeState.current?.toggleInfo() ?? false) ? null : go(c, Details(widget.id, first: chat)),
               child: Padding(
-                padding: const EdgeInsets.all(6),
+                padding: const EdgeInsets.fromLTRB(6, 0, 16, 0),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
                   FaceHero(chat, size: 32, on: !widget.pane),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 9),
                   Flexible(
-                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(chat.title, overflow: TextOverflow.ellipsis, style: x.titleMedium!.copyWith(height: 1.2)),
+                    child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(chat.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: x.titleMedium!.copyWith(height: 1.2)),
                       Typing(chat.id, builder: (_, who) {
-                        if (who.isNotEmpty) return Text('${typingText(who, names, group: chat.isGroup)}…', overflow: TextOverflow.ellipsis, style: x.labelSmall!.copyWith(color: t.signal));
+                        if (who.isNotEmpty) return Text('${typingText(who, names, group: chat.isGroup)}…', maxLines: 1, overflow: TextOverflow.ellipsis, style: x.labelSmall!.copyWith(color: t.signal));
                         if (sub == null && chat.timer == 0) return const SizedBox.shrink();
-                        return Text([?sub, if (chat.timer > 0) 'disappearing messages'].join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis, style: x.labelSmall);
+                        // Darker than usual, as anything may be behind it.
+                        return Text([?sub, if (chat.timer > 0) 'disappearing messages'].join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis, style: x.labelSmall!.copyWith(color: Color.lerp(t.quiet, t.ink, .35)));
                       }),
                     ]),
                   ),
                 ]),
               ),
-            )),
-            actions: [
+            )))))),
+            const SizedBox(width: 8),
+            Glass(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: Row(mainAxisSize: MainAxisSize.min, children: [
               if (canCall) ...[
-                Tool('Voice call', LucideIcons.phone, () => ring(c, chat.id, video: false), color: t.ink),
-                Tool('Video call', LucideIcons.video, () => ring(c, chat.id, video: true), color: t.ink),
+                Tool('Voice call', LucideIcons.phone, () => ring(c, chat.id, video: false), size: 38, color: t.ink),
+                Tool('Video call', LucideIcons.video, () => ring(c, chat.id, video: true), size: 38, color: t.ink),
               ],
-              if (wide && msgs.isNotEmpty) Tool('Search this chat', LucideIcons.search, () => openCommands(c, within: chat), color: t.ink),
-              Tool('More', LucideIcons.ellipsisVertical, () => _more(c, chat, msgs), color: t.ink),
-              SizedBox(width: wide ? 8 : 4),
-            ],
-            bottom: const PreferredSize(preferredSize: Size.fromHeight(1), child: Divider()),
-          ),
+              if (wide && msgs.isNotEmpty) Tool('Search this chat', LucideIcons.search, () => openCommands(c, within: chat), size: 38, color: t.ink),
+              Tool('More', LucideIcons.ellipsisVertical, () => _more(c, chat, msgs), size: 38, color: t.ink),
+            ]))),
+          ]),
+          bottomNavigationBar: _AboveKeys(child: Column(mainAxisSize: MainAxisSize.min, children: [
+            _TypingLine(chat, names, margin: _margin(c)),
+            Padding(padding: EdgeInsets.symmetric(horizontal: _margin(c) - 16), child: _resting(_bottom(c, chat, t, x))),
+          ])),
           body: SafeArea(
-            child: _DropArea(child: Shake(key: _shake, child: Column(children: [
-              if (top != null && top.chat == chat.id && top.kind != 'deleted') _OnTop(top, margin: _margin(c), onTap: () => _jump(top.id), onRemove: _writable(chat) ? () => attempt(c, () => App.i.engine.keepOnTop(chat.id, null)) : null),
-              Expanded(
-                child: ChatBackdrop(chat: chat.id, child: Stack(key: _view, children: [
-                  if (msgs.isEmpty)
-                    _Fresh(chat)
-                  else
-                    ListView.builder(
-                      controller: _scroll,
-                      reverse: true,
-                      // Long lines are hard to read, so wide windows get margins.
-                      padding: EdgeInsets.symmetric(vertical: 12, horizontal: _margin(c)),
-                      itemCount: msgs.length,
-                      // Keeps a playing voice message going when a new one arrives.
-                      findChildIndexCallback: (k) => places[(k as ValueKey<String>).value],
-                      itemBuilder: (c, i) => _item(c, chat, msgs, sets, names, quotes, i, latest),
+            top: false, bottom: false,
+            child: _DropArea(child: Shake(key: _shake, child: ChatBackdrop(chat: chat.id, child: Stack(key: _view, children: [
+              if (msgs.isEmpty)
+                Positioned.fill(child: Builder(builder: (c) => Padding(padding: MediaQuery.paddingOf(c), child: _Fresh(chat))))
+              else
+                CustomScrollView(controller: _scroll, reverse: true, slivers: [_Clear(side: _margin(c), above: pin, sliver: list)]),
+              // Everything over the messages, in the part that is not covered.
+              Positioned.fill(child: Builder(builder: (c) {
+                final p = MediaQuery.paddingOf(c);
+                _top = p.top + pin;
+                return Stack(children: [
+                  EdgeFade(height: p.top + pin + 10),
+                  EdgeFade(height: p.bottom + 6, bottom: true),
+                  if (pinned != null)
+                    Positioned(
+                      top: p.top, left: _margin(c) - 6, right: _margin(c) - 6, height: pin - 6, //
+                      child: _OnTop(pinned, onTap: () => _jump(pinned.id), onRemove: _writable(chat) ? () => attempt(c, () => App.i.engine.keepOnTop(chat.id, null)) : null),
                     ),
-                  Positioned(top: 8, left: 0, right: 0, child: Center(child: _DayPill(_day, _pickDay))),
+                  Positioned(top: p.top + pin + 6, left: 0, right: 0, child: Center(child: _DayPill(_day, _pickDay))),
                   Positioned(
-                    right: _margin(c), bottom: 10, //
+                    right: _margin(c), bottom: p.bottom + 6, //
                     child: _ToLatest(
                       shown: _away != null,
                       count: _away == null ? 0 : msgs.where((m) => m.ts > _away! && m.sender != App.i.engine.uid && m.kind != 'info').length,
                       onTap: () => _scroll.offset > 3000 || MediaQuery.disableAnimationsOf(c) ? _scroll.jumpTo(0) : _scroll.animateTo(0, duration: const Duration(milliseconds: 240), curve: Curves.easeOutCubic),
                     ),
                   ),
-                ])),
-              ),
-              _TypingLine(chat, names, margin: _margin(c)),
-              Padding(padding: EdgeInsets.symmetric(horizontal: _margin(c) - 16), child: _resting(_bottom(c, chat, t, x))),
-            ]))),
+                ]);
+              })),
+            ])))),
           ),
-        ));
+        )));
       },
     );
   }
@@ -562,7 +593,7 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
       excluding: off,
       child: ExcludeSemantics(
         excluding: off,
-        child: IgnorePointer(ignoring: off, child: AnimatedOpacity(duration: const Duration(milliseconds: 120), opacity: off ? .35 : 1, child: child)),
+        child: IgnorePointer(ignoring: off, child: AnimatedOpacity(duration: const Duration(milliseconds: 120), opacity: off ? 0 : 1, child: child)),
       ),
     );
   }
@@ -830,10 +861,8 @@ class _DayPill extends StatelessWidget {
             ? const SizedBox.shrink()
             : Semantics(
                 key: const ValueKey('day'), container: true, button: true, label: '${dayLabel(at)}, go to a day', excludeSemantics: true, onTap: () => onTap(at), //
-                child: Material(
-                  color: t.raised,
-                  shape: StadiumBorder(side: BorderSide(color: t.line)),
-                  elevation: 1, shadowColor: const Color(0x33000000), clipBehavior: Clip.antiAlias, //
+                child: Glass(
+                  radius: 16,
                   child: InkWell(
                     onTap: () => onTap(at),
                     child: Padding(
@@ -892,16 +921,15 @@ class _EnterState extends State<_Enter> with SingleTickerProviderStateMixin {
 
 /// The message kept at the top of a chat. Leads to where it was said.
 class _OnTop extends StatelessWidget {
-  const _OnTop(this.m, {required this.margin, required this.onTap, required this.onRemove});
+  const _OnTop(this.m, {required this.onTap, required this.onRemove});
   final Msg m;
-  final double margin;
   final VoidCallback onTap;
   final VoidCallback? onRemove;
   @override
   Widget build(BuildContext context) {
     final t = Tone.of(context), x = Theme.of(context).textTheme;
-    return Container(
-      decoration: BoxDecoration(border: Border(bottom: BorderSide(color: t.line))),
+    return Glass(
+      radius: 21,
       child: Row(children: [
         Expanded(
           child: Semantics(
@@ -909,10 +937,10 @@ class _OnTop extends StatelessWidget {
             child: InkWell(
               onTap: onTap,
               child: Padding(
-                padding: EdgeInsets.fromLTRB(margin, 9, 8, 10),
+                padding: const EdgeInsets.fromLTRB(15, 0, 8, 0),
                 child: Row(children: [
                   Icon(LucideIcons.pin, size: 15, color: t.quiet),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: 10),
                   Expanded(child: Text(m.summary.replaceAll('\n', ' '), maxLines: 1, overflow: TextOverflow.ellipsis, style: x.bodyMedium!.copyWith(height: 1.4))),
                 ]),
               ),
@@ -920,9 +948,34 @@ class _OnTop extends StatelessWidget {
           ),
         ),
         if (onRemove != null) Tool('Unpin', LucideIcons.x, onRemove!, size: 32),
-        SizedBox(width: onRemove == null ? margin : (margin - 8).clamp(8, 2000)),
+        const SizedBox(width: 6),
       ]),
     );
+  }
+}
+
+/// Room for the bars around the messages. The messages themselves are not
+/// built again when that changes, as it does on every frame of a keyboard.
+class _Clear extends StatelessWidget {
+  const _Clear({required this.side, required this.above, required this.sliver});
+  final double side, above;
+  final Widget sliver;
+  @override
+  Widget build(BuildContext context) {
+    final p = MediaQuery.paddingOf(context);
+    // Long lines are hard to read, so wide windows get margins.
+    return SliverPadding(padding: EdgeInsets.fromLTRB(side, p.top + above + 12, side, p.bottom + 6), sliver: sliver);
+  }
+}
+
+/// Keeps the message box above the keyboard and the edge of the screen.
+class _AboveKeys extends StatelessWidget {
+  const _AboveKeys({required this.child});
+  final Widget child;
+  @override
+  Widget build(BuildContext context) {
+    final p = MediaQuery.viewPaddingOf(context);
+    return Padding(padding: EdgeInsets.fromLTRB(p.left, 0, p.right, max(MediaQuery.viewInsetsOf(context).bottom, p.bottom)), child: child);
   }
 }
 
@@ -1380,12 +1433,9 @@ class _ToLatest extends StatelessWidget {
           opacity: shown ? 1 : 0, duration: const Duration(milliseconds: 130), //
           child: Semantics(
             button: true, label: count == 0 ? 'Go to latest' : 'Go to latest, $count new', excludeSemantics: true, onTap: onTap, //
-            child: DecoratedBox(
-              decoration: BoxDecoration(borderRadius: BorderRadius.circular(20), boxShadow: t.shadow),
-              child: Material(
-                color: t.raised,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: BorderSide(color: t.line)),
-                clipBehavior: Clip.antiAlias,
+            child: Squish(
+              child: Glass(
+                radius: 20,
                 child: InkWell(
                   onTap: onTap,
                   child: SizedBox(
@@ -1972,22 +2022,14 @@ class _ComposerState extends State<Composer> {
         alignment: Alignment.bottomCenter,
         child: ListenableBuilder(
           listenable: _focus,
-          builder: (_, child) => Container(
-            padding: const EdgeInsets.all(4),
-            decoration: BoxDecoration(
-              color: t.raised, borderRadius: BorderRadius.circular(14), //
-              border: Border.all(color: _focus.hasFocus ? t.quiet.withValues(alpha: .7) : t.line),
-              boxShadow: _focus.hasFocus ? [BoxShadow(color: t.quiet.withValues(alpha: .14), spreadRadius: 3)] : null,
-            ),
-            child: child,
-          ),
+          builder: (_, child) => Glass(radius: 24, focused: _focus.hasFocus, child: Padding(padding: const EdgeInsets.all(4), child: child)),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             for (final (i, p) in _meant.indexed) _person(p, i == _chosen, t, x),
             if (ctx != null)
               Container(
                 margin: const EdgeInsets.only(bottom: 4),
                 padding: const EdgeInsets.only(left: 12),
-                decoration: BoxDecoration(color: t.fill, borderRadius: BorderRadius.circular(10)),
+                decoration: BoxDecoration(color: t.fill, borderRadius: BorderRadius.circular(20)),
                 child: Row(children: [
                   Icon(widget.editing != null ? LucideIcons.pencil : LucideIcons.reply, size: 15, color: t.quiet),
                   const SizedBox(width: 10),
@@ -2059,7 +2101,7 @@ class _DropArea extends StatelessWidget {
             ? const SizedBox.shrink()
             : Positioned.fill(
                 child: Container(
-                  margin: const EdgeInsets.all(12), alignment: Alignment.center, //
+                  margin: const EdgeInsets.all(12) + MediaQuery.paddingOf(c), alignment: Alignment.center, //
                   decoration: BoxDecoration(color: t.paper.withValues(alpha: .94), borderRadius: BorderRadius.circular(16), border: Border.all(color: t.signal, width: 1.5)),
                   child: Text('Drop to send', style: Theme.of(c).textTheme.titleLarge),
                 ),

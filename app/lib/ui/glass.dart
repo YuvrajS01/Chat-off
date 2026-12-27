@@ -1,0 +1,137 @@
+import 'dart:ui' as ui;
+
+import 'package:material_ui/material_ui.dart';
+
+import '../app.dart';
+import 'theme.dart';
+
+/// A clear, frosted shape that floats over the page. Several under one
+/// [BackdropGroup] are blurred together, which costs about as much as one.
+///
+/// Turns solid when glass is off, or for people who need stronger contrast.
+class Glass extends StatelessWidget {
+  const Glass({super.key, this.radius = 22, this.focused = false, required this.child});
+  final double radius;
+
+  /// Whether what is inside is being written in.
+  final bool focused;
+  final Widget child;
+
+  static final _blur = ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14, tileMode: TileMode.mirror);
+
+  static bool clear(BuildContext c) => App.i.glass.value && !App.i.contrast.value && !MediaQuery.highContrastOf(c);
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([App.i.glass, App.i.contrast]),
+    child: Material(type: MaterialType.transparency, child: child),
+    builder: (c, child) {
+      final t = Tone.of(c), on = clear(c);
+      return CustomPaint(
+        painter: _Under(radius, t.dark),
+        foregroundPainter: _Rim(radius, on: on, dark: t.dark, line: focused ? t.quiet.withValues(alpha: .7) : t.line),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(radius),
+          // Kept in place when off, so that nothing inside starts over.
+          child: BackdropFilter.grouped(filter: _blur, enabled: on, child: ColoredBox(color: t.raised.withValues(alpha: on ? (t.dark ? .66 : .7) : 1), child: child)),
+        ),
+      );
+    },
+  );
+}
+
+/// The shadow, kept out from under the glass, where it would show through.
+class _Under extends CustomPainter {
+  const _Under(this.radius, this.dark);
+  final double radius;
+  final bool dark;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final r = RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(radius));
+    canvas
+      ..save()
+      ..clipPath(Path()
+        ..fillType = PathFillType.evenOdd
+        ..addRect((Offset.zero & size).inflate(40))
+        ..addRRect(r))
+      ..drawRRect(r.shift(const Offset(0, 4)), Paint()
+        ..color = Color(dark ? 0x66000000 : 0x1A16181D)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 9))
+      ..restore();
+  }
+
+  @override
+  bool shouldRepaint(_Under o) => o.radius != radius || o.dark != dark;
+}
+
+/// A thin edge that catches the light at the top.
+class _Rim extends CustomPainter {
+  const _Rim(this.radius, {required this.on, required this.dark, required this.line});
+  final double radius;
+  final bool on, dark;
+  final Color line;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final box = Offset.zero & size, r = RRect.fromRectAndRadius(box, Radius.circular(radius));
+    final edge = Paint()..style = PaintingStyle.stroke;
+    if (on) {
+      canvas.drawRRect(r.deflate(1.2), edge
+        ..strokeWidth = 1.2
+        ..shader = ui.Gradient.linear(box.topCenter, box.bottomCenter, dark ? const [Color(0x40FFFFFF), Color(0x0AFFFFFF)] : const [Color(0xF2FFFFFF), Color(0x40FFFFFF)]));
+    }
+    canvas.drawRRect(r.deflate(.5), edge
+      ..shader = null
+      ..strokeWidth = 1
+      ..color = line.withValues(alpha: on ? line.a * .8 : line.a));
+  }
+
+  @override
+  bool shouldRepaint(_Rim o) => o.radius != radius || o.on != on || o.dark != dark || o.line != line;
+}
+
+/// Lets messages fade out towards the edge of the page, behind the glass.
+class EdgeFade extends StatelessWidget {
+  const EdgeFade({super.key, required this.height, this.bottom = false});
+  final double height;
+  final bool bottom;
+  @override
+  Widget build(BuildContext context) {
+    final p = Tone.of(context).paper;
+    return Positioned(
+      left: 0, right: 0, top: bottom ? null : 0, bottom: bottom ? 0 : null, height: height, //
+      child: IgnorePointer(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: bottom ? Alignment.bottomCenter : Alignment.topCenter, end: bottom ? Alignment.topCenter : Alignment.bottomCenter, //
+              colors: [p.withValues(alpha: .85), p.withValues(alpha: .5), p.withValues(alpha: 0)], stops: const [0, .5, 1],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Gives a little under the finger and springs back.
+class Squish extends StatefulWidget {
+  const Squish({super.key, this.to = .88, required this.child});
+  final double to;
+  final Widget child;
+  @override
+  State<Squish> createState() => _SquishState();
+}
+
+class _SquishState extends State<Squish> {
+  bool _down = false;
+  void _set(bool v) => v == _down || !mounted ? null : setState(() => _down = v);
+  @override
+  Widget build(BuildContext context) => Listener(
+    onPointerDown: (_) => _set(true), onPointerUp: (_) => _set(false), onPointerCancel: (_) => _set(false), //
+    child: AnimatedScale(
+      scale: _down && !MediaQuery.disableAnimationsOf(context) ? widget.to : 1,
+      duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : Duration(milliseconds: _down ? 90 : 280),
+      curve: _down ? Curves.easeOut : Curves.easeOutBack, child: widget.child, //
+    ),
+  );
+}

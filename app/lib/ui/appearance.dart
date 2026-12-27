@@ -202,7 +202,7 @@ class Appearance extends StatelessWidget {
   const Appearance({super.key});
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([App.i.themeMode, App.i.accent, App.i.textSize, App.i.backdrop, App.i.faces, App.i.contrast, App.i.still]),
+    listenable: Listenable.merge([App.i.themeMode, App.i.accent, App.i.textSize, App.i.backdrop, App.i.faces, App.i.contrast, App.i.still, App.i.glass]),
     builder: (c, _) {
       final a = App.i, x = Theme.of(c).textTheme, accent = a.accent.value, at = App.textSizes.indexOf(a.textSize.value);
       return Panel(title: 'Appearance', children: [
@@ -216,6 +216,11 @@ class Appearance extends StatelessWidget {
             ),
           ),
           _Colours(accent, a.setAccent),
+          SwitchListTile(
+            secondary: const Icon(LucideIcons.layers2, size: 18), title: const Text('Glass'), //
+            subtitle: Text(a.contrast.value ? 'Off while high contrast is on' : 'Messages show softly through the bars of a chat. Turn it off if scrolling feels slow.'),
+            value: a.glass.value && !a.contrast.value, onChanged: a.contrast.value ? null : a.setGlass,
+          ),
         ]),
         Group(title: 'Text size', note: 'Added to the text size your device is set to.', children: [
           Padding(

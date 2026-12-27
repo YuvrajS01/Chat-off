@@ -9,6 +9,7 @@ import '../app.dart';
 import '../core/models.dart' show notesTitle;
 import '../core/relay.dart';
 import 'play.dart';
+import 'glass.dart';
 import 'theme.dart';
 
 /// Rebuilds from local data whenever the engine reports a change.
@@ -198,7 +199,7 @@ class Tick extends StatelessWidget {
   }
 }
 
-/// A small icon button with a square hover area.
+/// A small round icon button.
 class Tool extends StatelessWidget {
   const Tool(this.tip, this.icon, this.onTap, {super.key, this.solid = false, this.size = 40, this.color, this.onHold});
 
@@ -229,10 +230,10 @@ class Tool extends StatelessWidget {
       icon: Icon(icon, size: size < 34 ? 16 : 19), //
       style: IconButton.styleFrom(
         fixedSize: Size.square(size), minimumSize: Size.square(size), padding: EdgeInsets.zero, tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        backgroundColor: solid ? t.main : Colors.transparent, foregroundColor: solid ? t.onMain : (color ?? t.quiet), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(size < 34 ? 6 : 8)),
+        backgroundColor: solid ? t.main : Colors.transparent, foregroundColor: solid ? t.onMain : (color ?? t.quiet), shape: const CircleBorder(),
       ),
     );
-    if (hold == null) return button;
+    if (hold == null) return Squish(child: button);
     void held() {
       place();
       hold();
@@ -244,7 +245,7 @@ class Tool extends StatelessWidget {
         place();
         onTap();
       },
-      child: GestureDetector(onLongPress: held, onSecondaryTap: held, child: button),
+      child: GestureDetector(onLongPress: held, onSecondaryTap: held, child: Squish(child: button)),
     );
   }
 }
@@ -385,9 +386,9 @@ class Quick extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Tone.of(context);
-    return Material(
+    return Squish(to: .94, child: Material(
       color: t.raised,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: t.line)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: t.line)),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
@@ -399,7 +400,7 @@ class Quick extends StatelessWidget {
           ]),
         ),
       ),
-    );
+    ));
   }
 }
 
