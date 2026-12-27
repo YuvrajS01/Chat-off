@@ -29,6 +29,10 @@ class Help extends StatelessWidget {
       (LucideIcons.messageCircleMore, 'Can people see when I am typing?', 'Yes, unless you turn off “Typing indicator” in Settings. Then you will not see it for others either.'),
     ]),
     ('Handy to know', [
+      (LucideIcons.atSign, 'How do I get someone’s attention in a group?', 'Write @ and pick their name. They are notified even if they muted the group, and an @ appears beside the chat in their list.'),
+      (LucideIcons.chartBarBig, 'How do polls work?', 'Tap the plus next to the message field, then “Poll”. Tap an answer to vote, and tap it again to take your vote back. Everyone in the chat can see who voted for what.'),
+      (LucideIcons.pin, 'How do I keep a message at the top?', 'Hold a message, or right-click it, and choose “Pin”. Everyone in the chat sees it at the top, and anyone in the chat can unpin it.'),
+      (LucideIcons.phone, 'Can I read my chats during a call?', 'Yes. Tap the arrows in the corner of the call, or go back on your phone. A green bar stays at the top. Tap it to return.'),
       (LucideIcons.bold, 'Can I make text bold?', 'Yes. Write *bold*, _italic_, ~struck out~ or `code`, and it shows that way once sent.'),
       (LucideIcons.bookmark, 'Where can I keep things for myself?', 'In “Notes to self”: tap the pencil at the top of your chats. It works like any chat, but only your own devices can read it.'),
       (LucideIcons.archive, 'How do I tidy my chats?', 'Hold a chat, or right-click it, to pin, mute or archive it. An archived chat comes back when someone writes, unless it is muted.'),

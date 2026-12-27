@@ -72,11 +72,17 @@ class App with WidgetsBindingObserver {
     }
   }
 
-  bool get _free => !locked.value && calls.phase == CallPhase.idle;
+  /// True while a call goes on behind the other pages.
+  final callAside = ValueNotifier(false);
+
+  bool get _free => !locked.value && (calls.phase == CallPhase.idle || callAside.value);
 
   /// Runs [f] once the app is unlocked and no call covers the screen. Only the
   /// last one waiting counts.
-  void whenFree(VoidCallback f) => _free ? f() : _next = f;
+  void whenFree(VoidCallback f) {
+    if (!locked.value && (calls.phase == CallPhase.calling || calls.phase == CallPhase.active)) callAside.value = true;
+    _free ? f() : _next = f;
+  }
 
   void _goOn() {
     if (_next == null || !_free) return;
@@ -133,6 +139,9 @@ class App with WidgetsBindingObserver {
         overLockScreen(false);
       }
       ..addListener(a._keepAlive)
+      ..addListener(() {
+        if (a.calls.phase == CallPhase.idle || a.calls.phase == CallPhase.ringing) a.callAside.value = false;
+      })
       ..addListener(a._goOn);
     a.locked.addListener(a._goOn);
     var pushed = false;
@@ -174,10 +183,13 @@ class App with WidgetsBindingObserver {
     if (await uptime() - await left >= 60000) locked.value = true;
   }
 
+  /// Naming someone in a group gets through even when they muted it.
+  static bool _hushed(Chat c, Msg m, String us) => c.muted && !(c.isGroup && m.mentions.containsValue(us));
+
   Future<void> _notify(Msg m) async {
     if (_visible && openChat == m.chat) return;
     final c = await engine.chat(m.chat);
-    if (c == null || c.muted) return;
+    if (c == null || _hushed(c, m, engine.uid)) return;
     await Notices.message(engine, m, c);
   }
 
@@ -320,7 +332,7 @@ class App with WidgetsBindingObserver {
       en.incoming.listen((m) async {
         quiet();
         final c = await en.chat(m.chat);
-        if (c != null && !c.muted) await Notices.message(en, m, c);
+        if (c != null && !_hushed(c, m, en.uid)) await Notices.message(en, m, c);
       });
       en.calls.listen((s) async {
         if (s.data['a'] == 'ring' && DateTime.now().difference(s.sentAt).inSeconds < 45) {

@@ -701,6 +701,8 @@ class _Row extends StatelessWidget {
                         ]);
                       }),
                     ),
+                    if (unread && c.named)
+                      Padding(padding: const EdgeInsets.only(left: 8), child: Icon(LucideIcons.atSign, size: 15, color: t.signal, semanticLabel: 'You were mentioned')),
                     if (unread)
                       Semantics(
                         label: '${c.unread} unread',

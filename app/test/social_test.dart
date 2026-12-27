@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -236,6 +237,26 @@ void main() {
     await eventually(() async => (await a.db.getJson('drafts'))[a.uid] == 'unfinished', 'written down');
     a.setDraft(a.uid, '');
     await eventually(() async => await a.db.get('drafts') == null, 'gone');
+  });
+
+  test('text sent just before the app closes is not lost', () async {
+    final db = Db(NativeDatabase.memory());
+    final a = Engine(db: db, files: MemFiles(), phrase: phrase);
+    addTearDown(a.close);
+    await a.open();
+    await a.createAccount(displayName: 'A', srv: s.uri);
+    final chat = await a.notes();
+    // Something else keeps the engine busy, as sending to a large group does.
+    final gate = Completer<void>();
+    final busy = a.db.transaction(() => gate.future);
+    a.setDraft(chat, 'half a thought');
+    final sent = [a.sendText(chat, 'one'), a.sendText(chat, 'two')];
+    gate.complete();
+    await busy;
+    await eventually(() async => '${(await a.db.getJson('drafts'))[chat]}'.contains('two') || (await texts(a, chat)).contains('two'), 'on disk either way');
+    await Future.wait(sent);
+    expect(await texts(a, chat), ['one', 'two']);
+    await eventually(() async => (await a.db.getJson('drafts'))[chat] == 'half a thought', 'only the real draft is left');
   });
 
   test('message progress and search in one chat', () async {

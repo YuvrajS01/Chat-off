@@ -80,8 +80,13 @@ The app explains all of this too, under **Settings → How Tacitly works**.
 - **Typing indicator**, which you can turn off. Unsent text is kept as a draft.
 - **Notes to self:** a chat with only you in it, on all your devices.
 - **Tidy chats:** pin the ones that matter, archive the ones that do not, and see all photos and files of a chat in one place.
-- **Groups**, with admins who can add and remove people.
+- **Groups**, with admins who can add and remove people. Write `@` and a name to call on someone, which reaches them even
+  when they muted the group.
+- **Polls**, with one answer or several. Everyone in the chat sees who voted for what.
+- **Pinned messages** stay at the top of a chat for everyone in it.
+- **Albums:** photos sent together are shown together, and you can swipe through all photos of a chat.
 - **Voice and video calls**, for up to four people. They go directly between devices when they can.
+  You can step out of a call to read or write, and step back in.
 - **Disappearing messages**, from one minute to four weeks after being read.
 - **Search** through your chats and messages. It happens on your device.
 - **Nicknames**, and a heads-up when two contacts have the same name.

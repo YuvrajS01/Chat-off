@@ -134,9 +134,10 @@ class Engine {
     for (final t in [..._draftTimers.values, ..._liveTimers.values]) {
       t.cancel();
     }
-    if (_drafts.isNotEmpty) await _saveDrafts().catchError((_) {});
     await relay?.stop();
     await _lock.run(() async {});
+    await Future<void>.delayed(Duration.zero); // What was just stored is no longer a draft.
+    if (_drafts.isNotEmpty || _unsent.isNotEmpty) await _saveDrafts().catchError((_) {});
     await _changes.close();
     await _calls.close();
     await _incoming.close();
@@ -380,6 +381,7 @@ class Engine {
     _entropy = null;
     _photos.clear();
     _drafts.clear();
+    _unsent.clear();
     uid = name = '';
     _setPhase(Phase.signedOut);
   }
@@ -1264,7 +1266,17 @@ class Engine {
     _draftTimers[chat] = Timer(Duration(milliseconds: text.isEmpty ? 0 : 600), () => unawaited(_saveDrafts().catchError((_) {})));
   }
 
-  Future<void> _saveDrafts() => db.set('drafts', _drafts.isEmpty ? null : jsonEncode(_drafts));
+  /// Texts already sent off but not stored yet, which can take a moment while
+  /// others are on their way. If the app closes first, they return as a draft.
+  final _unsent = <(String, String)>[];
+
+  Future<void> _saveDrafts() {
+    final all = <String, String>{};
+    for (final (chat, s) in [..._unsent, for (final e in _drafts.entries) (e.key, e.value)]) {
+      all[chat] = all.containsKey(chat) ? '${all[chat]}\n$s' : s;
+    }
+    return db.set('drafts', all.isEmpty ? null : jsonEncode(all));
+  }
 
   Future<Invite> invite() async => Invite(uid, name, '$server', await db.get('invite') ?? '');
 
@@ -1406,7 +1418,19 @@ class Engine {
   }
 
   Future<String> sendText(String chat, String text, {String? reply}) async {
-    final s = _cap(text.trim()), g = await group(chat);
+    final kept = (chat, _cap(text.trim()));
+    _unsent.add(kept);
+    unawaited(_saveDrafts().catchError((_) {}));
+    try {
+      return await _sendText(chat, kept.$2, reply);
+    } finally {
+      _unsent.removeWhere((u) => identical(u, kept));
+      unawaited(_saveDrafts().catchError((_) {}));
+    }
+  }
+
+  Future<String> _sendText(String chat, String s, String? reply) async {
+    final g = await group(chat);
     // Names as the group knows them: a nickname is nobody else's business.
     final found = g == null ? const <String>{} : namesFound(s, [for (final m in g.members) m.name]);
     final at = [for (final m in g?.members ?? const <Member>[]) if (m.uid != uid && found.contains(m.name)) m];
@@ -1445,13 +1469,14 @@ class Engine {
 
   /// Sends a copy of [m] to another chat. Files are encrypted and uploaded
   /// again, so the two copies cannot be linked and expire on their own.
-  Future<void> forward(Msg m, String chat) async {
+  /// Photos passed on together stay together when they share a new [album].
+  Future<void> forward(Msg m, String chat, {String? album}) async {
     if (m.kind == 'text') {
       await _post(chat, 'text', {'text': m.text, 'fwd': 1});
     } else if (m.kind == 'file') {
       final b = m.body;
       await sendFile(chat, await fetchFile(m), fileName: b['name'] as String? ?? '', mime: b['mime'] as String? ?? '', caption: m.text, extra: {
-        for (final k in const ['w', 'h', 'voice', 'secs', 'wave']) k: ?b[k], 'fwd': 1, //
+        for (final k in const ['w', 'h', 'voice', 'secs', 'wave']) k: ?b[k], 'fwd': 1, 'alb': ?album, //
       });
     }
   }
@@ -1871,7 +1896,7 @@ class Engine {
   static const _chatSql = '''
     SELECT c.*, p.name AS pname, p.nick AS pnick, p.state AS pstate, p.verified AS pver,
       (SELECT count(*) FROM msgs WHERE chat=c.id AND status=0 AND sender<>?1 AND sender<>'') AS unread,
-      EXISTS(SELECT 1 FROM msgs WHERE chat=c.id AND status=0 AND sender<>?1 AND instr(body,'"u":"'||?1||'"')>0) AS named,
+      c.kind='group' AND EXISTS(SELECT 1 FROM msgs WHERE chat=c.id AND status=0 AND sender<>?1 AND instr(body,'"u":"'||?1||'"')>0) AS named,
       (SELECT id FROM msgs WHERE chat=c.id ORDER BY ts DESC, rowid DESC LIMIT 1) AS lastid
     FROM chats c LEFT JOIN peers p ON p.uid=c.id''';
 

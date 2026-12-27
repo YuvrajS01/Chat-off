@@ -5,7 +5,8 @@ import '../app.dart';
 import '../core/models.dart';
 import '../core/calls.dart';
 import 'add.dart';
-import 'chat.dart' show FileCard, Photo;
+import 'chat.dart' show FileCard;
+import 'pictures.dart';
 import 'home.dart';
 import 'photo.dart';
 import 'theme.dart';
@@ -268,7 +269,7 @@ class Media extends StatelessWidget {
                       padding: const EdgeInsets.all(3),
                       gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 150, mainAxisSpacing: 3, crossAxisSpacing: 3),
                       itemCount: photos.length,
-                      itemBuilder: (_, i) => Photo(photos[i], key: ValueKey(photos[i].id), tile: true),
+                      itemBuilder: (_, i) => Photo(photos[i], key: ValueKey(photos[i].id), shape: PhotoShape.tile),
                     ),
               files.isEmpty
                   ? none(LucideIcons.fileText, 'No files yet')

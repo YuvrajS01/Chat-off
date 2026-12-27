@@ -22,6 +22,18 @@ Everything is JSON; binary values are unpadded URL-safe base64.
 Profile photos are messages too: `{t: photo, p, at, g?}` with a JPEG of at most 32 KB, or nothing to take it away. The newest `at` wins. Yours goes to people you have added, when you
 add each other and when it changes. A group's photo names the group in `g`, counts only from an admin, and is passed to new members.
 
+**Polls** are messages of kind `poll`: `{text, opts, multi?}` with two to ten different answers. `{t: vote, id, p}` lists the
+chosen answers by number, replaces the sender's earlier vote, and counts only from someone in that chat. Every vote is sent to
+every member, so votes are not secret.
+
+**Pinned messages.** `{t: pin, id, g?}` keeps a message of that same chat on top, for everyone. An empty `id` takes it down.
+Anyone in the chat may do either.
+
+**Names in a text.** `at: [{u, n}]` says who is meant by each `@name`. `n` is the name the group knows, never a private nickname,
+and it is dropped unless the text really contains it. It gets past a muted chat only in groups.
+
+**Albums.** Photos sent together carry the same random `alb`. Each is still a message of its own.
+
 **Typing** does not use the ratchet, so losing a frame costs nothing. `{r, to, at, g?}` is signed by the sending device over
 `tacitly-live-v1|<json>`, padded, sealed as in step 3 and sent with `live`. Recipients check the signature, that `r` and `to` are
 themselves, that `at` is within five minutes, and that the sender is a contact or in the group. It shows for six seconds.

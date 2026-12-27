@@ -2,6 +2,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app.dart';
+import '../core/crypto.dart' show newId;
 import '../core/models.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -36,12 +37,17 @@ class MessageInfo extends StatelessWidget {
               ListTile(leading: const Icon(LucideIcons.clock, size: 18), title: Text(mine ? 'Sent' : 'Sent by ${who(m.sender)}'), trailing: Text('${dayLabel(m.ts)}, ${clock(m.ts)}', style: x.bodySmall)),
               if (left != null) ListTile(leading: const Icon(LucideIcons.timer, size: 18), title: const Text('Disappears'), trailing: Text(left < 60000 ? 'in a moment' : 'in ${_about(left ~/ 60000)}', style: x.bodySmall)),
             ]),
+            for (final (i, s) in m.choices.indexed)
+              Group(title: s, children: [
+                for (final v in m.votes.entries) if (v.value.contains(i)) person(v.key),
+                if (!m.votes.values.any((v) => v.contains(i))) ListTile(title: Text('Nobody', style: x.bodyMedium!.copyWith(color: t.quiet))),
+              ]),
             if (m.reacts.isNotEmpty)
               Group(title: 'Reactions', children: [for (final r in m.reacts.entries) person(r.key, end: Text(r.value, style: const TextStyle(fontSize: 20)))]),
             if (mine && read.isNotEmpty) Group(title: 'Read', children: read),
             if (mine && there.isNotEmpty) Group(title: 'Delivered', note: chat.isGroup || receipts ? 'They have not opened it yet, or have read receipts turned off.' : 'You will not see this change to “Read” unless they share read receipts.', children: there),
             if (mine && sent.isNotEmpty) Group(title: 'Waiting', note: 'It arrives once their device is connected.', children: sent),
-            if (!mine && m.reacts.isEmpty) Padding(padding: const EdgeInsets.symmetric(horizontal: 20), child: Text('Nobody has reacted yet.', style: x.bodySmall!.copyWith(color: t.quiet))),
+            if (!mine && m.reacts.isEmpty && m.kind != 'poll') Padding(padding: const EdgeInsets.symmetric(horizontal: 20), child: Text('Nobody has reacted yet.', style: x.bodySmall!.copyWith(color: t.quiet))),
           ]);
         },
       ),
@@ -53,14 +59,17 @@ class MessageInfo extends StatelessWidget {
 
 /// Chooses where a message goes.
 class ForwardTo extends StatefulWidget {
-  const ForwardTo(this.m, {super.key});
-  final Msg m;
+  const ForwardTo(this.all, {super.key});
+
+  /// One message, or the photos of an album.
+  final List<Msg> all;
   @override
   State<ForwardTo> createState() => _ForwardToState();
 }
 
 class _ForwardToState extends State<ForwardTo> {
   final _to = <String>{};
+  final _sent = <String, Set<String>>{};
   String _find = '';
   bool _busy = false;
 
@@ -69,8 +78,13 @@ class _ForwardToState extends State<ForwardTo> {
     setState(() => _busy = true);
     final ok = await attempt(context, () async {
       for (final id in _to.toList()) {
-        await App.i.engine.forward(widget.m, id);
-        _to.remove(id); // Trying again must not send it twice.
+        final album = widget.all.length > 1 ? newId() : null, sent = _sent[id] ??= {};
+        for (final m in widget.all) {
+          if (sent.contains(m.id)) continue; // Trying again must not send it twice.
+          await App.i.engine.forward(m, id, album: album);
+          sent.add(m.id);
+        }
+        _to.remove(id);
       }
     });
     if (!mounted) return;

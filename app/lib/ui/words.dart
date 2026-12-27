@@ -2,14 +2,21 @@ import 'package:flutter/gestures.dart' show TapGestureRecognizer;
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../app.dart';
 import '../core/marks.dart';
 import 'widgets.dart';
 
 /// Message text: links open, and *bold*, _italic_, ~strike~ and `code` show as
 /// such. Very long messages are folded.
 class Words extends StatefulWidget {
-  const Words(this.text, {super.key, required this.style});
+  const Words(this.text, {super.key, required this.style, this.named = const {}, this.us});
   final String text;
+
+  /// People named in it, by the name written there.
+  final Map<String, String> named;
+
+  /// How our own name stands out.
+  final Color? us;
   final TextStyle style;
   @override
   State<Words> createState() => _WordsState();
@@ -21,13 +28,26 @@ class _WordsState extends State<Words> {
   late InlineSpan _span;
   bool _open = false, _long = false;
 
+  RegExp? _names;
+  List<InlineSpan> _withNames(String s) {
+    final out = <InlineSpan>[];
+    var at = 0;
+    for (final m in _names!.allMatches(s)) {
+      out
+        ..add(TextSpan(text: s.substring(at, m.start)))
+        ..add(TextSpan(text: m[0], style: TextStyle(fontWeight: FontWeight.w600, color: widget.named[m[1]] == App.i.engine.uid ? widget.us : null)));
+      at = m.end;
+    }
+    return out..add(TextSpan(text: s.substring(at)));
+  }
+
   InlineSpan _make(Piece p) {
     final fg = widget.style.color!;
     TextSpan within(TextStyle s) => p.inner.isEmpty ? TextSpan(text: p.text, style: s) : TextSpan(style: s, children: [for (final q in p.inner) _make(q)]);
     final mono = TextStyle(fontFamily: 'GeistMono', fontFamilyFallback: const ['Geist', 'monospace'], fontSize: widget.style.fontSize! - 1.5, letterSpacing: 0, backgroundColor: fg.withValues(alpha: .09));
     switch (p.kind) {
       case Look.plain:
-        return TextSpan(text: p.text);
+        return _names == null || !p.text.contains('@') ? TextSpan(text: p.text) : TextSpan(children: _withNames(p.text));
       case Look.link:
         final u = Uri.tryParse(p.text.toLowerCase().startsWith('www.') ? 'https://${p.text}' : p.text);
         if (u == null || u.host.isEmpty) return TextSpan(text: p.text);
@@ -50,6 +70,7 @@ class _WordsState extends State<Words> {
       r.dispose();
     }
     _taps.clear();
+    _names = namesPattern(widget.named.keys);
     var s = widget.text;
     _long = s.length > _fold + 200 || '\n'.allMatches(s).length > _lines + 6;
     if (_long && !_open) {

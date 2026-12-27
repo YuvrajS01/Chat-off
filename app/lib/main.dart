@@ -11,6 +11,7 @@ import 'core/calls.dart';
 import 'core/models.dart';
 import 'platform/platform.dart';
 import 'ui/add.dart';
+import 'ui/aside.dart';
 import 'ui/call.dart';
 import 'ui/home.dart';
 import 'ui/lock.dart';
@@ -67,6 +68,7 @@ class _TacitlyAppState extends State<TacitlyApp> {
       _useInvite();
     });
     App.i.calls.addListener(_call);
+    App.i.callAside.addListener(_call);
     if (kIsWeb) {
       _link(Uri.base);
     } else {
@@ -95,7 +97,7 @@ class _TacitlyAppState extends State<TacitlyApp> {
 
   void _call() {
     final busy = App.i.calls.phase != CallPhase.idle;
-    if (busy && !_inCall) {
+    if (busy && !_inCall && !App.i.callAside.value) {
       _inCall = true;
       navigator.currentState?.push(PageRouteBuilder(pageBuilder: (_, _, _) => const CallScreen())).then((_) => _inCall = false);
     }
@@ -111,6 +113,7 @@ class _TacitlyAppState extends State<TacitlyApp> {
   void dispose() {
     _sub.cancel();
     App.i.calls.removeListener(_call);
+    App.i.callAside.removeListener(_call);
     super.dispose();
   }
 
@@ -123,7 +126,7 @@ class _TacitlyAppState extends State<TacitlyApp> {
     // Menus open where the pointer last was.
     builder: (c, child) {
       use24 = prefers24 ?? MediaQuery.alwaysUse24HourFormatOf(c);
-      return Listener(onPointerDown: (e) => lastPointer = e.position, behavior: HitTestBehavior.translucent, child: LockGate(child: child!));
+      return Listener(onPointerDown: (e) => lastPointer = e.position, behavior: HitTestBehavior.translucent, child: LockGate(child: CallAside(child: child!)));
     },
     home: switch (_phase) {
       Phase.loading => const Scaffold(),

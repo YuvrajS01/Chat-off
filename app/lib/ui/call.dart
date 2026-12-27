@@ -32,6 +32,7 @@ class _CallScreenState extends State<CallScreen> {
   void initState() {
     super.initState();
     c.addListener(_update);
+    App.i.callAside.addListener(_aside);
     _tick = Timer.periodic(const Duration(seconds: 1), (_) => mounted ? setState(() {}) : null);
     _load();
   }
@@ -44,6 +45,13 @@ class _CallScreenState extends State<CallScreen> {
     if (_title.isEmpty && c.caller != null) _title = (await App.i.engine.peer(c.caller!))?.label ?? '';
     if (mounted) setState(() {});
   }
+
+  /// Leaves the call running and shows what was behind it.
+  void _aside() {
+    if (mounted && App.i.callAside.value && !widget.overLock) Navigator.of(context).pop();
+  }
+
+  bool get _canLeave => !widget.overLock && c.phase != CallPhase.ringing;
 
   void _update() {
     if (!mounted) return;
@@ -64,6 +72,7 @@ class _CallScreenState extends State<CallScreen> {
   @override
   void dispose() {
     c.removeListener(_update);
+    App.i.callAside.removeListener(_aside);
     _tick?.cancel();
     super.dispose();
   }
@@ -79,6 +88,7 @@ class _CallScreenState extends State<CallScreen> {
   @override
   Widget build(BuildContext context) => PopScope(
     canPop: c.phase == CallPhase.idle,
+    onPopInvokedWithResult: (done, _) => !done && _canLeave ? App.i.callAside.value = true : null,
     child: Theme(
       data: buildTheme(Brightness.dark, App.i.accent.value),
       child: Builder(builder: (ctx) {
@@ -112,6 +122,11 @@ class _CallScreenState extends State<CallScreen> {
                 ),
               ]),
             ),
+            if (_canLeave)
+              Positioned(
+                left: 12, top: MediaQuery.paddingOf(ctx).top + 12, //
+                child: Tool('Back to chats', LucideIcons.minimize2, () => App.i.callAside.value = true, color: Colors.white),
+              ),
             if (c.video && c.cameraOn && c.phase != CallPhase.ringing)
               Positioned(
                 right: 16, top: MediaQuery.paddingOf(ctx).top + 16, width: 104, height: 148, //
