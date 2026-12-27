@@ -190,6 +190,10 @@ class Msg {
   bool get once => kind == 'file' && body['once'] == 1;
   bool get spent => body['seen'] == 1;
 
+  /// When to bring it up again, or 0. Known to this device only.
+  int get remind => (body['remind'] as num? ?? 0).toInt();
+  bool get reminded => body['reminded'] == 1;
+
   /// Sent without a sound.
   bool get quiet => body['quiet'] == 1;
   bool get isImage => kind == 'file' && !once && (body['mime'] as String? ?? '').startsWith('image/');

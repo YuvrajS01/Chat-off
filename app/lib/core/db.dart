@@ -34,6 +34,9 @@ class Db extends GeneratedDatabase {
   /// Who chose what in a poll, as numbers with commas between them.
   static const _votes = 'CREATE TABLE votes(msg TEXT NOT NULL, uid TEXT NOT NULL, picks TEXT NOT NULL, PRIMARY KEY(msg,uid)) WITHOUT ROWID';
 
+  /// Messages we want to be reminded of.
+  static const _reminders = "CREATE INDEX msgs_remind ON msgs(ts) WHERE json_extract(body,'\$.remind') IS NOT NULL";
+
   /// What people said to a question that is answered before it is read. hash is
   /// known first, text only once we have answered too.
   static const _answers = 'CREATE TABLE answers(msg TEXT NOT NULL, uid TEXT NOT NULL, hash TEXT NOT NULL, salt TEXT, text TEXT, PRIMARY KEY(msg,uid)) WITHOUT ROWID';
@@ -59,6 +62,7 @@ class Db extends GeneratedDatabase {
     _stars,
     _calls,
     _capsules,
+    _reminders,
     _photos,
     _votes,
     _answers,
@@ -114,7 +118,10 @@ class Db extends GeneratedDatabase {
         await customStatement(_calls);
       }
       if (from < 9) await customStatement(_capsules);
-      if (from < 10) await customStatement(_answers);
+      if (from < 10) {
+        await customStatement(_answers);
+        await customStatement(_reminders);
+      }
     },
   );
 

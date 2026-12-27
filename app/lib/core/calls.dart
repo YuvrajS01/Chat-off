@@ -21,6 +21,7 @@ class _Leg {
   bool described = false, offered = false, connected = false;
   bool met = false; // was connected at least once
   bool cam = true, mic = true, screen = false; // what they say they are sending
+  RTCRtpReceiver? ear; // brings their sound
   RTCRtpSender? view; // carries our picture, once there has been one
   (double, int)? tuned;
   Future<void> line = Future.value(); // our offers, one after another
@@ -111,6 +112,50 @@ class Calls extends ChangeNotifier {
   List<Person> get others => [
     for (final l in _legs.values) (uid: l.uid, video: l.renderer, connected: l.connected, met: l.met, cam: l.cam || l.screen, mic: l.mic, screen: l.screen),
   ];
+
+  /// How loud each person is just now, from 0 to 1. Only those who can be heard
+  /// are in it, and only while somebody [listenFor]s it.
+  final voices = ValueNotifier<Map<String, double>>(const {});
+  Timer? _ears;
+  bool _listening = false;
+
+  int _asking = 0; // the call can be shown twice, above the lock and under it
+  void listenFor(bool on) {
+    _asking += on ? 1 : -1;
+    if (_asking > 0) {
+      _ears ??= Timer.periodic(const Duration(milliseconds: 300), (_) => _listen());
+    } else {
+      _ears?.cancel();
+      _ears = null;
+      // Not while a page is being taken down, which this would redraw.
+      scheduleMicrotask(() => _asking > 0 || _gone ? null : voices.value = const {});
+    }
+  }
+
+  bool _gone = false;
+
+  Future<void> _listen() async {
+    if (_listening) return; // A busy phone may need longer than our pace.
+    _listening = true;
+    try {
+      final now = <String, double>{};
+      for (final l in [..._legs.values]) {
+        if (!l.connected || !l.mic || l.ear == null) continue;
+        for (final s in await l.ear!.getStats()) {
+          final v = s.type == 'inbound-rtp' ? num.tryParse('${s.values['audioLevel']}')?.toDouble() : null;
+          // Below this it is a room, not a person. Falls slowly, as we pause for breath.
+          final level = v == null || v < .015 ? 0.0 : (v * 3.2).clamp(.35, 1.0), was = voices.value[l.uid] ?? 0;
+          final next = level > was ? level : was * .72;
+          if (next > .12) now[l.uid] = next;
+        }
+      }
+      if (!_gone && _asking > 0 && (now.isNotEmpty || voices.value.isNotEmpty)) voices.value = now;
+    } catch (_) {
+      // A connection closed meanwhile.
+    } finally {
+      _listening = false;
+    }
+  }
 
   /// Whether there is anything to look at, whatever kind of call it began as.
   bool get pictures => cameraOn || sharing || _legs.values.any((l) => l.cam || l.screen);
@@ -797,6 +842,7 @@ class Calls extends ChangeNotifier {
     }
     pc
       ..onTrack = (e) {
+        if (e.track.kind == 'audio') l.ear = e.receiver;
         if (e.streams.isNotEmpty) {
           if (kIsWeb) {
             l.renderer.srcObject = e.streams.first;
@@ -1265,6 +1311,9 @@ class Calls extends ChangeNotifier {
   @override
   void dispose() {
     _sub.cancel();
+    _gone = true;
+    _ears?.cancel();
+    voices.dispose();
     cheers.close();
     _closeMedia();
     super.dispose();

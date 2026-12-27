@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' show Helper;
 import 'package:permission_handler/permission_handler.dart';
+import 'package:timezone/timezone.dart' show TZDateTime, UTC;
 import 'package:unifiedpush_android/unifiedpush_android.dart';
 import 'package:unifiedpush_platform_interface/data/push_endpoint.dart';
 
@@ -371,7 +372,14 @@ class App with WidgetsBindingObserver {
       unawaited(a._count());
     }
     var pushed = false;
+    Timer? soon;
     a.engine.changes.listen((_) {
+      if (isAndroid) {
+        soon ??= Timer(const Duration(seconds: 1), () {
+          soon = null;
+          Notices.plan(a.engine).catchError((Object e) => debugPrint('plan: $e'));
+        });
+      }
       if (!pushed && a.engine.online && a.engine.phase == Phase.ready && a.engine.vapid.isNotEmpty) {
         pushed = true;
         a._registerPush().catchError((Object e) => debugPrint('push: $e'));
@@ -420,7 +428,7 @@ class App with WidgetsBindingObserver {
   }
 
   /// Naming someone in a group gets through even when they muted it.
-  static bool _hushed(Chat c, Msg m, String us) => m.quiet || c.muted && !(c.isGroup && m.mentions.containsValue(us));
+  static bool _hushed(Chat c, Msg m, String us) => !m.reminded && (m.quiet || c.muted && !(c.isGroup && m.mentions.containsValue(us)));
 
   Future<void> _notify(Msg m) async {
     if (_visible && openChat == m.chat) return;
@@ -613,6 +621,7 @@ class App with WidgetsBindingObserver {
       quiet();
       en.incoming.listen((m) async {
         quiet();
+        if (m.sealed) await Notices.plan(en).catchError((Object e) => debugPrint('plan: $e'));
         final c = await en.chat(m.chat);
         if (c != null && !_hushed(c, m, en.uid)) await Notices.message(en, m, c);
       });
@@ -777,7 +786,7 @@ class Notices {
     final moved = (m.board?.moves ?? 0) > 0;
     final told = m.given.values.any((s) => s != null);
     final who = c.isGroup && !moved && !told ? '${(await e.peer(m.sender))?.label ?? 'Someone'}: ' : '';
-    final text = told ? 'An answer to “${m.text}”' : !moved ? (m.sealed && m.opens <= DateTime.now().millisecondsSinceEpoch ? 'A time capsule can be opened' : m.summary) : '${m.turn == e.uid ? 'Your turn' : m.winner == null ? 'A draw' : 'Game over'} in ${m.text}';
+    final text = m.reminded ? 'Reminder: ${m.summary}' : told ? 'An answer to “${m.text}”' : !moved ? (m.sealed && m.opens <= DateTime.now().millisecondsSinceEpoch ? 'A time capsule can be opened' : m.summary) : '${m.turn == e.uid ? 'Your turn' : m.winner == null ? 'A draw' : 'Game over'} in ${m.text}';
     final request = c.peer?.state == 'in';
     final title = hide ? 'Tacitly' : c.title, body = hide ? 'New message' : (request ? 'Wants to chat with you' : '$who$text');
     if (kIsWeb) return notice(title, body, tag: m.chat, open: () => _open?.call(m.chat));
@@ -796,6 +805,32 @@ class Notices {
         ),
       ),
     );
+  }
+
+  static List<({int at, bool capsule})>? _planned;
+
+  /// Leaves the next few moments with Android, which can tell about them while
+  /// we are closed. It keeps them where others might look, so they say nothing
+  /// about who or what.
+  static Future<void> plan(Engine e) async {
+    if (!isAndroid) return;
+    final next = await e.upcoming();
+    if (listEquals(next, _planned)) return;
+    // Until all of it is in place, the next change tries again.
+    _planned = null;
+    for (var i = 0; i < 20; i++) {
+      await _n.cancel(id: 10 + i);
+    }
+    for (final (i, m) in next.indexed) {
+      await _n.zonedSchedule(
+        id: 10 + i, title: 'Tacitly', body: m.capsule ? 'A time capsule can be opened' : 'You wanted to be reminded of a message', //
+        // A little later than ourselves, who can say more if we are running.
+        scheduledDate: TZDateTime.fromMillisecondsSinceEpoch(UTC, m.at + 15000),
+        androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+        notificationDetails: const NotificationDetails(android: AndroidNotificationDetails('reminders', 'Reminders and time capsules', importance: Importance.high, priority: Priority.high, category: AndroidNotificationCategory.reminder)),
+      );
+    }
+    _planned = next;
   }
 
   /// Not wanted, or already seen in the list of chats.

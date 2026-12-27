@@ -44,6 +44,7 @@ class _CallScreenState extends State<CallScreen> {
     App.i.callAside.addListener(_aside);
     App.i.behindLock.addListener(_update);
     _tick = Timer.periodic(const Duration(seconds: 1), (_) => mounted ? setState(() {}) : null);
+    c.listenFor(true);
     _load();
     _learn();
     // It may have ended before we began to listen.
@@ -144,6 +145,7 @@ class _CallScreenState extends State<CallScreen> {
     c.removeListener(_update);
     App.i.callAside.removeListener(_aside);
     App.i.behindLock.removeListener(_update);
+    c.listenFor(false);
     _tick?.cancel();
     super.dispose();
   }
@@ -235,19 +237,21 @@ class _CallScreenState extends State<CallScreen> {
 
   Widget _heard(BuildContext ctx, List<Person> people) {
     final x = Theme.of(ctx).textTheme, top = MediaQuery.paddingOf(ctx).top;
-    final one = _group || people.isEmpty ? null : people.first.uid;
+    final several = c.phase == CallPhase.active && people.length > 1, one = _group && people.length != 1 || people.isEmpty ? null : people.first.uid;
     return Stack(fit: StackFit.expand, children: [
       SafeArea(
         child: Column(children: [
           const Spacer(flex: 2),
-          _Face(one == null ? _title : _name(one), id: one ?? c.chat ?? c.caller ?? '', group: _group, waiting: c.startedAt == null),
+          if (several) Padding(padding: const EdgeInsets.symmetric(horizontal: 20), child: Wrap(alignment: WrapAlignment.center, spacing: 14, runSpacing: 22, children: [for (final p in people) _seat(ctx, p)]))
+          else Voice(one ?? '', child: _Face(one == null ? _title : _name(one), id: one ?? c.chat ?? c.caller ?? '', group: _group, waiting: c.startedAt == null)),
           const SizedBox(height: 52),
-          Padding(padding: const EdgeInsets.symmetric(horizontal: 24), child: Text(_with, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: x.headlineSmall)),
+          // Their names are under their faces already.
+          if (!several || _group) Padding(padding: const EdgeInsets.symmetric(horizontal: 24), child: Text(_with, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: x.headlineSmall)),
           const SizedBox(height: 4),
           Semantics(liveRegion: c.phase != CallPhase.active, child: Text(_state, style: x.bodyMedium!.copyWith(color: Tone.night.quiet, fontFeatures: const [FontFeature.tabularFigures()]))),
           if (_news case final news?)
             Padding(padding: const EdgeInsets.fromLTRB(24, 10, 24, 0), child: Semantics(liveRegion: true, child: Text(news, textAlign: TextAlign.center, style: x.bodyMedium!.copyWith(color: Colors.white)))),
-          if (people.length > 1 || people.any((p) => !p.mic || p.met && !p.connected))
+          if (!several && people.any((p) => !p.mic || p.met && !p.connected))
             Padding(padding: const EdgeInsets.fromLTRB(24, 12, 24, 0), child: Text([for (final p in people) _line(p)].join('\n'), textAlign: TextAlign.center, style: x.bodySmall)),
           const Spacer(flex: 3),
           if (c.phase == CallPhase.ringing) ...[
@@ -272,6 +276,26 @@ class _CallScreenState extends State<CallScreen> {
   }
 
   String _line(Person p) => '${_tag(p.uid)}${!p.connected && p.met ? ', reconnecting' : !p.mic ? ', muted' : ''}';
+
+  /// One of several people who only talk.
+  Widget _seat(BuildContext ctx, Person p) {
+    final x = Theme.of(ctx).textTheme;
+    return Semantics(
+      container: true, label: _line(p), excludeSemantics: true, //
+      child: SizedBox(
+        width: 108,
+        child: Column(children: [
+          Voice(p.uid, child: Opacity(opacity: p.connected ? 1 : .45, child: Avatar(_name(p.uid), id: p.uid, size: 84))),
+          const SizedBox(height: 14),
+          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            if (!p.mic) const Padding(padding: EdgeInsets.only(right: 5), child: Icon(LucideIcons.micOff, size: 13, color: Colors.white70)),
+            Flexible(child: Text(_tag(p.uid), maxLines: 1, overflow: TextOverflow.ellipsis, style: x.labelLarge)),
+          ]),
+          if (!p.connected) Text(p.met ? 'Reconnecting…' : 'Connecting…', style: x.labelSmall),
+        ]),
+      ),
+    );
+  }
 
   Widget _soft(IconData i, String label, VoidCallback f) => Squish(
     to: .95,

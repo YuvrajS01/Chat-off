@@ -1917,6 +1917,36 @@ class Engine {
     await _startTimers([id]);
   }
 
+  /// Brings a message up again at [when], or no longer when that is null.
+  Future<void> remind(String id, DateTime? when) => _act(() => when == null
+      ? db.run("UPDATE msgs SET body=json_remove(body,'\$.remind') WHERE id=?", [id])
+      : db.run("UPDATE msgs SET body=json_set(json_remove(body,'\$.reminded'),'\$.remind',?) WHERE id=? AND kind IN $_said", [when.millisecondsSinceEpoch, id]));
+
+  Future<List<Msg>> _due() async {
+    const at = "json_extract(body,'\$.remind')";
+    final all = await db.all('SELECT id,chat FROM msgs WHERE $at IS NOT NULL AND $at<=?', [now]);
+    for (final r in all) {
+      await db.run("UPDATE msgs SET body=json_set(json_remove(body,'\$.remind'),'\$.reminded',1) WHERE id=?", [r['id']]);
+      await db.run('UPDATE chats SET later=1 WHERE id=?', [r['chat']]);
+    }
+    return [for (final r in all) (await message(r['id'] as String))!];
+  }
+
+  /// The next things to tell about by the clock: when, and whether it is a time
+  /// capsule. Nothing about what they say.
+  Future<List<({int at, bool capsule})>> upcoming({int limit = 20}) async {
+    const opens = "json_extract(m.body,'\$.opens')", at = "json_extract(body,'\$.remind')";
+    final all = [
+      for (final r in await db.all(
+        """SELECT $opens AS at FROM msgs m LEFT JOIN peers p ON p.uid=m.chat LEFT JOIN chats c ON c.id=m.chat WHERE m.kind='text' AND $opens IS NOT NULL AND $opens>?
+           AND json_extract(m.body,'\$.told') IS NULL AND (m.sender<>? OR m.chat=?2) AND coalesce(p.state,'')<>'blocked' AND coalesce(c.muted,0)=0 ORDER BY 1 LIMIT ?""",
+        [now, uid, limit],
+      )) (at: (r['at'] as num).toInt(), capsule: true),
+      for (final r in await db.all('SELECT $at AS at FROM msgs WHERE $at IS NOT NULL AND $at>? ORDER BY 1 LIMIT ?', [now, limit])) (at: (r['at'] as num).toInt(), capsule: false),
+    ]..sort((a, b) => a.at - b.at);
+    return all.take(limit).toList();
+  }
+
   /// Time capsules whose moment has come, each of them once.
   Future<List<Msg>> _ripe() async {
     final all = await db.all(
@@ -2043,7 +2073,7 @@ class Engine {
       await _erase(ids);
       _changed();
     }
-    final ripe = await _ripe();
+    final ripe = [...await _ripe(), ...await _due()];
     if (ripe.isNotEmpty) {
       ripe.forEach(_incoming.add);
       _changed();

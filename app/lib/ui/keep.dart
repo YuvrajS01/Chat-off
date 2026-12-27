@@ -28,28 +28,32 @@ String untilWords(int ms) {
 }
 
 /// When a time capsule should open. Null when nothing was chosen.
-Future<DateTime?> pickOpening(BuildContext c) async {
+Future<DateTime?> pickOpening(BuildContext c) => pickMoment(c, 'When should it open?', 'Nobody can read it before then, not even you.', far: true);
+
+/// A moment still to come, with a few that are likely. [far] offers a year.
+Future<DateTime?> pickMoment(BuildContext c, String title, String note, {bool far = false}) async {
   final n = DateTime.now(), today = DateTime(n.year, n.month, n.day);
   final evening = today.add(const Duration(hours: 20));
   final pick = await pickOne<DateTime?>(c, [
+    if (!far) Pick(LucideIcons.clock4, 'In 20 minutes', n.add(const Duration(minutes: 20))),
     Pick(LucideIcons.clock, 'In an hour', n.add(const Duration(hours: 1))),
     if (evening.isAfter(n.add(const Duration(hours: 1)))) Pick(LucideIcons.moon, 'Tonight at ${clock(evening.millisecondsSinceEpoch)}', evening),
     Pick(LucideIcons.sun, 'Tomorrow morning', DateTime(n.year, n.month, n.day + 1, 8)),
     Pick(LucideIcons.calendarDays, 'In a week', DateTime(n.year, n.month, n.day + 7, n.hour, n.minute)),
-    Pick(LucideIcons.cake, 'In a year', DateTime(n.year + 1, n.month, n.day, n.hour, n.minute)),
+    if (far) Pick(LucideIcons.cake, 'In a year', DateTime(n.year + 1, n.month, n.day, n.hour, n.minute)),
     Pick(LucideIcons.calendar, 'Pick a day and time', DateTime(0)),
   ], header: (c) => Padding(
     padding: EdgeInsets.fromLTRB(isWide(c) ? 14 : 22, isWide(c) ? 6 : 0, 14, 10),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('When should it open?', style: Theme.of(c).textTheme.labelLarge),
+      Text(title, style: Theme.of(c).textTheme.labelLarge),
       const SizedBox(height: 3),
-      Text('Nobody can read it before then, not even you.', style: Theme.of(c).textTheme.bodySmall),
+      Text(note, style: Theme.of(c).textTheme.bodySmall),
     ]),
   ));
   if (pick == null || pick.year != 0 || !c.mounted) return pick;
-  final day = await showDatePicker(context: c, firstDate: today, lastDate: DateTime(n.year + 10), initialDate: DateTime(n.year, n.month, n.day + 1), helpText: 'Day it opens', initialEntryMode: DatePickerEntryMode.calendarOnly);
+  final day = await showDatePicker(context: c, firstDate: today, lastDate: DateTime(n.year + 10), initialDate: DateTime(n.year, n.month, n.day + 1), helpText: 'Day', initialEntryMode: DatePickerEntryMode.calendarOnly);
   if (day == null || !c.mounted) return null;
-  final at = await showTimePicker(context: c, initialTime: const TimeOfDay(hour: 9, minute: 0), helpText: 'Time it opens');
+  final at = await showTimePicker(context: c, initialTime: const TimeOfDay(hour: 9, minute: 0), helpText: 'Time');
   if (at == null || !c.mounted) return null;
   final when = DateTime(day.year, day.month, day.day, at.hour, at.minute);
   if (when.isAfter(DateTime.now())) return when;

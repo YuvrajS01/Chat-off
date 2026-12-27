@@ -105,6 +105,35 @@ class Arrangement extends ChangeNotifier {
   }
 }
 
+const _voice = Color(0xFF4ADE80);
+
+/// A ring round somebody who is talking: round a face, or inside the edge of a
+/// picture with this [radius].
+class Voice extends StatelessWidget {
+  const Voice(this.uid, {super.key, this.radius, required this.child});
+  final String uid;
+  final double? radius;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: App.i.calls.voices, child: child, //
+    builder: (c, all, child) {
+      final v = all[uid] ?? 0, time = MediaQuery.disableAnimationsOf(c) ? Duration.zero : const Duration(milliseconds: 300);
+      return radius == null
+          ? AnimatedContainer(
+              duration: time,
+              decoration: BoxDecoration(shape: BoxShape.circle, boxShadow: [BoxShadow(color: _voice.withValues(alpha: v > 0 ? .32 : 0), spreadRadius: 4 + 9 * v), BoxShadow(color: _voice.withValues(alpha: v > 0 ? 1 : 0), spreadRadius: 3)]),
+              child: child,
+            )
+          : AnimatedContainer(
+              duration: time, foregroundDecoration: BoxDecoration(borderRadius: BorderRadius.circular(radius!), border: Border.all(color: _voice.withValues(alpha: v > 0 ? 1 : 0), width: 2.5)), //
+              child: child,
+            );
+    },
+  );
+}
+
 /// One person's picture, or their face while there is none to show.
 class Tile extends StatelessWidget {
   const Tile(this.p, {super.key, this.name = '', this.label, this.radius = 18, this.zoom});
@@ -123,7 +152,8 @@ class Tile extends StatelessWidget {
     final note = p.connected ? null : (p.met ? 'Reconnecting…' : 'Connecting…');
     return Semantics(
       container: true, label: [name, ?note, if (!p.mic) 'muted', if (p.screen) 'showing their screen' else if (p.connected && !p.cam) 'camera off'].join(', '), excludeSemantics: true, //
-      child: ClipRRect(
+      // With only two of us it is clear who talks.
+      child: Voice(label == null ? '' : p.uid, radius: radius, child: ClipRRect(
         borderRadius: BorderRadius.circular(radius),
         child: LayoutBuilder(builder: (_, k) {
           final face = (k.biggest.shortestSide * .34).clamp(28.0, 112.0), tiny = k.maxWidth < 130;
@@ -146,7 +176,7 @@ class Tile extends StatelessWidget {
               ),
           ]);
         }),
-      ),
+      )),
     );
   }
 

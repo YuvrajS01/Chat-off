@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tacitly/core/crypto.dart';
+import 'package:tacitly/core/models.dart';
 import 'package:tacitly/core/engine.dart';
 import 'package:tacitly/core/marks.dart';
 
@@ -22,6 +23,37 @@ void main() {
   setUp(() => skew = Duration.zero);
 
   Future<String> body(Engine e, String id) async => (await e.db.one('SELECT body FROM msgs WHERE id=?', [id]))!['body'] as String;
+
+  test('a reminder brings a message back once, and says nothing to anyone', () async {
+    final a = await join(s, 'Asha'), b = await join(s, 'Ben');
+    await befriend(a, b);
+    final id = await a.sendText(b.uid, 'Bring the tent');
+    await eventually(() async => await b.message(id) != null, 'arrived');
+    await b.markRead(a.uid);
+    final news = <Msg>[];
+    b.incoming.listen(news.add);
+    final at = DateTime.now().add(const Duration(hours: 1));
+    await b.remind(id, at);
+    expect((await b.message(id))!.remind, at.millisecondsSinceEpoch);
+    expect(await b.upcoming(), [(at: at.millisecondsSinceEpoch, capsule: false)]);
+    await b.sweep();
+    expect(news, isEmpty);
+    skew = const Duration(hours: 2);
+    await b.sweep();
+    await b.sweep();
+    expect(news.map((m) => (m.id, m.reminded, m.remind)), [(id, true, 0)]);
+    expect((await b.chat(a.uid))!.waiting, true);
+    expect(await b.upcoming(), isEmpty);
+    // Changed our mind, and a message that is gone.
+    await b.remind(id, at.add(const Duration(hours: 5)));
+    await b.remind(id, null);
+    expect(await b.upcoming(), isEmpty);
+    await b.remind(id, at.add(const Duration(hours: 5)));
+    skew = Duration.zero;
+    await a.deleteForEveryone(id);
+    await eventually(() async => (await b.upcoming()).isEmpty, 'deleted');
+    expect((await a.message(id))!.remind, 0);
+  });
 
   test('a photo to open once is gone after that, on both sides', () async {
     final a = await join(s, 'Asha'), b = await join(s, 'Ben');

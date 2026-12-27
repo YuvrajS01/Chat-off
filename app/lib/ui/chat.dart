@@ -759,6 +759,7 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
         if (m.kind == 'file' && one && !m.once) const Pick(LucideIcons.download, 'Save to device', 'save'),
         if (mine && m.kind == 'text' && !m.sealed) const Pick(LucideIcons.pencil, 'Edit', 'edit'),
         all.any((p) => !p.starred) ? const Pick(LucideIcons.star, 'Star', 'star') : const Pick(LucideIcons.starOff, 'Remove star', 'unstar'),
+        if (one) m.remind > 0 ? const Pick(LucideIcons.bellOff, 'Remove reminder', 'forget') : const Pick(LucideIcons.bellPlus, 'Remind me', 'remind'),
         if (all.every(_canForward)) Pick(LucideIcons.forward, one ? 'Forward' : 'Forward all', 'fwd'),
         if (!chat.isNotes && m.kind != 'poll') const Pick(LucideIcons.info, 'Info', 'info'),
         const Pick(LucideIcons.circleCheck, 'Select', 'pick'),
@@ -827,6 +828,13 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
           }
         case 'star' || 'unstar':
           await e.setStarred([for (final p in all) p.id], pick == 'star');
+        case 'remind':
+          final at = await pickMoment(c, 'Remind me', 'Only you will know. The chat is marked as unread then.');
+          if (at == null) return;
+          await e.remind(m.id, at);
+          if (c.mounted) toast(c, 'You will be reminded ${dayLabel(at.millisecondsSinceEpoch).toLowerCase()} at ${clock(at.millisecondsSinceEpoch)}');
+        case 'forget':
+          await e.remind(m.id, null);
         case 'pick':
           _toggle(all);
         case 'pin':
@@ -1200,10 +1208,11 @@ class Bubble extends StatelessWidget {
                 ),
               ),
             ),
-          if (last || showStatus || m.starred)
+          if (last || showStatus || m.starred || m.remind > 0)
             Padding(
               padding: EdgeInsets.fromLTRB(faces ? _gutter + 12 : 12, 5, 12, 0),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
+                if (m.remind > 0) Padding(padding: const EdgeInsets.only(right: 5), child: Icon(LucideIcons.bell, size: 11, color: t.quiet, semanticLabel: 'Reminder at ${clock(m.remind)}')),
                 if (m.starred || photos.any((p) => p.starred)) Padding(padding: const EdgeInsets.only(right: 5), child: Icon(LucideIcons.star, size: 11, color: t.quiet, semanticLabel: 'Starred')),
                 if (m.quiet) Padding(padding: const EdgeInsets.only(right: 5), child: Icon(LucideIcons.bellOff, size: 11, color: t.quiet, semanticLabel: 'Sent quietly')),
                 Text('${m.edited ? 'Edited ' : ''}${clock(m.ts)}', style: x.labelSmall),
