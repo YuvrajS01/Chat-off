@@ -118,7 +118,12 @@ Future<int> uptime() async => 0;
 Future<bool?> screenLock() async => null;
 Future<bool> copySecret(String s) async => false;
 Future<void> keepAlive({required bool mesh, required bool call}) async {}
-Future<void> overLockScreen(bool on) async {}
+Future<bool> overLockScreen(bool on) async => false;
+Future<bool> answeredOverLock() async => false;
+Future<void> stayAwake(bool on) async {}
+Future<void> setPip({required bool on, required bool leave, required bool muted, required (int, int) shape}) async {}
+Future<void> closePip() async {}
+void onSystem(void Function(String what, Object? value) f) {}
 MeshTransport? bleTransport() => null;
 
 /// Tabs share one database, and only one may use it at a time.

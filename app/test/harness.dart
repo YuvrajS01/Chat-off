@@ -70,6 +70,9 @@ class TestServer {
     await _p.exitCode;
   }
 
+  /// Keeps connections open without answering, like a phone that lost its signal.
+  void freeze(bool on) => _p.kill(on ? ProcessSignal.sigstop : ProcessSignal.sigcont);
+
   Future<void> up() async => _p = await _spawn(_port, dir.path);
 
   Future<void> stop() async {

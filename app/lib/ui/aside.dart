@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app.dart';
 import '../core/calls.dart';
+import 'stage.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -64,7 +65,7 @@ class _CallAsideState extends State<CallAside> {
   @override
   Widget build(BuildContext context) {
     final on = App.i.callAside.value, q = MediaQuery.of(context), people = c.others;
-    final seen = c.video ? people.where((p) => p.connected).firstOrNull : null;
+    final seen = c.video ? foremost(people) : null;
     // The same shape either way, or the pages inside would start over.
     return Column(children: [
       if (on) _bar(context, q.padding.top) else const SizedBox.shrink(),
@@ -87,7 +88,7 @@ class _CallAsideState extends State<CallAside> {
                       clipBehavior: Clip.antiAlias, //
                       decoration: BoxDecoration(color: Colors.black, borderRadius: BorderRadius.circular(14), boxShadow: Tone.night.shadow),
                       foregroundDecoration: BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border.all(color: Colors.white.withValues(alpha: .28))),
-                      child: IgnorePointer(child: RTCVideoView(seen.video, key: ObjectKey(seen.video), objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover)),
+                      child: IgnorePointer(child: Tile(seen, key: ObjectKey(seen.video), name: _title, radius: 0)),
                     ),
                   ),
                 ),

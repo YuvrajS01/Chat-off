@@ -42,7 +42,7 @@ class Relay {
   final _waiting = <int, Completer<Frame>>{};
   int _next = 1, _fails = 0;
   bool _running = false, online = false;
-  DateTime _heard = DateTime.now();
+  DateTime _heard = DateTime.now(), _began = DateTime.now();
 
   void start() {
     if (_running) return;
@@ -57,13 +57,16 @@ class Relay {
   }
 
   /// Reconnect now, for example when the app returns to the foreground.
-  void poke() {
+  /// With [now], also when something was heard only a moment ago.
+  void poke({bool now = false}) {
     if (!_running) return;
     if (!online) {
+      // An attempt under way is not cut short, or a slow network would never do.
+      if (now && _ws != null && DateTime.now().difference(_began) < const Duration(seconds: 12)) return;
       _fails = 0;
       _retry?.cancel();
       _connect();
-    } else if (DateTime.now().difference(_heard) > const Duration(seconds: 20)) {
+    } else if (now || DateTime.now().difference(_heard) > const Duration(seconds: 20)) {
       request({'t': 'ping'}, timeout: const Duration(seconds: 5)).catchError((_) {
         _lost(_ws);
         return <String, dynamic>{};
@@ -74,6 +77,7 @@ class Relay {
   Uri get _wsUri => server.replace(scheme: server.scheme == 'http' ? 'ws' : 'wss', path: '/ws');
 
   Future<void> _connect() async {
+    _began = DateTime.now();
     await _drop();
     if (!_running) return;
     final WebSocketChannel ws;

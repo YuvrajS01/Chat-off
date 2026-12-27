@@ -2,15 +2,26 @@ package io.github.yuvrajs01.tacitly
 
 import android.app.Activity
 import android.app.KeyguardManager
+import android.app.PendingIntent
+import android.app.PictureInPictureParams
+import android.app.RemoteAction
+import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PersistableBundle
 import android.os.SystemClock
+import android.util.Rational
 import android.view.WindowManager
+import androidx.annotation.RequiresApi
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -18,12 +29,45 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     private var mesh: BleMesh? = null
     private var unlocking: MethodChannel.Result? = null
+    private var system: MethodChannel? = null
+
+    private var ringing = false // over the lock screen, asking for an answer
+    private var overLock = false // answered there, and the phone is still locked
+    private var awake = false // a video call is on screen
+
+    // The small window that a video call shrinks to.
+    private var pipOn = false
+    private var pipOnLeave = false // also where Android does not do it by itself
+    private var pipMuted = false
+    private var pipShape = Rational(9, 16)
+    private val canPip by lazy {
+        Build.VERSION.SDK_INT >= 26 && packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+    }
+
+    private val events = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                Intent.ACTION_USER_PRESENT -> unlocked()
+                PIP_ACTION -> system?.invokeMethod("pipAction", intent.getStringExtra("do"))
+            }
+        }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
         mesh = BleMesh(applicationContext, messenger)
-        MethodChannel(messenger, "tacitly/system").setMethodCallHandler { call, result ->
+        // Only the system can send the first. The second must come from ourselves.
+        val inside = IntentFilter(PIP_ACTION)
+        val present = IntentFilter(Intent.ACTION_USER_PRESENT)
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(events, present, Context.RECEIVER_EXPORTED)
+            registerReceiver(events, inside, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(events, present)
+            registerReceiver(events, inside, "$packageName.INSIDE", null)
+        }
+        system = MethodChannel(messenger, "tacitly/system").apply { setMethodCallHandler { call, result ->
             when (call.method) {
                 "keepAlive" -> {
                     KeepAliveService.update(this, call.argument("mesh") ?: false, call.argument("call") ?: false)
@@ -31,13 +75,40 @@ class MainActivity : FlutterActivity() {
                 }
                 // Lets an incoming call show over the lock screen, only while it rings.
                 "overLockScreen" -> {
-                    val on = call.arguments as Boolean
-                    if (Build.VERSION.SDK_INT >= 27) {
-                        setShowWhenLocked(on)
-                        setTurnScreenOn(on)
+                    ringing = call.arguments as Boolean
+                    overLock = false
+                    showOverLock(ringing)
+                    keepScreen()
+                    result.success(ringing && locked())
+                }
+                // Answered there. The call stays in front until the phone is unlocked.
+                "answeredOverLock" -> {
+                    overLock = ringing && locked()
+                    ringing = false
+                    showOverLock(overLock)
+                    keepScreen()
+                    result.success(overLock)
+                }
+                "stayAwake" -> {
+                    awake = call.arguments as Boolean
+                    keepScreen()
+                    result.success(null)
+                }
+                "pip" -> {
+                    pipOn = call.argument("on") ?: false
+                    pipOnLeave = call.argument("leave") ?: false
+                    pipMuted = call.argument("muted") ?: false
+                    pipShape = Rational(call.argument("w") ?: 9, call.argument("h") ?: 16)
+                    if (canPip && Build.VERSION.SDK_INT >= 26) {
+                        try {
+                            setPictureInPictureParams(pipParams())
+                        } catch (_: Exception) {}
                     }
-                    if (on) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                    else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    result.success(null)
+                }
+                // The call is over, so its small window goes away.
+                "closePip" -> {
+                    if (Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode) moveTaskToBack(true)
                     result.success(null)
                 }
                 "secureScreen" -> {
@@ -53,7 +124,69 @@ class MainActivity : FlutterActivity() {
                 }
                 else -> result.notImplemented()
             }
+        } }
+    }
+
+    private fun locked() = getSystemService(KeyguardManager::class.java).isKeyguardLocked
+
+    private fun showOverLock(on: Boolean) {
+        if (Build.VERSION.SDK_INT < 27) return
+        setShowWhenLocked(on)
+        setTurnScreenOn(on && ringing)
+    }
+
+    private fun keepScreen() {
+        if (ringing || awake) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
+    /// From here on the lock screen covers the app again, as it always should.
+    private fun unlocked() {
+        if (!overLock) return
+        overLock = false
+        showOverLock(false)
+        system?.invokeMethod("unlocked", null)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (overLock && !locked()) unlocked()
+    }
+
+    @RequiresApi(26)
+    private fun pipParams(): PictureInPictureParams {
+        val b = PictureInPictureParams.Builder().setAspectRatio(pipShape).setActions(
+            listOf(
+                if (pipMuted) pipButton(1, "mic", "Unmute", R.drawable.ic_call_mic_off) else pipButton(1, "mic", "Mute", R.drawable.ic_call_mic),
+                pipButton(2, "end", "End call", R.drawable.ic_call_end),
+            ),
+        )
+        if (Build.VERSION.SDK_INT >= 31) b.setAutoEnterEnabled(pipOn).setSeamlessResizeEnabled(false)
+        return b.build()
+    }
+
+    @RequiresApi(26)
+    private fun pipButton(id: Int, what: String, label: String, icon: Int): RemoteAction {
+        val tap = Intent(PIP_ACTION).setPackage(packageName).putExtra("do", what)
+        return RemoteAction(
+            Icon.createWithResource(this, icon), label, label,
+            PendingIntent.getBroadcast(this, id, tap, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE),
+        )
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        // Newer versions do this by themselves, and more smoothly.
+        if (canPip && pipOn && pipOnLeave && Build.VERSION.SDK_INT in 26..30) {
+            try {
+                enterPictureInPictureMode(pipParams())
+            } catch (_: Exception) {}
         }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        system?.invokeMethod("pip", isInPictureInPictureMode)
     }
 
     /// The system's own screen, which takes a fingerprint, face, PIN or pattern.
@@ -78,6 +211,7 @@ class MainActivity : FlutterActivity() {
 
     private companion object {
         const val UNLOCK = 7301
+        const val PIP_ACTION = "io.github.yuvrajs01.tacitly.PIP"
     }
 
     private fun copySecret(text: String) {
@@ -100,6 +234,10 @@ class MainActivity : FlutterActivity() {
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         mesh?.stop()
         mesh = null
+        system = null
+        try {
+            unregisterReceiver(events)
+        } catch (_: Exception) {}
         KeepAliveService.update(this, mesh = false, call = false)
         super.cleanUpFlutterEngine(flutterEngine)
     }

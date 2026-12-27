@@ -8,7 +8,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app.dart';
 import '../core/calls.dart';
+import '../core/models.dart';
 import 'people.dart' show NobodyYet;
+import 'stage.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -29,12 +31,14 @@ class _CallScreenState extends State<CallScreen> {
   final _names = <String, String>{};
   final _strangers = <String>{};
   Timer? _tick;
+  bool _bare = false; // nothing but the pictures
 
   @override
   void initState() {
     super.initState();
     c.addListener(_update);
     App.i.callAside.addListener(_aside);
+    App.i.behindLock.addListener(_update);
     _tick = Timer.periodic(const Duration(seconds: 1), (_) => mounted ? setState(() {}) : null);
     _load();
     _learn();
@@ -54,12 +58,16 @@ class _CallScreenState extends State<CallScreen> {
     if (mounted && App.i.callAside.value && !widget.overLock) Navigator.of(context).pop();
   }
 
-  bool get _canLeave => !widget.overLock && c.phase != CallPhase.ringing;
+  /// Above a lock there is only the call.
+  bool get _shut => widget.overLock || App.i.behindLock.value;
+  bool get _canLeave => !_shut && c.phase != CallPhase.ringing;
 
   void _update() {
     if (!mounted) return;
     if (c.phase == CallPhase.idle) {
       c.removeListener(_update);
+      App.i.behindLock.removeListener(_update);
+      _tick?.cancel(); // The last picture stays as it was while we close.
       if (widget.overLock) return;
       // The list of people to add may be open above us.
       final us = ModalRoute.of(context);
@@ -108,7 +116,7 @@ class _CallScreenState extends State<CallScreen> {
   }
 
   Future<void> _add() async {
-    final who = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => _AddToCall({...c.people})));
+    final who = await Navigator.of(context).push<String>(MaterialPageRoute(builder: (_) => const _AddToCall()));
     if (who == null) return;
     // What it is called may have changed since, or have been somebody else's word.
     _names.remove(who);
@@ -119,6 +127,7 @@ class _CallScreenState extends State<CallScreen> {
   void dispose() {
     c.removeListener(_update);
     App.i.callAside.removeListener(_aside);
+    App.i.behindLock.removeListener(_update);
     _tick?.cancel();
     super.dispose();
   }
@@ -127,7 +136,8 @@ class _CallScreenState extends State<CallScreen> {
     if (c.phase == CallPhase.ringing) return c.video ? 'Incoming video call' : 'Incoming call';
     if (c.phase == CallPhase.calling) return 'Ringing…';
     if (c.startedAt == null) return 'Connecting…';
-    if (c.others.isNotEmpty && c.others.every((o) => !o.connected)) return 'Reconnecting…';
+    if (c.others.isEmpty) return 'Ringing…';
+    if (c.others.every((o) => !o.connected)) return 'Reconnecting…';
     return span(DateTime.now().difference(c.startedAt!).inSeconds);
   }
 
@@ -138,75 +148,105 @@ class _CallScreenState extends State<CallScreen> {
     child: Theme(
       data: buildTheme(Brightness.dark, App.i.accent.value),
       child: Builder(builder: (ctx) {
-        final x = Theme.of(ctx).textTheme;
-        final people = c.others;
-        final showVideo = c.video && people.any((p) => p.connected);
+        final people = c.others, showVideo = c.video && people.any((p) => p.met);
         return AnnotatedRegion<SystemUiOverlayStyle>(value: SystemUiOverlayStyle.light, child: Scaffold(
           backgroundColor: showVideo ? Colors.black : Tone.night.side,
-          body: Stack(fit: StackFit.expand, children: [
-            if (showVideo) _grid(people),
-            SafeArea(
-              child: Column(children: [
-                const SizedBox(height: 20),
-                if (!showVideo) ...[const Spacer(flex: 2), _Face(_group || people.isEmpty ? _title : _name(people.first.uid), id: _group || people.isEmpty ? c.chat ?? c.caller ?? '' : people.first.uid, group: _group, waiting: c.startedAt == null), const SizedBox(height: 52)],
-                Padding(
-                  // Clear of our own picture in the corner.
-                  padding: EdgeInsets.symmetric(horizontal: showVideo ? 128 : 24),
-                  child: Text(_with, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: showVideo ? x.titleMedium : x.headlineSmall),
-                ),
-                const SizedBox(height: 4),
-                Semantics(liveRegion: c.phase != CallPhase.active, child: Text(_state, style: x.bodyMedium!.copyWith(color: showVideo ? Colors.white : Tone.night.quiet, fontFeatures: const [FontFeature.tabularFigures()]))),
-                if (_news case final news?)
-                  Padding(padding: EdgeInsets.fromLTRB(showVideo ? 128 : 24, 10, showVideo ? 128 : 24, 0), child: Semantics(liveRegion: true, child: Text(news, textAlign: TextAlign.center, style: x.bodyMedium!.copyWith(color: Colors.white)))),
-                if (!showVideo && people.length > 1)
-                  Padding(padding: const EdgeInsets.fromLTRB(24, 12, 24, 0), child: Text(people.map((p) => _tag(p.uid)).join('\n'), textAlign: TextAlign.center, style: x.bodySmall)),
-                const Spacer(flex: 3),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 32),
-                  child: Container(
-                    padding: const EdgeInsets.fromLTRB(18, 14, 18, 12),
-                    decoration: BoxDecoration(color: Tone.night.raised.withValues(alpha: .92), borderRadius: BorderRadius.circular(22), border: Border.all(color: Tone.night.line)),
-                    child: Wrap(spacing: 16, runSpacing: 12, alignment: WrapAlignment.center, children: c.phase == CallPhase.ringing ? _ringing() : _controls()),
-                  ),
-                ),
-              ]),
-            ),
-            if (_canLeave)
-              Positioned(
-                left: 12, top: MediaQuery.paddingOf(ctx).top + 12, //
-                child: Tool('Back to chats', LucideIcons.minimize2, () => App.i.callAside.value = true, color: Colors.white),
-              ),
-            if (c.video && c.cameraOn && c.phase != CallPhase.ringing)
-              Positioned(
-                right: 16, top: MediaQuery.paddingOf(ctx).top + 16, width: 104, height: 148, //
-                child: Container(clipBehavior: Clip.antiAlias, decoration: BoxDecoration(borderRadius: BorderRadius.circular(14)), foregroundDecoration: BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border.all(color: Colors.white.withValues(alpha: .28))), child: RTCVideoView(c.local, mirror: true, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover)),
-              ),
-            if (kIsWeb && !showVideo)
-              // Browsers play sound only through an element on the page.
-              for (final p in people) Positioned(key: ObjectKey(p.video), left: 0, top: 0, width: 1, height: 1, child: RTCVideoView(p.video)),
-          ]),
+          body: showVideo ? _seen(ctx, people) : _heard(ctx, people),
         ));
       }),
     ),
   );
 
-  Widget _grid(List<({String uid, RTCVideoRenderer video, bool connected})> people) => LayoutBuilder(
-    builder: (_, k) => Flex(
-      direction: k.maxWidth > k.maxHeight ? Axis.horizontal : Axis.vertical,
-      children: [
-        // In a browser a view stays with the video it began with, so each needs
-        // its own key: connections are replaced, and people leave.
-        for (final p in people)
-          Expanded(
-            key: ObjectKey(p.video),
-            child: Stack(fit: StackFit.expand, children: [
-              RTCVideoView(p.video, objectFit: people.length == 1 && k.maxWidth > k.maxHeight ? RTCVideoViewObjectFit.RTCVideoViewObjectFitContain : RTCVideoViewObjectFit.RTCVideoViewObjectFitCover),
-              if (people.length > 1) Positioned(left: 14, bottom: 14, right: 14, child: Text(_tag(p.uid), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, shadows: [Shadow(blurRadius: 6)]))),
-            ]),
+  /// Pictures in the middle, everything else above and below, so that nothing
+  /// is ever in front of a face. A tap gives them the whole screen.
+  Widget _seen(BuildContext ctx, List<Person> people) {
+    final q = MediaQuery.of(ctx), x = Theme.of(ctx).textTheme;
+    // With a screen reader there is no telling that a tap would bring them back.
+    final bare = _bare && !q.accessibleNavigation && people.every((p) => p.connected);
+    final time = q.disableAnimations ? Duration.zero : const Duration(milliseconds: 220);
+    final top = q.viewPadding.top + 60, low = q.viewPadding.bottom + 84;
+    final side = EdgeInsets.only(left: q.viewPadding.left, right: q.viewPadding.right);
+    Widget chrome(Widget child) => IgnorePointer(ignoring: bare, child: ExcludeSemantics(excluding: bare, child: ExcludeFocus(excluding: bare, child: AnimatedOpacity(opacity: bare ? 0 : 1, duration: time, child: child))));
+    return MediaQuery.withClampedTextScaling(
+      maxScaleFactor: 1.25,
+      child: Stack(children: [
+        Positioned(
+          left: side.left + 8, right: side.right + 8, top: q.viewPadding.top, height: 60, //
+          child: chrome(Row(children: [
+            SizedBox(width: 48, child: _canLeave ? Tool('Back to chats', LucideIcons.minimize2, () => App.i.callAside.value = true, color: Colors.white) : null),
+            Expanded(
+              child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+                Text(_with, maxLines: 1, overflow: TextOverflow.ellipsis, style: x.titleMedium),
+                const SizedBox(height: 2),
+                Semantics(
+                  liveRegion: _news != null, //
+                  child: Text(_news ?? _state, maxLines: 1, overflow: TextOverflow.ellipsis, style: x.bodySmall!.copyWith(color: Colors.white70, fontFeatures: const [FontFeature.tabularFigures()])),
+                ),
+              ]),
+            ),
+            SizedBox(width: 48, child: _adder()),
+          ])),
+        ),
+        Positioned(
+          left: side.left, right: side.right, bottom: q.viewPadding.bottom, height: 84, //
+          child: chrome(Center(child: Row(mainAxisSize: MainAxisSize.min, spacing: 18, children: _controls(named: false)))),
+        ),
+        AnimatedPositioned(
+          duration: time, curve: Curves.easeOutCubic, //
+          left: side.left + (bare ? 0 : 6), right: side.right + (bare ? 0 : 6), top: bare ? 0 : top, bottom: bare ? 0 : low,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque, excludeFromSemantics: true, onTap: () => setState(() => _bare = !bare), //
+            child: Padding(
+              // Clear of the camera hole, for our own picture at least.
+              padding: EdgeInsets.only(top: bare && people.length > 1 ? q.viewPadding.top : 0),
+              child: Stage(people: people, name: _name, tag: _tag),
+            ),
           ),
-      ],
-    ),
-  );
+        ),
+      ]),
+    );
+  }
+
+  Widget? _adder() {
+    // Not above the lock, where it would show who you know.
+    if (_shut) return null;
+    if (c.addingNow) return Tool('Stop adding', LucideIcons.userX, c.stopAdding, color: Colors.white);
+    return c.canAdd ? Tool('Add someone', LucideIcons.userPlus, _add, color: Colors.white) : null;
+  }
+
+  Widget _heard(BuildContext ctx, List<Person> people) {
+    final x = Theme.of(ctx).textTheme, top = MediaQuery.paddingOf(ctx).top;
+    final one = _group || people.isEmpty ? null : people.first.uid;
+    return Stack(fit: StackFit.expand, children: [
+      SafeArea(
+        child: Column(children: [
+          const Spacer(flex: 2),
+          _Face(one == null ? _title : _name(one), id: one ?? c.chat ?? c.caller ?? '', group: _group, waiting: c.startedAt == null),
+          const SizedBox(height: 52),
+          Padding(padding: const EdgeInsets.symmetric(horizontal: 24), child: Text(_with, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: x.headlineSmall)),
+          const SizedBox(height: 4),
+          Semantics(liveRegion: c.phase != CallPhase.active, child: Text(_state, style: x.bodyMedium!.copyWith(color: Tone.night.quiet, fontFeatures: const [FontFeature.tabularFigures()]))),
+          if (_news case final news?)
+            Padding(padding: const EdgeInsets.fromLTRB(24, 10, 24, 0), child: Semantics(liveRegion: true, child: Text(news, textAlign: TextAlign.center, style: x.bodyMedium!.copyWith(color: Colors.white)))),
+          if (people.length > 1 || people.any((p) => !p.mic || p.met && !p.connected))
+            Padding(padding: const EdgeInsets.fromLTRB(24, 12, 24, 0), child: Text([for (final p in people) _line(p)].join('\n'), textAlign: TextAlign.center, style: x.bodySmall)),
+          const Spacer(flex: 3),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 28),
+            child: Wrap(spacing: 22, runSpacing: 12, alignment: WrapAlignment.center, children: c.phase == CallPhase.ringing ? _ringing() : _controls()),
+          ),
+        ]),
+      ),
+      if (_canLeave) Positioned(left: 12, top: top + 10, child: Tool('Back to chats', LucideIcons.minimize2, () => App.i.callAside.value = true, color: Colors.white)),
+      if (_adder() case final add?) Positioned(right: 12, top: top + 10, child: add),
+      if (c.video && c.cameraOn && c.phase != CallPhase.ringing) Positioned(right: 16, top: top + 60, width: 104, height: 148, child: const SelfView(radius: 14)),
+      if (kIsWeb)
+        // Browsers play sound only through an element on the page.
+        for (final p in people) Positioned(key: ObjectKey(p.video), left: 0, top: 0, width: 1, height: 1, child: RTCVideoView(p.video)),
+    ]);
+  }
+
+  String _line(Person p) => '${_tag(p.uid)}${!p.connected && p.met ? ', reconnecting' : !p.mic ? ', muted' : ''}';
 
   static final _end = Tone.night.stop;
 
@@ -215,54 +255,64 @@ class _CallScreenState extends State<CallScreen> {
     _Btn(c.video ? LucideIcons.video : LucideIcons.phone, 'Answer', c.accept, bg: Colors.white, fg: Colors.black),
   ];
 
-  List<Widget> _controls() => [
-    _Btn(c.micOn ? LucideIcons.mic : LucideIcons.micOff, c.micOn ? 'Mute' : 'Unmute', c.toggleMic, on: !c.micOn),
-    if (c.video) _Btn(c.cameraOn ? LucideIcons.video : LucideIcons.videoOff, c.cameraOn ? 'Camera off' : 'Camera on', c.toggleCamera, on: !c.cameraOn),
-    if (c.video && !kIsWeb) _Btn(LucideIcons.switchCamera, 'Flip', c.flipCamera),
-    if (!kIsWeb) _Btn(LucideIcons.volume2, 'Speaker', c.toggleSpeaker, on: c.speaker),
-    // Not above the lock, where it would show who you know.
-    if (!widget.overLock && c.addingNow)
-      _Btn(LucideIcons.userX, 'Cancel', c.stopAdding)
-    else if (!widget.overLock && c.canAdd)
-      _Btn(LucideIcons.userPlus, 'Add', _add),
-    _Btn(LucideIcons.phoneOff, 'End', c.hangUp, bg: _end, fg: Colors.white),
+  List<Widget> _controls({bool named = true}) => [
+    _Btn(c.micOn ? LucideIcons.mic : LucideIcons.micOff, c.micOn ? 'Mute' : 'Unmute', c.toggleMic, on: !c.micOn, named: named),
+    if (c.video) _Btn(c.cameraOn ? LucideIcons.video : LucideIcons.videoOff, c.cameraOn ? 'Camera off' : 'Camera on', c.toggleCamera, on: !c.cameraOn, named: named),
+    if (!kIsWeb) _Btn(LucideIcons.volume2, 'Speaker', c.toggleSpeaker, on: c.speaker, named: named),
+    _Btn(LucideIcons.phoneOff, 'End', c.hangUp, bg: _end, fg: Colors.white, named: named),
   ];
 }
 
-/// Picks a contact to bring into the call.
-class _AddToCall extends StatelessWidget {
-  const _AddToCall(this.there);
-  final Set<String> there;
+/// Picks someone to bring into the call, or back into it.
+class _AddToCall extends StatefulWidget {
+  const _AddToCall();
   @override
-  Widget build(BuildContext context) => Panel(title: 'Add to call', children: [
-    Live(
-      query: () => App.i.engine.peers('contact'),
-      builder: (c, all) {
-        final can = [for (final p in all) if (!there.contains(p.uid)) p];
-        if (all.isEmpty) return const NobodyYet();
-        final quiet = Theme.of(c).textTheme.bodySmall;
-        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          if (can.isEmpty)
-            Padding(padding: const EdgeInsets.all(20), child: Text('Everyone you have added is already here.', style: quiet))
-          else ...[
-            Group(title: 'People', children: [
-              for (final p in can)
-                // On its own, or a single person would melt into the heading for screen readers.
-                Semantics(
-                  container: true, button: true, //
-                  child: ListTile(
-                    leading: Avatar(p.label, id: p.uid, size: 38), title: Text(p.label, maxLines: 1, overflow: TextOverflow.ellipsis), //
-                    subtitle: p.about.isEmpty ? null : Text(p.about, maxLines: 1, overflow: TextOverflow.ellipsis),
-                    onTap: () => Navigator.pop(c, p.uid),
-                  ),
-                ),
-            ]),
-            Padding(padding: const EdgeInsets.fromLTRB(20, 4, 20, 20), child: Text('Everyone in the call sees their name, and they see everyone’s. They don’t see any of your messages.', style: quiet)),
-          ],
-        ]);
-      },
-    ),
-  ]);
+  State<_AddToCall> createState() => _AddToCallState();
+}
+
+class _AddToCallState extends State<_AddToCall> {
+  ({List<Peer> missing, List<Peer> contacts})? _who;
+
+  @override
+  void initState() {
+    super.initState();
+    App.i.calls.addListener(_load); // People come and go meanwhile.
+    _load();
+  }
+
+  Future<void> _load() async {
+    final w = await App.i.calls.candidates();
+    if (mounted) setState(() => _who = w);
+  }
+
+  @override
+  void dispose() {
+    App.i.calls.removeListener(_load);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final w = _who, c = App.i.calls, quiet = Theme.of(context).textTheme.bodySmall;
+    // On its own, or a single person would melt into the heading for screen readers.
+    Widget row(Peer p, String note) => Semantics(
+      container: true, button: true, //
+      child: ListTile(
+        leading: Avatar(p.label, id: p.uid, size: 38), title: Text(p.label, maxLines: 1, overflow: TextOverflow.ellipsis), //
+        subtitle: note.isEmpty ? null : Text(note, maxLines: 1, overflow: TextOverflow.ellipsis),
+        onTap: () => Navigator.pop(context, p.uid),
+      ),
+    );
+    return Panel(title: 'Add to call', children: [
+      if (w != null && w.missing.isEmpty && w.contacts.isEmpty) const NobodyYet(),
+      if (w != null && w.missing.isNotEmpty)
+        Group(title: 'Not in the call', children: [for (final p in w.missing) row(p, c.isLost(p.uid) ? 'Lost connection. Tap to ring again.' : 'Tap to ring')]),
+      if (w != null && w.contacts.isNotEmpty) ...[
+        Group(title: 'People', children: [for (final p in w.contacts) row(p, p.about)]),
+        Padding(padding: const EdgeInsets.fromLTRB(20, 4, 20, 20), child: Text('Everyone in the call sees their name, and they see everyone’s. They don’t see any of your messages.', style: quiet)),
+      ],
+    ]);
+  }
 }
 
 /// The other person. While we wait for an answer, thin rings spread from them.
@@ -337,23 +387,20 @@ class _Rings extends CustomPainter {
 }
 
 class _Btn extends StatelessWidget {
-  const _Btn(this.icon, this.label, this.onTap, {this.on = false, this.bg, this.fg});
+  const _Btn(this.icon, this.label, this.onTap, {this.on = false, this.bg, this.fg, this.named = true});
   final IconData icon;
   final String label;
   final VoidCallback onTap;
-  final bool on;
+  final bool on, named;
   final Color? bg, fg;
   @override
   Widget build(BuildContext context) {
-    return Column(mainAxisSize: MainAxisSize.min, children: [
-      // The name is always written below, so a tooltip would only cover it.
-      IconButton.filled(
-        style: IconButton.styleFrom(backgroundColor: bg ?? (on ? Colors.white : Tone.night.fill), foregroundColor: fg ?? (on ? Colors.black : Colors.white), minimumSize: const Size(54, 54)),
-        onPressed: onTap,
-        icon: Icon(icon, size: 21, semanticLabel: label),
-      ),
-      const SizedBox(height: 6),
-      ExcludeSemantics(child: Text(label, style: Theme.of(context).textTheme.labelSmall)),
-    ]);
+    final button = IconButton.filled(
+      style: IconButton.styleFrom(backgroundColor: bg ?? (on ? Colors.white : Tone.night.fill), foregroundColor: fg ?? (on ? Colors.black : Colors.white), minimumSize: const Size(56, 56)),
+      onPressed: onTap, tooltip: named ? null : label, //
+      icon: Icon(icon, size: 22, semanticLabel: named ? label : null),
+    );
+    // With the name written below, a tooltip would only cover it.
+    return named ? Column(mainAxisSize: MainAxisSize.min, children: [button, const SizedBox(height: 6), ExcludeSemantics(child: Text(label, style: Theme.of(context).textTheme.labelSmall))]) : button;
   }
 }

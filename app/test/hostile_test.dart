@@ -54,6 +54,9 @@ class _NoCamera extends Calls {
 class _InCall extends Calls {
   _InCall(super.engine, this.here);
   final Set<String> here;
+  final lost = <String>{};
+  @override
+  bool isLost(String uid) => lost.contains(uid);
   @override
   bool isHere(String uid, String device) => here.contains(uid);
   @override
@@ -321,6 +324,71 @@ void main() {
     expect(c.error, 'N has to update Tacitly to join this call.');
     await until(() => atN.any((s) => s.data['a'] == 'end') && atB.any((s) => s.data['a'] == 'unadd' && s.data['u'] == n.uid), 'everyone knows');
     expect([c.people, c.phase], [[b.uid], CallPhase.active], reason: 'the call goes on');
+  });
+
+  test('a call ends at once when the connection is dead', () async {
+    final a = await join(s, 'A'), b = await join(s, 'B'), n = await join(s, 'N');
+    await befriend(a, b);
+    final c = _InCall(a, {b.uid, n.uid});
+    addTearDown(c.dispose);
+    await c.start(b.uid, withVideo: false);
+    c.phase = CallPhase.active;
+    s.freeze(true);
+    addTearDown(() => s.freeze(false));
+    // Something on its way holds up everything behind it.
+    unawaited(a.sendText(b.uid, 'hi'));
+    await nap(200);
+    unawaited(c.hangUp());
+    await nap(100);
+    expect(c.phase, CallPhase.idle);
+    s.freeze(false);
+  });
+
+  test('someone who lost their connection can be brought back', () async {
+    final a = await join(s, 'A'), b = await join(s, 'B'), n = await join(s, 'N');
+    await befriend(a, b);
+    await befriend(a, n);
+    final c = _InCall(a, {b.uid}), atB = <CallSignal>[], atA = <CallSignal>[];
+    addTearDown(c.dispose);
+    b.calls.listen(atB.add);
+    a.calls.listen(atA.add);
+    await c.start(b.uid, withVideo: false);
+    await until(() => atB.isNotEmpty, 'rings');
+    final id = atB.first.data['c'];
+    c
+      ..phase = CallPhase.active
+      ..startedAt = DateTime.now();
+    Future<List<String>> missing() async => [for (final p in (await c.candidates()).missing) p.uid];
+    expect(await missing(), isEmpty);
+    await c.add(b.uid);
+    expect(atB, hasLength(1), reason: 'nobody is rung who is here');
+    c.lost.add(b.uid);
+    expect(await missing(), [b.uid], reason: 'offered at once');
+    await c.add(b.uid);
+    await until(() => atB.length == 2, 'rings again');
+    expect([atB.last.data['a'], atB.last.data['c'], c.people], ['ring', id, [b.uid]]);
+
+    // The same as seen by a third person, when someone else brings them back.
+    final o = _InCall(n, {a.uid, b.uid});
+    addTearDown(o.dispose);
+    Json call(String x, [Json more = const {}]) => {'t': 'call', 'ts': DateTime.now().millisecondsSinceEpoch, 'c': id, 'a': x, ...more};
+    Iterable<int> said() => [for (final s in atA) if (s.data['a'] == 'added') s.data['ok'] as int];
+    await evil(a, n.uid, call('ring', {'v': 0, 'with': [{'u': b.uid, 'n': 'B'}]}));
+    await until(() => o.phase == CallPhase.ringing, 'the third is there');
+    o
+      ..phase = CallPhase.active
+      ..startedAt = DateTime.now();
+    await evil(a, n.uid, call('add', {'u': b.uid, 'n': 'B'}));
+    await until(() => said().length == 1, 'answered');
+    expect([said(), o.guests[b.uid]!.first], [[1], true], reason: 'they still hear them, so nothing changes');
+    o.lost.add(b.uid);
+    await evil(a, n.uid, call('add', {'u': b.uid, 'n': 'B'}));
+    await until(() => said().length == 2, 'answered again');
+    expect([said(), o.guests[b.uid]!.first], [[1, 1], false], reason: 'expected anew');
+    // What they sent before they came back must not throw them out.
+    await evil(b, n.uid, call('end'));
+    await nap();
+    expect(o.people, unorderedEquals([a.uid, b.uid]));
   });
 
   test('a ring says who is there, and a stranger cannot use that', () async {

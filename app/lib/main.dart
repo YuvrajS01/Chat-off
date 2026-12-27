@@ -17,6 +17,7 @@ import 'ui/home.dart';
 import 'ui/lock.dart';
 import 'ui/onboarding.dart';
 import 'ui/reveal.dart';
+import 'ui/stage.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
 
@@ -133,7 +134,7 @@ class _TacitlyAppState extends State<TacitlyApp> {
       final system = MediaQuery.textScalerOf(c).scale(14) / 14;
       return Listener(onPointerDown: (e) => lastPointer = e.position, behavior: HitTestBehavior.translucent, child: MediaQuery(
         data: MediaQuery.of(c).copyWith(textScaler: App.i.textSize.value == 1 ? null : TextScaler.linear(system * App.i.textSize.value), disableAnimations: App.i.still.value ? true : null),
-        child: Reveal(child: LockGate(child: CallAside(child: child!))),
+        child: PipGate(child: Reveal(child: LockGate(child: CallAside(child: child!)))),
       ));
     },
     home: switch (_phase) {

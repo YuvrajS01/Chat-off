@@ -167,8 +167,30 @@ Future<void> keepAlive({required bool mesh, required bool call}) async {
   if (Platform.isAndroid) await _system.invokeMethod('keepAlive', {'mesh': mesh, 'call': call}).catchError((_) {});
 }
 
-Future<void> overLockScreen(bool on) async {
-  if (Platform.isAndroid) await _system.invokeMethod('overLockScreen', on).catchError((_) {});
+/// True when the phone is locked, so that only the call may show.
+Future<bool> overLockScreen(bool on) async =>
+    Platform.isAndroid && (await _system.invokeMethod<bool>('overLockScreen', on).catchError((_) => false) ?? false);
+
+/// Keeps a call that was answered on a locked phone in front. True while locked.
+Future<bool> answeredOverLock() async =>
+    Platform.isAndroid && (await _system.invokeMethod<bool>('answeredOverLock').catchError((_) => false) ?? false);
+
+Future<void> stayAwake(bool on) async {
+  if (Platform.isAndroid) await _system.invokeMethod('stayAwake', on).catchError((_) {});
+}
+
+/// Whether leaving the app shrinks it to a small window, and how that looks.
+Future<void> setPip({required bool on, required bool leave, required bool muted, required (int, int) shape}) async {
+  if (Platform.isAndroid) await _system.invokeMethod('pip', {'on': on, 'leave': leave, 'muted': muted, 'w': shape.$1, 'h': shape.$2}).catchError((_) {});
+}
+
+Future<void> closePip() async {
+  if (Platform.isAndroid) await _system.invokeMethod('closePip').catchError((_) {});
+}
+
+/// What the phone tells us: `pip`, `pipAction` and `unlocked`.
+void onSystem(void Function(String what, Object? value) f) {
+  if (Platform.isAndroid) _system.setMethodCallHandler((c) async => f(c.method, c.arguments));
 }
 
 /// Bluetooth LE links, implemented in BleMesh.kt.

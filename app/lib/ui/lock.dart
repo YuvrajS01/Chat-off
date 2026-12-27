@@ -45,7 +45,7 @@ class _LockGateState extends State<LockGate> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([App.i.locked, App.i.calls]),
+    listenable: Listenable.merge([App.i.locked, App.i.calls, App.i.behindLock]),
     builder: (c, _) {
       final shut = App.i.locked.value, call = App.i.calls.phase != CallPhase.idle;
       final x = Theme.of(c).textTheme, t = Tone.of(c);
@@ -67,6 +67,8 @@ class _LockGateState extends State<LockGate> {
               ),
             )),
           ),
+        // Until the phone's own lock is back in front.
+        if (App.i.behindLock.value && !call) const Positioned.fill(child: ColoredBox(color: Colors.black)),
         // Its buttons need a layer of their own for their labels.
         if (shut && call) Positioned.fill(child: Overlay(initialEntries: [OverlayEntry(builder: (_) => const CallScreen(overLock: true))])),
       ]);

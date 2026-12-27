@@ -290,7 +290,7 @@ class Engine {
     });
   }
 
-  void poke() => relay?.poke();
+  void poke({bool now = false}) => relay?.poke(now: now);
 
   /// Starts over with a new connection, for example after a new join code.
   void reconnect() {

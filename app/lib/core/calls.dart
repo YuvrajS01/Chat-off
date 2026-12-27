@@ -10,15 +10,26 @@ import 'models.dart';
 enum CallPhase { idle, ringing, calling, active }
 
 class _Leg {
-  _Leg(this.uid, this.device, this.pc);
+  _Leg(this.uid, this.device, this.pc, this.key);
   final String uid, device;
+  final String key; // tells this connection from an earlier one with the same person
   final RTCPeerConnection pc;
   final renderer = RTCVideoRenderer();
   final early = <RTCIceCandidate>[]; // candidates that beat the description
   final outbox = <Map<String, dynamic>>[];
   bool described = false, offered = false, connected = false, eased = false;
-  Timer? flush, gone;
+  bool met = false; // was connected at least once
+  bool cam = true, mic = true; // what they say they are sending
+  int round = 0; // counts our offers, so that a late answer to an old one is noticed
+  DateTime? tried;
+  Timer? flush, gone, nudge;
+
+  /// Was here, and is not just now.
+  bool get lost => met && !connected;
 }
+
+/// Someone else in the call.
+typedef Person = ({String uid, RTCVideoRenderer video, bool connected, bool met, bool cam, bool mic});
 
 /// One call at a time, with up to four people connected directly to each other.
 class Calls extends ChangeNotifier {
@@ -44,6 +55,8 @@ class Calls extends ChangeNotifier {
   String? chat;
   String? caller; // who is ringing us
   bool video = false, micOn = true, cameraOn = false, speaker = false, relayOnly = false;
+  bool front = true; // which camera
+  bool _away = false; // the app is out of sight, where phones stop the camera
   String? error; // shown once, also during a call
   DateTime? startedAt;
   final local = RTCVideoRenderer();
@@ -70,20 +83,22 @@ class Calls extends ChangeNotifier {
   /// Whoever is being brought in and has not joined yet.
   String? get expected => phase != CallPhase.active ? null : guests.keys.where((u) => _waits.containsKey(u) && !_legs.containsKey(u)).firstOrNull;
   bool get addingNow => _adding != null;
-  bool get canAdd => phase == CallPhase.active && startedAt != null && _adding == null && expected == null && _legs.length + 1 < maxPeople;
+  bool get canAdd => phase == CallPhase.active && startedAt != null && _adding == null && expected == null && _legs.values.where((l) => !l.lost).length + 1 < maxPeople;
 
   /// Everyone else who is in the call or on the way.
   List<String> get people => List.unmodifiable(_people);
 
   /// The people we are connected to, with their video.
-  List<({String uid, RTCVideoRenderer video, bool connected})> get others => [
-    for (final l in _legs.values) (uid: l.uid, video: l.renderer, connected: l.connected),
+  List<Person> get others => [
+    for (final l in _legs.values) (uid: l.uid, video: l.renderer, connected: l.connected, met: l.met, cam: l.cam, mic: l.mic),
   ];
 
-  void Function()? onRing, onStopRing;
+  void Function()? onRing;
+  void Function(bool answered)? onStopRing;
 
+  /// Never fails: a call must go on, or end, whether or not this gets through.
   Future<void> _tell(String uid, String action, {String dev = '', Map<String, dynamic> more = const {}, bool ring = false}) =>
-      engine.signal(uid, {'c': _id, 'a': action, ...more}, dev: dev, ring: ring);
+      engine.signal(uid, {'c': _id, 'a': action, ...more}, dev: dev, ring: ring).catchError((Object e) => debugPrint('call: $e'));
 
   Future<void> start(String chatId, {required bool withVideo}) async {
     if (phase != CallPhase.idle) return;
@@ -111,17 +126,18 @@ class Calls extends ChangeNotifier {
       });
     }
     _timeout = Timer(const Duration(seconds: 45), () {
-      if (phase == CallPhase.calling) hangUp();
+      if (_legs.isEmpty) hangUp();
     });
   }
 
   Future<void> accept() async {
     if (phase != CallPhase.ringing) return;
-    onStopRing?.call();
+    onStopRing?.call(true);
     _timeout?.cancel();
+    _since = DateTime.now();
     phase = CallPhase.active;
     notifyListeners();
-    unawaited(engine.signal(engine.uid, {'c': _id, 'a': 'taken'}));
+    unawaited(_tell(engine.uid, 'taken'));
     if (!await (_media = openMedia())) return;
     // The caller may have vanished before we picked up.
     _timeout = Timer(const Duration(seconds: 45), () {
@@ -136,16 +152,17 @@ class Calls extends ChangeNotifier {
 
   Future<void> decline() async {
     if (phase != CallPhase.ringing) return;
-    unawaited(engine.signal(engine.uid, {'c': _id, 'a': 'taken'}));
-    await _tell(caller!, 'decline', dev: _callerDevice);
+    unawaited(_tell(engine.uid, 'taken'));
+    unawaited(_tell(caller!, 'decline', dev: _callerDevice));
     await _finish(missed: true);
   }
 
   Future<void> hangUp() async {
     if (phase == CallPhase.idle) return;
     if (phase == CallPhase.ringing) return decline();
+    // Not waited for. Without a connection that would keep us in the call.
     for (final u in [..._people]) {
-      await _tell(u, 'end');
+      unawaited(_tell(u, 'end'));
     }
     await _finish(missed: startedAt == null);
   }
@@ -156,30 +173,66 @@ class Calls extends ChangeNotifier {
   /// Whether [uid] has answered.
   bool joined(String uid) => _legs.containsKey(uid);
 
-  /// Forgets group members who never answered. True once nobody is left ringing.
-  bool _settled() {
+  /// Whether someone was here and has lost their connection.
+  bool isLost(String uid) => _legs[uid]?.lost ?? false;
+
+  /// Forgets group members who never answered. True once nobody but [who] is left ringing.
+  bool _settled(String who) {
     if (DateTime.now().difference(_since) > const Duration(seconds: 60)) _people.removeWhere((u) => !joined(u));
-    return _people.every(joined);
+    return _people.every((u) => u == who || joined(u));
   }
 
-  /// Brings a contact into the call. Everybody in it agrees first, so that they
-  /// expect the new person, and so that nobody is left out by an older version.
+  /// The group this call belongs to, if everybody in it and [who] are members.
+  Future<GroupState?> _groupWith(String who) async {
+    final g = chat == null ? null : await engine.group(chat!);
+    return g != null && g.has(who) && _legs.values.every((l) => l.uid == who || g.has(l.uid)) ? g : null;
+  }
+
+  /// Who can be brought in: members of the group who are missing, or have lost
+  /// their connection, and contacts.
+  Future<({List<Peer> missing, List<Peer> contacts})> candidates() async {
+    bool here(String u) => u == engine.uid || joined(u) && !isLost(u);
+    final missing = <String, Peer>{};
+    for (final u in {..._people, ..._been, for (final m in (chat == null ? null : await engine.group(chat!))?.members ?? const <Member>[]) m.uid}) {
+      final p = here(u) ? null : await engine.peer(u);
+      if (p != null && p.state != 'blocked' && (p.isContact || await _groupWith(u) != null)) missing[u] = p;
+    }
+    return (missing: [...missing.values], contacts: [for (final p in await engine.peers('contact')) if (!here(p.uid) && !missing.containsKey(p.uid)) p]);
+  }
+
+  final _been = <String>{}; // everyone who has been in this call
+
+  /// Lets go of a connection that is dead or about to be replaced. The person
+  /// is not told, as they may still be trying to come back.
+  Future<void> _drop(String who) async {
+    final l = _legs.remove(who);
+    if (l != null) await _close(l);
+  }
+
+  /// Brings someone into the call, or back into it. Everybody in it agrees
+  /// first, so that they expect the person, and so that nobody is left out by
+  /// an older version.
   Future<void> add(String who) async {
-    final call = _id, p = await engine.peer(who);
-    if (_id != call || !canAdd || p == null || p.state != 'contact' || _people.contains(who)) return;
+    final call = _id, p = await engine.peer(who), g = await _groupWith(who);
+    if (_id != call || !canAdd || p == null || p.state == 'blocked' || !p.isContact && g == null) return;
+    if (joined(who) && !isLost(who)) return;
     void stop(String why) {
       error = why;
       notifyListeners();
     }
 
-    if (!_settled()) return stop('Wait until everyone has answered.');
-    if (_people.length + 1 >= maxPeople) return stop('Calls work for up to $maxPeople people.');
+    if (!_settled(who)) return stop('Wait until everyone has answered.');
+    if (_people.where((u) => u != who).length + 1 >= maxPeople) return stop('Calls work for up to $maxPeople people.');
     _adding = who;
+    _people.remove(who);
+    unawaited(_drop(who));
     guests[who] = (name: p.name, by: engine.uid, first: false);
-    final here = [..._people], agreed = _agreed = Completer<bool>();
+    // Someone who has lost their connection cannot agree to anything.
+    final here = [for (final u in _people) if (!isLost(u)) u], agreed = _agreed = Completer<bool>();
     _asked
       ..clear()
       ..addAll(here);
+    if (here.isEmpty) agreed.complete(true);
     notifyListeners();
     for (final u in here) {
       await _tell(u, 'add', dev: _legs[u]?.device ?? '', more: {'u': who, 'n': p.name});
@@ -198,8 +251,9 @@ class Calls extends ChangeNotifier {
     notifyListeners();
     await _tell(who, 'ring', ring: true, more: {
       'v': video ? 1 : 0,
-      'people': [engine.uid],
-      'with': [for (final u in here) {'u': u, 'n': (await engine.peer(u))?.name ?? guests[u]?.name ?? ''}],
+      'people': [engine.uid, if (g != null) ...here],
+      // Members of a group know each other from there.
+      if (g != null) 'g': g.id else 'with': [for (final u in here) {'u': u, 'n': (await engine.peer(u))?.name ?? guests[u]?.name ?? ''}],
     });
   }
 
@@ -227,6 +281,12 @@ class Calls extends ChangeNotifier {
     for (final u in [..._people]) {
       await _tell(u, 'unadd', dev: _legs[u]?.device ?? '', more: {'u': who});
     }
+    await _alone();
+  }
+
+  /// Ends the call when there is nobody left in it.
+  Future<void> _alone() async {
+    if (phase == CallPhase.active && startedAt != null && _people.isEmpty) await _finish();
   }
 
   void _forget(String who) {
@@ -244,7 +304,8 @@ class Calls extends ChangeNotifier {
       if (_legs.containsKey(who)) return;
       if (_adding != who) {
         _forget(who);
-        return notifyListeners();
+        notifyListeners();
+        return _alone();
       }
       final name = await nameOf(who);
       await stopAdding();
@@ -253,18 +314,23 @@ class Calls extends ChangeNotifier {
     });
   }
 
-  /// Someone in the call wants to bring in one of their contacts.
+  /// Someone in the call wants to bring a person into it, or back into it.
   Future<void> _expect(String from, String device, String who, String name) async {
     // Asked for first, so that nothing can change between the checks and the answer.
     final blocked = (await engine.peer(who))?.state == 'blocked';
-    final ok = !blocked && phase == CallPhase.active && isHere(from, device) && _adding == null && expected == null && _settled() && !_people.contains(who) &&
-        who != engine.uid && _people.length + 1 < maxPeople;
-    if (ok) {
-      _people.add(who);
-      guests[who] = (name: name, by: from, first: false);
-      engine.callGuests.add(who);
-      _wait(who, 75);
-      notifyListeners();
+    var ok = !blocked && phase == CallPhase.active && isHere(from, device) && who != engine.uid && who != from;
+    // Lost to them but not to us: there is nothing for us to do.
+    if (!ok || !(_people.contains(who) && joined(who) && !isLost(who))) {
+      ok = ok && _adding == null && (expected == null || expected == who) && _settled(who) && _people.where((u) => u != who).length + 1 < maxPeople;
+      if (ok) {
+        _people.remove(who);
+        unawaited(_drop(who));
+        _people.add(who);
+        guests[who] = (name: name, by: from, first: false);
+        engine.callGuests.add(who);
+        _wait(who, 75);
+        notifyListeners();
+      }
     }
     await _tell(from, 'added', dev: device, more: {'u': who, 'ok': ok ? 1 : 0});
   }
@@ -274,21 +340,48 @@ class Calls extends ChangeNotifier {
     for (final t in _stream?.getAudioTracks() ?? const <MediaStreamTrack>[]) {
       t.enabled = micOn;
     }
+    _say();
     notifyListeners();
+  }
+
+  /// Whether others can see us just now.
+  bool get _seen => cameraOn && !_away && !_starved;
+  bool _starved = false; // the browser has stopped the camera
+
+  /// Tells the others whether to expect sound and picture, so that they see our
+  /// face or name instead of a frozen or black picture.
+  void _say([_Leg? to]) {
+    for (final l in to == null ? _legs.values : [to]) {
+      if (l.connected) unawaited(_tell(l.uid, 'now', dev: l.device, more: {'cam': _seen ? 1 : 0, 'mic': micOn ? 1 : 0}));
+    }
+  }
+
+  void _shutter() {
+    for (final t in _stream?.getVideoTracks() ?? const <MediaStreamTrack>[]) {
+      t.enabled = cameraOn && !_away;
+    }
+    _say();
+    notifyListeners();
+  }
+
+  /// The app went out of sight, or came back. Our camera never runs unseen.
+  void hidden(bool away) {
+    if (_away == away) return;
+    _away = away;
+    if (video && phase == CallPhase.active) _shutter();
   }
 
   Future<void> toggleCamera() async {
     if (!video) return;
     cameraOn = !cameraOn;
-    for (final t in _stream?.getVideoTracks() ?? const <MediaStreamTrack>[]) {
-      t.enabled = cameraOn;
-    }
-    notifyListeners();
+    _shutter();
   }
 
   Future<void> flipCamera() async {
     final t = _stream?.getVideoTracks();
-    if (t != null && t.isNotEmpty) await Helper.switchCamera(t.first);
+    if (t == null || t.isEmpty) return;
+    front = await Helper.switchCamera(t.first);
+    notifyListeners(); // Only our own face is shown as in a mirror.
   }
 
   Future<void> toggleSpeaker() async {
@@ -299,12 +392,13 @@ class Calls extends ChangeNotifier {
 
   /// Turns on the microphone, and the camera when this is a [video] call.
   Future<bool> openMedia() async {
+    final call = _id;
     try {
       if (!_localReady) {
         await local.initialize();
         _localReady = true;
       }
-      _stream = await navigator.mediaDevices.getUserMedia({
+      final stream = await navigator.mediaDevices.getUserMedia({
         'audio': true,
         'video': video ? {
           'facingMode': 'user', 'frameRate': 30,
@@ -312,17 +406,38 @@ class Calls extends ChangeNotifier {
           if (_people.length > 1) ...{'width': 640, 'height': 360} else ...{'width': 1280, 'height': 720},
         } : false,
       });
-      local.srcObject = _stream;
+      if (_id != call) {
+        // Hung up while the camera was opening. It must not stay on.
+        await _stop(stream);
+        return false;
+      }
+      _stream = stream;
+      local.srcObject = stream;
       _sharp = video && _people.length == 1;
       micOn = true;
       cameraOn = video;
+      front = true;
+      _starved = false;
       if (!kIsWeb) {
         speaker = video;
-        await Helper.setSpeakerphoneOn(speaker);
+        // Headphones that are already connected come before the loudspeaker.
+        await (speaker ? Helper.setSpeakerphoneOnButPreferBluetooth() : Helper.setSpeakerphoneOn(false));
+      } else if (stream.getVideoTracks().firstOrNull case final t?) {
+        // Browsers on phones stop the camera when another app is opened.
+        void starve(bool on) {
+          if (_id != call || _starved == on) return;
+          _starved = on;
+          _say();
+        }
+
+        t
+          ..onMute = (() => starve(true))
+          ..onUnMute = (() => starve(false));
       }
       notifyListeners();
       return true;
     } catch (_) {
+      if (_id != call) return false;
       error = video ? 'Allow the camera and microphone to make video calls.' : 'Allow the microphone to make calls.';
       await hangUp();
       return false;
@@ -354,7 +469,7 @@ class Calls extends ChangeNotifier {
     }
   }
 
-  Future<_Leg?> _leg(String uid, String device) async {
+  Future<_Leg?> _leg(String uid, String device, {String? key}) async {
     // Connecting first would leave the other side without our sound and picture.
     final call = _id;
     if (!(await _media ?? false)) return null;
@@ -373,7 +488,7 @@ class Calls extends ChangeNotifier {
       await pc.close(); // The call ended meanwhile.
       return null;
     }
-    final l = _legs[uid] = _Leg(uid, device, pc);
+    final l = _legs[uid] = _Leg(uid, device, pc, key ?? newId());
     await l.renderer.initialize();
     for (final t in _stream?.getTracks() ?? const <MediaStreamTrack>[]) {
       await pc.addTrack(t, _stream!);
@@ -402,36 +517,56 @@ class Calls extends ChangeNotifier {
           l.flush = null;
           final batch = [...l.outbox];
           l.outbox.clear();
-          _tell(uid, 'ice', dev: device, more: {'ice': batch});
+          _tell(uid, 'ice', dev: device, more: {'ice': batch, 'k': l.key});
         });
       }
       ..onConnectionState = (s) async {
         if (_legs[uid] != l) return;
         if (s == RTCPeerConnectionState.RTCPeerConnectionStateConnected) {
-          l.connected = true;
+          l.connected = l.met = true;
+          _been.add(uid);
           l.gone?.cancel();
-          l.gone = null;
+          l.nudge?.cancel();
+          l.gone = l.nudge = null;
           startedAt ??= DateTime.now();
           _waits.remove(uid)?.cancel();
           if (_adding == uid) _adding = null;
+          if (!micOn || video && !_seen) _say(l);
           notifyListeners();
           unawaited(_ease());
-        } else if (s == RTCPeerConnectionState.RTCPeerConnectionStateDisconnected) {
+        } else if (s == RTCPeerConnectionState.RTCPeerConnectionStateDisconnected || s == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
           l.connected = false;
-          _watch(l, 20);
+          _watch(l, 40);
+          // Short gaps mend themselves. Changing networks does not.
+          _nudge(l, s == RTCPeerConnectionState.RTCPeerConnectionStateFailed ? 0 : 3);
           notifyListeners();
-        } else if (s == RTCPeerConnectionState.RTCPeerConnectionStateFailed) {
-          l.connected = false;
-          _watch(l, 20);
-          if (l.offered) {
-            await _offer(l, restart: true);
-          } else {
-            await _tell(uid, 'restart', dev: device);
-          }
         }
       };
     _watch(l, 45);
     return l;
+  }
+
+  /// Looks for a new way to someone we have lost, again and again until
+  /// [_watch] lets them go.
+  void _nudge(_Leg l, int seconds) {
+    engine.poke(now: true); // Our way to the server is probably gone too.
+    l.nudge?.cancel();
+    l.nudge = Timer(Duration(seconds: seconds), () async {
+      if (_legs[l.uid] != l || l.connected) return;
+      _nudge(l, engine.online ? 8 : 2);
+      if (!engine.online) return;
+      try {
+        l.offered ? await _again(l) : await _tell(l.uid, 'restart', dev: l.device);
+      } catch (e) {
+        debugPrint('restart: $e');
+      }
+    });
+  }
+
+  /// A new offer for the same connection, though not several at once.
+  Future<void> _again(_Leg l) async {
+    if (!l.offered || l.tried != null && DateTime.now().difference(l.tried!) < const Duration(seconds: 3)) return;
+    await _offer(l, restart: true);
   }
 
   /// Gives a silent connection a while to come back, then lets that person go.
@@ -439,6 +574,9 @@ class Calls extends ChangeNotifier {
   void _watch(_Leg l, int seconds) => l.gone ??= Timer(Duration(seconds: seconds), () async {
     if (_legs[l.uid] != l || l.connected) return;
     unawaited(_tell(l.uid, 'end', dev: l.device));
+    final name = await nameOf(l.uid);
+    if (_legs[l.uid] != l || l.connected) return;
+    error = _people.length > 1 ? '$name lost connection. You can add them again.' : 'The connection to $name was lost.';
     await _left(l.uid);
   });
 
@@ -456,15 +594,20 @@ class Calls extends ChangeNotifier {
     // Nor do we need the agreement of someone who has gone.
     if (_asked.remove(uid) && _asked.isEmpty && _agreed?.isCompleted == false) _agreed!.complete(true);
     if (_people.isEmpty) return _finish(missed: startedAt == null);
-    if (_legs.isEmpty && startedAt != null) return hangUp();
+    // Those we rang ourselves may still answer.
+    final early = DateTime.now().difference(_since) < const Duration(seconds: 45);
+    if (_legs.isEmpty && !(early && (_outgoing || startedAt == null))) return hangUp();
     notifyListeners();
   }
 
   Future<void> _offer(_Leg l, {bool restart = false}) async {
-    l.offered = true;
+    l
+      ..offered = true
+      ..tried = DateTime.now();
+    final round = ++l.round;
     final o = await l.pc.createOffer(restart ? {'iceRestart': true} : {});
     await l.pc.setLocalDescription(o);
-    await _tell(l.uid, 'offer', dev: l.device, more: {'sdp': o.sdp});
+    await _tell(l.uid, 'offer', dev: l.device, more: {'sdp': o.sdp, 'k': l.key, 'r': round});
   }
 
   Future<void> _described(_Leg l) async {
@@ -492,7 +635,10 @@ class Calls extends ChangeNotifier {
 
     switch (action) {
       case 'accept':
-        if (phase == CallPhase.ringing || _legs.containsKey(from)) return;
+        if (phase == CallPhase.ringing) return;
+        // Another of their devices, while the first is doing well or on its way.
+        final old = _legs[from];
+        if (old != null && old.device != s.device && !old.lost) return;
         if (_adding == from && d['x'] != 1) {
           // Their version would connect to us and to nobody else.
           final name = await nameOf(from);
@@ -500,14 +646,21 @@ class Calls extends ChangeNotifier {
           error = '$name has to update Tacitly to join this call.';
           return notifyListeners();
         }
-        _timeout?.cancel();
+        // They are starting over, whatever we still have of them.
+        await _drop(from);
         phase = CallPhase.active;
         notifyListeners();
         final l = await _leg(from, s.device);
         if (l != null) await _offer(l);
       case 'offer':
         if (phase != CallPhase.active) return;
+        final k = d['k'] is String ? d['k'] as String : null;
         var l = _legs[from];
+        if (l != null && l.described && (k != null && l.key != k || l.device != s.device)) {
+          if (l.device != s.device && !l.lost) return;
+          await _drop(from);
+          l = null;
+        }
         final restart = l != null && l.described;
         if (l != null && !restart && l.offered) {
           // Both sides offered at once: the smaller id wins.
@@ -515,21 +668,22 @@ class Calls extends ChangeNotifier {
           await _close(l);
           l = null;
         }
-        l ??= await _leg(from, s.device);
+        l ??= await _leg(from, s.device, key: k);
         if (l == null) return;
         await l.pc.setRemoteDescription(RTCSessionDescription(d['sdp'] as String, 'offer'));
         await _described(l);
         final a = await l.pc.createAnswer();
         await l.pc.setLocalDescription(a);
-        await _tell(from, 'answer', dev: s.device, more: {'sdp': a.sdp});
+        await _tell(from, 'answer', dev: s.device, more: {'sdp': a.sdp, 'k': d['k'], 'r': d['r']});
       case 'answer':
         final l = _legs[from];
-        if (l == null || l.device != s.device) return;
+        if (l == null || l.device != s.device || _old(l, d)) return;
+        if (d['r'] != null && d['r'] != l.round) return; // We have offered again since.
         await l.pc.setRemoteDescription(RTCSessionDescription(d['sdp'] as String, 'answer'));
         await _described(l);
       case 'ice':
         final l = _legs[from];
-        if (l == null || l.device != s.device) return;
+        if (l == null || l.device != s.device || _old(l, d)) return;
         for (final c in (d['ice'] as List).take(50)) {
           final k = RTCIceCandidate(c['candidate'] as String?, c['sdpMid'] as String?, c['sdpMLineIndex'] as int?);
           if (l.described) {
@@ -556,10 +710,19 @@ class Calls extends ChangeNotifier {
         notifyListeners();
       case 'restart':
         final l = _legs[from];
-        if (l != null && l.device == s.device) await _offer(l, restart: true);
+        if (l != null && l.device == s.device) await _again(l);
+      case 'now':
+        final l = _legs[from];
+        if (l == null || l.device != s.device) return;
+        l
+          ..cam = d['cam'] != 0
+          ..mic = d['mic'] != 0;
+        notifyListeners();
       case 'decline' || 'busy' || 'end':
         final l = _legs[from];
         if (l != null && action != 'end' && l.device != s.device) return;
+        // Said when they gave up on the connection we are now replacing.
+        if (l == null && action == 'end' && _waits.containsKey(from)) return;
         if (l == null && _adding == from) {
           final name = await nameOf(from);
           await _takeBack(from);
@@ -572,6 +735,33 @@ class Calls extends ChangeNotifier {
     }
   }
 
+  /// Belongs to a connection that has been replaced. Older versions do not say.
+  static bool _old(_Leg l, Map<String, dynamic> d) => d['k'] != null && d['k'] != l.key;
+
+  /// Rung for the call we are in: we fell out of it without noticing, or are
+  /// still trying to get back. Our microphone and camera stay as they are.
+  Future<void> _rejoin(CallSignal s) async {
+    final d = s.data, from = s.uid;
+    final there = [from, for (final p in d['people'] as List) if (p is String && p != engine.uid && p != from) p, for (final p in d['with'] as List? ?? const []) p['u'] as String];
+    for (final p in d['with'] as List? ?? const []) {
+      final u = p['u'] as String;
+      if (joined(u)) continue;
+      guests[u] = (name: p['n'] as String, by: from, first: true);
+      engine.callGuests.add(u);
+    }
+    for (final u in there) {
+      if (u != from && joined(u) && !isLost(u)) continue;
+      if (!_people.contains(u)) {
+        if (_people.length + 1 >= maxPeople) continue;
+        _people.add(u);
+      }
+      await _drop(u);
+      _wait(u, 50);
+      await _tell(u, 'accept', dev: u == from ? s.device : '', more: {'x': 1});
+    }
+    notifyListeners();
+  }
+
   Future<void> _ring(CallSignal s) async {
     final d = s.data;
     final g = d['g'] as String?;
@@ -579,6 +769,7 @@ class Calls extends ChangeNotifier {
     if (late) return engine.logCall(g ?? s.uid, outgoing: false, missed: true, video: d['v'] == 1);
     if (s.uid == engine.uid) return;
     if (phase != CallPhase.idle) {
+      if (d['c'] == _id) return phase == CallPhase.active && _been.contains(s.uid) ? _rejoin(s) : null;
       // Calling each other at the same moment counts as picking up.
       // So does being brought into the call that keeps them from answering ours.
       if (phase == CallPhase.calling && g == null && chat == s.uid && (d['with'] != null || engine.uid.compareTo(s.uid) > 0)) {
@@ -629,22 +820,35 @@ class Calls extends ChangeNotifier {
     if (_legs[l.uid] == l) _legs.remove(l.uid);
     l.flush?.cancel();
     l.gone?.cancel();
-    await l.pc.close();
-    l.renderer.srcObject = null;
-    await l.renderer.dispose();
+    l.nudge?.cancel();
+    try {
+      await l.pc.close();
+      l.renderer.srcObject = null;
+      await l.renderer.dispose();
+    } catch (e) {
+      debugPrint('close: $e'); // It may not have been ready yet.
+    }
   }
 
-  Future<void> _closeMedia() async {
-    for (final l in _legs.values.toList()) {
-      await _close(l);
-    }
-    for (final t in _stream?.getTracks() ?? const <MediaStreamTrack>[]) {
+  static Future<void> _stop(MediaStream? stream) async {
+    for (final t in stream?.getTracks() ?? const <MediaStreamTrack>[]) {
       await t.stop();
     }
-    await _stream?.dispose();
+    await stream?.dispose();
+  }
+
+  /// Everything is taken away at once, so that a call that begins while this
+  /// one is still closing keeps its own.
+  Future<void> _closeMedia() async {
+    final legs = [..._legs.values], stream = _stream;
+    _legs.clear();
     _stream = null;
     _media = null;
     if (_localReady) local.srcObject = null;
+    await _stop(stream).catchError((Object e) => debugPrint('stop: $e'));
+    for (final l in legs) {
+      await _close(l);
+    }
   }
 
   void _reset() {
@@ -655,6 +859,7 @@ class Calls extends ChangeNotifier {
     startedAt = null;
     _people = [];
     guests.clear();
+    _been.clear();
     engine.callGuests.clear();
     for (final t in _waits.values) {
       t.cancel();
@@ -669,13 +874,14 @@ class Calls extends ChangeNotifier {
 
   Future<void> _finish({bool missed = false, bool log = true}) async {
     if (phase == CallPhase.idle) return;
-    onStopRing?.call();
+    onStopRing?.call(false);
     final c = chat!;
     final secs = startedAt == null ? 0 : DateTime.now().difference(startedAt!).inSeconds;
     final out = _outgoing, v = video;
     _reset();
+    final closing = _closeMedia();
     notifyListeners();
-    await _closeMedia();
+    await closing;
     if (log) await engine.logCall(c, outgoing: out, missed: missed, seconds: secs, video: v);
   }
 

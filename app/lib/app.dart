@@ -138,12 +138,61 @@ class App with WidgetsBindingObserver {
   /// True while a call goes on behind the other pages.
   final callAside = ValueNotifier(false);
 
-  bool get _free => !locked.value && (calls.phase == CallPhase.idle || callAside.value);
+  /// The app shows as a small window above others.
+  final pip = ValueNotifier(false);
+
+  /// The phone itself is locked and only the call is in front of that. Nothing
+  /// else of the app may show.
+  final behindLock = ValueNotifier(false);
+  int _lockTurn = 0;
+
+  Future<void> _stopRinging(bool answered) async {
+    final turn = ++_lockTurn;
+    unawaited(Notices.cancelCall());
+    if (answered) {
+      final still = await answeredOverLock();
+      if (turn == _lockTurn) behindLock.value = still;
+      return;
+    }
+    await overLockScreen(false);
+    // The lock screen takes a moment to come back.
+    if (behindLock.value) await Future<void>.delayed(const Duration(milliseconds: 700));
+    if (turn == _lockTurn) behindLock.value = false;
+  }
+
+  void _system(String what, Object? value) {
+    switch (what) {
+      case 'pip':
+        pip.value = value == true;
+      case 'pipAction':
+        value == 'mic' ? calls.toggleMic() : calls.hangUp();
+      case 'unlocked':
+        behindLock.value = false;
+    }
+  }
+
+  bool _awake = false;
+  Object? _pipNow;
+
+  /// Keeps the screen on during a video call, and lets it shrink to a window.
+  void _callWindow() {
+    final on = calls.video && (calls.phase == CallPhase.active || calls.phase == CallPhase.calling);
+    if (on != _awake) stayAwake(_awake = on);
+    final small = on && !behindLock.value;
+    final next = (on: small, leave: small && !callAside.value, muted: !calls.micOn, shape: calls.others.length > 1 ? (3, 4) : (9, 16));
+    if (next != _pipNow && (small || _pipNow != null)) {
+      setPip(on: next.on, leave: next.leave, muted: next.muted, shape: next.shape);
+      _pipNow = small ? next : null;
+    }
+    if (pip.value && calls.phase == CallPhase.idle) closePip();
+  }
+
+  bool get _free => !locked.value && !behindLock.value && (calls.phase == CallPhase.idle || callAside.value);
 
   /// Runs [f] once the app is unlocked and no call covers the screen. Only the
   /// last one waiting counts.
   void whenFree(VoidCallback f) {
-    if (!locked.value && (calls.phase == CallPhase.calling || calls.phase == CallPhase.active)) callAside.value = true;
+    if (!locked.value && !behindLock.value && (calls.phase == CallPhase.calling || calls.phase == CallPhase.active)) callAside.value = true;
     _free ? f() : _next = f;
   }
 
@@ -197,16 +246,19 @@ class App with WidgetsBindingObserver {
     a.calls
       ..relayOnly = await a.engine.db.get('relay_only') != null
       ..onRing = a._ring
-      ..onStopRing = () {
-        Notices.cancelCall();
-        overLockScreen(false);
-      }
+      ..onStopRing = a._stopRinging
       ..addListener(a._keepAlive)
+      ..addListener(a._callWindow)
       ..addListener(() {
         if (a.calls.phase == CallPhase.idle || a.calls.phase == CallPhase.ringing) a.callAside.value = false;
       })
       ..addListener(a._goOn);
     a.locked.addListener(a._goOn);
+    a.behindLock
+      ..addListener(a._goOn)
+      ..addListener(a._callWindow);
+    a.callAside.addListener(a._callWindow);
+    onSystem(a._system);
     var pushed = false;
     a.engine.changes.listen((_) {
       if (!pushed && a.engine.online && a.engine.phase == Phase.ready && a.engine.vapid.isNotEmpty) {
@@ -235,6 +287,8 @@ class App with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _visible = state == AppLifecycleState.resumed;
     if (_visible) engine.poke();
+    // Android stops the camera of an app that cannot be seen. As a small window it can.
+    if (isAndroid) calls.hidden(state == AppLifecycleState.paused || state == AppLifecycleState.hidden);
     if (state == AppLifecycleState.paused && !_asking && _left == null) {
       _left = DateTime.now();
       _leftAt = uptime();
@@ -281,7 +335,9 @@ class App with WidgetsBindingObserver {
       await Notices.cancelCall();
       return calls.accept();
     }
-    await overLockScreen(true);
+    final turn = ++_lockTurn;
+    final shut = await overLockScreen(true);
+    if (turn == _lockTurn) behindLock.value = shut;
     await Notices.call(engine, calls.caller!, video: calls.video, more: calls.guests.length);
   }
 
