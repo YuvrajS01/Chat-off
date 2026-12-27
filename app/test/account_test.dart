@@ -38,6 +38,15 @@ void main() {
     await eventually(() async => (await a.chat(b.uid))!.unread == 0, 'read state synced');
     expect(await status(w, id), greaterThanOrEqualTo(1));
 
+    // Marked for later on one device, for how long it is quiet, and seen to on the other.
+    await a.markUnread(b.uid);
+    await a.setMuted(b.uid, true, time: const Duration(hours: 1));
+    await eventually(() async => (await w.chat(b.uid))!.later && (await w.chat(b.uid))!.mutedUntil > 0, 'flags synced');
+    expect((await w.chat(b.uid))!.mutedUntil, (await a.chat(b.uid))!.mutedUntil);
+    await w.markRead(b.uid);
+    await eventually(() async => !(await a.chat(b.uid))!.waiting, 'seen to');
+    expect((await a.chat(b.uid))!.muted, true);
+
     await a.revokeDevice(w.device);
     await until(() => w.phase == Phase.signedOut, 'signed out');
     expect(await w.db.all('SELECT * FROM msgs'), isEmpty);

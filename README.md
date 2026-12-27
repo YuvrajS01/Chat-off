@@ -85,6 +85,8 @@ The app explains all of this too, under **Settings → How Tacitly works**.
 - **Notes to self:** a chat with only you in it, on all your devices.
 - **Tidy chats:** pin the ones that matter, archive the ones that do not, and see all photos and files of a chat in one place.
   Show only unread chats or groups, and swipe a chat on a phone to pin or archive it.
+  Mute a chat for an hour, 8 hours, a week or for good, and mark one as unread to come back to it.
+- **Go to a day:** the date shows while you scroll through a chat. Tap it to pick another.
 - **Starred messages** are easy to find again. Only you see your stars.
 - **Select several messages** to copy, star, forward or delete them together.
 - **Groups**, with admins who can add and remove people. Write `@` and a name to call on someone, which reaches them even
@@ -102,6 +104,7 @@ The app explains all of this too, under **Settings → How Tacitly works**.
 - **App lock** on Android, with your fingerprint, face or screen lock, and a blank preview in the app switcher.
 - **Nearby mode** on Android (experimental): texts travel by Bluetooth and hop through other phones with Tacitly.
 - **On a computer:** paste or drag files into a chat, and press <kbd>Ctrl</kbd> <kbd>K</kbd> to jump anywhere.
+  <kbd>Ctrl</kbd> <kbd>/</kbd> lists all shortcuts.
 
 **Good to know:** files can be up to 100 MB, calls have room for four people, and the server you use may set lower limits.
 

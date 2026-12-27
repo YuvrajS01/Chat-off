@@ -633,6 +633,12 @@ String dayLabel(int ts) {
   return '${d.day} ${_months[d.month - 1]}${d.year == n.year ? '' : ' ${d.year}'}';
 }
 
+/// A time still to come, as in "9:30 pm" or "3 Jan, 9:30 pm".
+String untilTime(int ts) {
+  final d = DateTime.fromMillisecondsSinceEpoch(ts);
+  return dayLabel(ts) == 'Today' ? clock(ts) : '${d.day} ${_months[d.month - 1]}, ${clock(ts)}';
+}
+
 String shortTime(int ts) => dayLabel(ts) == 'Today' ? clock(ts) : dayLabel(ts);
 
 String fileSize(int n) => n < 1024 ? '$n B' : (n < 1 << 20 ? '${n >> 10} KB' : '${(n / (1 << 20)).toStringAsFixed(1)} MB');

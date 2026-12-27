@@ -1,7 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tacitly/core/checks.dart';
 import 'package:tacitly/core/emoji.dart';
+import 'package:tacitly/core/emoji_names.dart';
 import 'package:tacitly/core/marks.dart';
+import 'package:tacitly/ui/emoji.dart' show pickable;
 
 String show(String s) => piecesOf(s).map((p) => p.kind == Look.plain ? p.text : '<${p.kind.name}:${p.inner.isEmpty ? p.text : p.inner.map((q) => q.kind == Look.plain ? q.text : '<${q.kind.name}:${q.text}>').join()}>').join();
 
@@ -54,6 +56,13 @@ void main() {
     for (final Object s in ['ok', 'admin', '1', '👍 👍', '👍' * 20, '👍x', 5, ['👍']]) {
       expect(cleanReaction(s), isNull, reason: '$s');
     }
+  });
+
+  test('every emoji in the picker can be found by a word', () {
+    expect(namedEmoji.toSet(), pickable.toSet());
+    expect(findEmoji('heart'), isNotEmpty);
+    expect(findEmoji('HEART').toList(), findEmoji('heart').toList());
+    expect(findEmoji('qqqq'), isEmpty);
   });
 
   test('hostile text is quick', () {

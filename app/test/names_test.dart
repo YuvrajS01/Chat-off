@@ -99,7 +99,7 @@ void main() {
     await db.run("UPDATE peers SET nick='B'");
     expect(Peer((await db.one('SELECT * FROM peers'))!).label, 'B');
     expect(await db.one("SELECT 1 FROM sqlite_master WHERE name='msgs_unread'"), isNotNull);
-    expect(await db.one('SELECT pinned,archived,top FROM chats'), {'pinned': 0, 'archived': 0, 'top': null});
+    expect(await db.one('SELECT pinned,archived,top,later FROM chats'), {'pinned': 0, 'archived': 0, 'top': null, 'later': 0});
     expect(await db.all('SELECT * FROM votes'), isEmpty);
     expect(await db.all('SELECT * FROM photos'), isEmpty);
     final bad = Msg((await db.one('SELECT * FROM msgs'))!);

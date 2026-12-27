@@ -126,6 +126,48 @@ void main() {
     await c.sendText(a.uid, 'hey again');
     await eventually(() async => (await texts(a, c.uid)).contains('hey again'), 'arrives');
     expect((await a.chat(c.uid))!.archived, true);
+    // Until the quiet is over.
+    await a.setMuted(c.uid, true, time: const Duration(milliseconds: 400));
+    expect((await a.chat(c.uid))!.muted, true);
+    await c.sendText(a.uid, 'still quiet');
+    await eventually(() async => (await texts(a, c.uid)).contains('still quiet'), 'arrives quietly');
+    await Future<void>.delayed(const Duration(milliseconds: 500));
+    expect(((await a.chat(c.uid))!.muted, (await a.chat(c.uid))!.mutedUntil), (false, 0));
+    await c.sendText(a.uid, 'morning');
+    await eventually(() async => !(await a.chat(c.uid))!.archived, 'back after the quiet');
+  });
+
+  test('a chat marked as unread waits, and nobody is told', () async {
+    final a = await join(s, 'A'), b = await join(s, 'B');
+    await befriend(a, b);
+    final id = await b.sendText(a.uid, 'dinner?');
+    await eventually(() async => (await a.chat(b.uid))!.unread == 1, 'arrives');
+    await a.markRead(b.uid);
+    await eventually(() async => await status(b, id) == 3, 'read');
+    await a.markUnread(b.uid);
+    final c = (await a.chat(b.uid))!;
+    expect((c.waiting, c.later, c.unread), (true, true, 0));
+    expect(await status(b, id), 3);
+    await a.markRead(b.uid);
+    expect((await a.chat(b.uid))!.waiting, false);
+  });
+
+  test('finding a day, and what came next', () async {
+    final a = await join(s, 'A'), b = await join(s, 'B');
+    await befriend(a, b);
+    final ids = [for (final t in ['one', 'two', 'three']) await a.sendText(b.uid, t)];
+    const day = 86400000;
+    final start = DateTime(2026, 3, 1).millisecondsSinceEpoch;
+    for (final (i, d) in [0, 5, 9].indexed) {
+      await a.db.run('UPDATE msgs SET ts=? WHERE id=?', [start + d * day + 1000, ids[i]]);
+    }
+    Future<String?> from(int d) async => (await a.firstFrom(b.uid, start + d * day))?.id;
+    expect([await from(-3), await from(0), await from(1), await from(9)], [ids[0], ids[0], ids[1], ids[2]]);
+    // Nothing since then, so the last thing said.
+    expect(await from(20), ids[2]);
+    expect(await a.firstFrom('nobody', 0), isNull);
+    final first = (await a.firstFrom(b.uid, 0))!;
+    expect((await a.after(first))!.id, ids[1]);
   });
 
   test('notes to self stay on our own devices', () async {

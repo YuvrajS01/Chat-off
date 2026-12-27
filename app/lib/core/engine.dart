@@ -1376,7 +1376,7 @@ class Engine {
       case 'photo':
         if (m['u'] == uid || isGroupId(m['u'])) await _storePhoto(m['u'] as String, m);
       case 'flags':
-        await _setFlags(m['chat'] as String, muted: m['m'] == 1, pinned: m['p'] == 1, archived: m['a'] == 1);
+        await _setFlags(m['chat'] as String, muted: intIn(m['m'], 0, _farOff), pinned: m['p'] == 1, archived: m['a'] == 1, later: m['u'] == 1);
       case 'invite':
         if (isId(m['n'])) await db.set('invite', m['n'] as String);
       case 'msg':
@@ -1627,7 +1627,7 @@ class Engine {
 
   Future<void> markRead(String chat) async {
     final n = await db.one('SELECT count(*) AS n FROM msgs WHERE chat=? AND status=0 AND sender<>? AND sender<>?', [chat, uid, '']);
-    if (n!['n'] == 0) return;
+    if (n!['n'] == 0 && (await db.one('SELECT later FROM chats WHERE id=?', [chat]))?['later'] != 1) return;
     await _act(() async {
       final read = await _markRead(chat, now + 1000);
       final p = await peer(chat);
@@ -1643,6 +1643,7 @@ class Engine {
   }
 
   Future<Map<String, List<String>>> _markRead(String chat, int until) async {
+    await db.run('UPDATE chats SET later=0 WHERE id=? AND later=1', [chat]);
     final rows = await db.all('SELECT id,sender FROM msgs WHERE chat=? AND status=0 AND sender<>? AND sender<>? AND ts<=?', [chat, uid, '', until]);
     final by = <String, List<String>>{};
     for (final r in rows) {
@@ -1821,20 +1822,25 @@ class Engine {
   });
 
   /// New messages bring a chat back from the archive, unless it is muted.
-  static const _wakeUp = ', archived=CASE WHEN muted=1 THEN archived ELSE 0 END';
+  String get _wakeUp => ', archived=CASE WHEN muted=1 OR muted>$now THEN archived ELSE 0 END';
 
-  Future<void> _setFlags(String chat, {required bool muted, required bool pinned, required bool archived}) =>
-      db.run('UPDATE chats SET muted=?,pinned=?,archived=? WHERE id=?', [muted ? 1 : 0, pinned ? 1 : 0, archived ? 1 : 0, chat]);
+  Future<void> _setFlags(String chat, {required int muted, required bool pinned, required bool archived, required bool later}) =>
+      db.run('UPDATE chats SET muted=?,pinned=?,archived=?,later=? WHERE id=?', [muted, pinned ? 1 : 0, archived ? 1 : 0, later ? 1 : 0, chat]);
+  static const _farOff = 1 << 50;
 
-  Future<void> _flag(String chat, String column, bool on) => _act(() async {
-    await db.run('UPDATE chats SET $column=? WHERE id=?', [on ? 1 : 0, chat]);
-    final r = await db.one('SELECT muted,pinned,archived FROM chats WHERE id=?', [chat]);
-    if (r != null) await _sync({'k': 'flags', 'chat': chat, 'm': r['muted'], 'p': r['pinned'], 'a': r['archived']});
+  Future<void> _flag(String chat, String column, int v) => _act(() async {
+    await db.run('UPDATE chats SET $column=? WHERE id=?', [v, chat]);
+    final r = await db.one('SELECT muted,pinned,archived,later FROM chats WHERE id=?', [chat]);
+    if (r != null) await _sync({'k': 'flags', 'chat': chat, 'm': r['muted'], 'p': r['pinned'], 'a': r['archived'], 'u': r['later']});
   });
 
-  Future<void> setMuted(String chat, bool on) => _flag(chat, 'muted', on);
-  Future<void> setPinned(String chat, bool on) => _flag(chat, 'pinned', on);
-  Future<void> setArchived(String chat, bool on) => _flag(chat, 'archived', on);
+  /// For [time], or until turned back on.
+  Future<void> setMuted(String chat, bool on, {Duration? time}) => _flag(chat, 'muted', !on ? 0 : (time == null ? 1 : now + time.inMilliseconds));
+  Future<void> setPinned(String chat, bool on) => _flag(chat, 'pinned', on ? 1 : 0);
+  Future<void> setArchived(String chat, bool on) => _flag(chat, 'archived', on ? 1 : 0);
+
+  /// A note to ourselves to come back to it. The sender is not told anything.
+  Future<void> markUnread(String chat) => _flag(chat, 'later', 1);
 
   // ------------------------------------------------------------------ queries
 
@@ -1865,6 +1871,19 @@ class Engine {
   /// Where the unread part of a chat begins.
   Future<String?> firstUnread(String chat) async =>
       (await db.one("SELECT id FROM msgs WHERE chat=? AND status=0 AND sender<>? AND sender<>'' ORDER BY ts, rowid LIMIT 1", [chat, uid]))?['id'] as String?;
+
+  /// The first message on or after [ts], or the newest one before it.
+  Future<Msg?> firstFrom(String chat, int ts) async {
+    const from = "SELECT * FROM msgs WHERE chat=? AND kind NOT IN ('info','call') AND ts";
+    final r = await db.one('$from>=? ORDER BY ts, rowid LIMIT 1', [chat, ts]) ?? await db.one('$from<? ORDER BY ts DESC, rowid DESC LIMIT 1', [chat, ts]);
+    return r == null ? null : Msg(r);
+  }
+
+  /// What was said right after this, by anyone.
+  Future<Msg?> after(Msg m) async {
+    final r = await db.one('SELECT * FROM msgs WHERE chat=? AND ts>? ORDER BY ts, rowid LIMIT 1', [m.chat, m.ts]);
+    return r == null ? null : Msg(r);
+  }
 
   /// How many messages in the same chat came after this one.
   Future<int> newerThan(Msg m) async => (await db.one('SELECT count(*) AS n FROM msgs WHERE chat=? AND ts>?', [m.chat, m.ts]))!['n'] as int;
@@ -1922,7 +1941,7 @@ class Engine {
     final p = g == null ? Peer({'uid': r['id'], 'name': r['pname'] ?? '', 'nick': r['pnick'], 'state': r['pstate'] ?? 'known', 'verified': r['pver'] ?? 0}) : null;
     return Chat(
       r['id'] as String, g == null ? p!.label : Peer.notOurs(g.name), group: g, peer: p, timer: r['timer'] as int, //
-      last: r['last'] as int, unread: r['unread'] as int, muted: r['muted'] == 1, pinned: r['pinned'] == 1, archived: r['archived'] == 1, preview: last, top: r['top'] as String?, named: r['named'] == 1,
+      last: r['last'] as int, unread: r['unread'] as int, muted: r['muted'] == 1 || (r['muted'] as int) > now, mutedUntil: (r['muted'] as int) > now ? r['muted'] as int : 0, later: r['later'] == 1, pinned: r['pinned'] == 1, archived: r['archived'] == 1, preview: last, top: r['top'] as String?, named: r['named'] == 1,
       by: g == null || last == null || last.sender.isEmpty || last.sender == uid ? '' : names[last.sender] ?? '',
     );
   }
@@ -2127,14 +2146,14 @@ class Engine {
 
   static const _columns = {
     'peers': ['uid', 'name', 'state', 'verified', 'list', 'ver', 'nick'],
-    'chats': ['id', 'kind', 'state', 'timer', 'last', 'muted', 'pinned', 'archived', 'top'],
+    'chats': ['id', 'kind', 'state', 'timer', 'last', 'muted', 'pinned', 'archived', 'top', 'later'],
     'msgs': ['id', 'chat', 'sender', 'ts', 'kind', 'body', 'reply', 'status', 'ttl', 'expires', 'edited', 'star'],
     'reacts': ['msg', 'uid', 'emoji'],
     'votes': ['msg', 'uid', 'picks'],
   };
 
   /// For backups made before these existed.
-  static const _defaults = {'nick': '', 'pinned': 0, 'archived': 0, 'star': 0};
+  static const _defaults = {'nick': '', 'pinned': 0, 'archived': 0, 'star': 0, 'later': 0};
 
   Future<void> _import(Json s) async {
     for (final Map r in s['photos'] as List? ?? const []) {

@@ -125,7 +125,7 @@ class Details extends StatelessWidget {
               trailing: Text(p.nick.isEmpty ? 'None' : p.nick, style: x.bodyMedium!.copyWith(color: t.quiet)), onTap: () => editNick(c, p),
             ),
           SwitchListTile(secondary: const Icon(LucideIcons.pin, size: 18), title: const Text('Pin to top'), value: chat.pinned, onChanged: (v) => e.setPinned(id, v)),
-          if (!chat.isNotes) SwitchListTile(secondary: const Icon(LucideIcons.bellOff, size: 18), title: const Text('Mute notifications'), value: chat.muted, onChanged: (v) => e.setMuted(id, v)),
+          if (!chat.isNotes) SwitchListTile(secondary: const Icon(LucideIcons.bellOff, size: 18), title: const Text('Mute notifications'), subtitle: chat.mutedUntil > 0 ? Text('Until ${untilTime(chat.mutedUntil)}') : null, value: chat.muted, onChanged: (_) => toggleMute(c, chat)),
           if (inside)
             ListTile(leading: const Icon(LucideIcons.timer, size: 18), title: const Text('Disappearing messages'), trailing: Text(_timers[chat.timer] ?? '${chat.timer} s', style: x.bodyMedium!.copyWith(color: t.quiet)), onTap: () => _timer(c, chat.timer)),
           if (p != null && !p.isSelf) ListTile(leading: const Icon(LucideIcons.shieldCheck, size: 18), title: const Text('Safety code'), subtitle: const Text('Make sure this really is them'), trailing: more, onTap: () => go(c, Safety(p))),

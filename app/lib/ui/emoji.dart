@@ -2,6 +2,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app.dart';
+import '../core/emoji_names.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -14,6 +15,9 @@ const _sets = <(IconData, String, String)>[
   (LucideIcons.coffee, 'Food', '🍎 🍊 🍋 🍌 🍉 🍇 🍓 🥭 🍍 🥥 🥑 🍅 🌶️ 🌽 🥕 🍞 🧀 🥚 🍳 🥞 🍗 🍔 🍟 🍕 🌮 🌯 🥗 🍝 🍜 🍛 🍣 🍚 🍦 🍩 🍪 🎂 🍰 🍫 🍿 ☕ 🍵 🥤 🍺 🍻 🥂 🍷 🍽️'),
   (LucideIcons.plane, 'Things to do', '⚽ 🏀 🏏 🏸 🎾 🏓 🎱 🏆 🥇 🎮 🎲 🧩 🎨 🎬 🎤 🎧 🎸 🎹 🎉 🎊 🎁 🎈 📷 💻 📱 💡 📚 ✏️ 📌 📅 💰 💼 🔑 🔒 🛒 🏠 🏖️ 🏕️ ⛰️ 🚗 🚕 🚌 🚲 🏍️ 🚆 ✈️ 🚀 ⛵ 🗺️ ⏰ 🎟️'),
 ];
+
+/// All that can be picked. Each has a name to find it by.
+Iterable<String> get pickable => _sets.expand((s) => s.$3.split(' '));
 
 /// Recently used ones come first.
 Future<String?> pickEmoji(BuildContext c, {double lift = 0}) async {
@@ -33,9 +37,18 @@ class _Picker extends StatefulWidget {
 
 class _PickerState extends State<_Picker> {
   int _at = 0;
+  String _find = '';
+  final _field = TextEditingController();
+
+  @override
+  void dispose() {
+    _field.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
-    final t = Tone.of(context), x = Theme.of(context).textTheme, wide = isWide(context);
+    final t = Tone.of(context), x = Theme.of(context).textTheme, wide = isWide(context), found = findEmoji(_find);
     Widget grid(Iterable<String> all) => GridView.extent(
       maxCrossAxisExtent: wide ? 42 : 50, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), //
       children: [
@@ -49,10 +62,20 @@ class _PickerState extends State<_Picker> {
     );
     Widget head(String s) => Padding(padding: const EdgeInsets.fromLTRB(6, 10, 6, 6), child: Text(s, style: x.labelSmall!.copyWith(fontWeight: FontWeight.w500)));
     return SizedBox(
-      height: wide ? 348 : 392,
+      height: wide ? 396 : 440,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(10, 10, 10, 2),
+          child: TextField(
+            controller: _field, autofocus: wide, onChanged: (v) => setState(() => _find = v.trim()), //
+            onSubmitted: (_) => found.isEmpty ? null : Navigator.pop(context, found.first),
+            decoration: const InputDecoration(hintText: 'Find an emoji', isDense: true, prefixIcon: Icon(LucideIcons.search, size: 16)),
+          ),
+        ),
         Expanded(
-          child: ListView(key: ValueKey(_at), padding: const EdgeInsets.fromLTRB(8, 0, 8, 8), children: [
+          child: ListView(key: ValueKey((_at, _find)), padding: const EdgeInsets.fromLTRB(8, 0, 8, 8), children: _find.isNotEmpty ? [
+            if (found.isEmpty) Padding(padding: const EdgeInsets.all(20), child: Text('No emoji for “$_find”', textAlign: TextAlign.center, style: x.bodySmall)) else ...[const SizedBox(height: 8), grid(found)],
+          ] : [
             if (_at == 0 && widget.recent.isNotEmpty) ...[head('Recent'), grid(widget.recent)],
             head(_sets[_at].$2),
             grid(_sets[_at].$3.split(' ')),
@@ -64,7 +87,11 @@ class _PickerState extends State<_Picker> {
           child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
             for (final (i, s) in _sets.indexed)
               IconButton(
-                tooltip: s.$2, isSelected: i == _at, onPressed: () => setState(() => _at = i), //
+                tooltip: s.$2, isSelected: i == _at, onPressed: () => setState(() {
+                  _at = i;
+                  _find = '';
+                  _field.clear();
+                }), //
                 icon: Icon(s.$1, size: 18, color: i == _at ? t.ink : t.quiet),
                 style: IconButton.styleFrom(fixedSize: const Size.square(40), backgroundColor: i == _at ? t.fill : null, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
               ),

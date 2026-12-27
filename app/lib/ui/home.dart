@@ -1,9 +1,8 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart' hide Shortcuts;
 
 import '../app.dart';
 import '../core/marks.dart';
@@ -13,6 +12,7 @@ import 'chat.dart';
 import 'details.dart';
 import 'help.dart';
 import 'settings.dart';
+import 'shortcuts.dart';
 import 'starred.dart';
 import 'play.dart';
 import 'theme.dart';
@@ -63,12 +63,31 @@ class HomeState extends State<Home> {
     return true;
   }
 
-  // Ctrl+K or Cmd+K, from anywhere on the main screen.
+  // From anywhere on the main screen. See [Shortcuts].
   bool _key(KeyEvent e) {
-    final k = HardwareKeyboard.instance;
-    if (e is! KeyDownEvent || e.logicalKey != LogicalKeyboardKey.keyK || !(k.isControlPressed || k.isMetaPressed)) return false;
-    if (ModalRoute.of(context)?.isCurrent ?? false) openCommands(context);
+    final k = HardwareKeyboard.instance, ctrl = k.isControlPressed || k.isMetaPressed, here = ModalRoute.of(context)?.isCurrent ?? false;
+    if (e is KeyUpEvent) return false;
+    switch (e.logicalKey) {
+      case LogicalKeyboardKey.keyK when ctrl && e is KeyDownEvent:
+        if (here) openCommands(context);
+      case LogicalKeyboardKey.slash when ctrl && e is KeyDownEvent:
+        if (here) go(context, const Shortcuts());
+      case LogicalKeyboardKey.arrowDown when k.isAltPressed && wide:
+        if (here) _step(1);
+      case LogicalKeyboardKey.arrowUp when k.isAltPressed && wide:
+        if (here) _step(-1);
+      default:
+        return false;
+    }
     return true;
+  }
+
+  /// To the chat below or above the open one.
+  Future<void> _step(int by) async {
+    final all = [for (final k in await App.i.engine.chats()) if (!k.archived && k.peer?.state != 'in') k.id];
+    if (!mounted || all.isEmpty) return;
+    final at = _selected == null ? -1 : all.indexOf(_selected!);
+    select(all[at < 0 ? (by > 0 ? 0 : all.length - 1) : (at + by).clamp(0, all.length - 1)]);
   }
 
   void select(String? id, {String? at}) => setState(() {
@@ -102,7 +121,7 @@ class HomeState extends State<Home> {
                     Row(mainAxisSize: MainAxisSize.min, children: [
                       Text('Choose one on the left, or press', style: x.bodySmall),
                       const SizedBox(width: 7),
-                      Keycap(_shortcut),
+                      Keycap(searchKeys),
                     ]),
                   ]),
                 )
@@ -118,8 +137,6 @@ class HomeState extends State<Home> {
     );
   }
 }
-
-String get _shortcut => defaultTargetPlatform == TargetPlatform.macOS || defaultTargetPlatform == TargetPlatform.iOS ? '⌘ K' : 'Ctrl K';
 
 /// Shows a chat beside the list on wide screens, or on top of it on phones.
 /// [at] is a message to go to.
@@ -151,6 +168,7 @@ Future<void> openCommands(BuildContext c, {Chat? within}) async {
     _Command('Starred messages', () => go(c, const Starred()), icon: LucideIcons.star),
     _Command(dark ? 'Switch to light' : 'Switch to dark', () => App.i.setThemeMode(dark ? ThemeMode.light : ThemeMode.dark), icon: dark ? LucideIcons.sun : LucideIcons.moon),
     _Command('Settings', () => go(c, const Settings()), icon: LucideIcons.settings),
+    if (hasKeyboard && isWide(c)) _Command('Keyboard shortcuts', () => go(c, const Shortcuts()), icon: LucideIcons.keyboard),
     _Command('How Tacitly works', () => go(c, const Help()), icon: LucideIcons.circleQuestionMark),
   ];
   final pick = await showGeneralDialog<_Command>(
@@ -345,7 +363,7 @@ class _ChatListState extends State<ChatList> {
 
   /// Only worth its space once there is something to sort out.
   Widget _filters(BuildContext c, List<Chat> all) {
-    final t = Tone.of(c), x = Theme.of(c).textTheme, n = all.where((k) => k.unread > 0).length;
+    final t = Tone.of(c), x = Theme.of(c).textTheme, n = all.where((k) => k.waiting).length;
     return Padding(
       padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
       child: Wrap(spacing: 6, runSpacing: 6, children: [
@@ -409,7 +427,7 @@ class _ChatListState extends State<ChatList> {
                   Icon(LucideIcons.search, size: 16, color: t.quiet),
                   const SizedBox(width: 9),
                   Expanded(child: Text('Search', style: x.bodyMedium!.copyWith(color: t.quiet))),
-                  if (wide) Keycap(_shortcut),
+                  if (wide) Keycap(searchKeys),
                   const SizedBox(width: 7),
                 ]),
               ),
@@ -433,7 +451,7 @@ class _ChatListState extends State<ChatList> {
             // The open chat stays in place while it is being read.
             final shown = switch (by) {
               _Show.all => here,
-              _Show.unread => [for (final k in here) if (k.unread > 0 || k.id == selected) k],
+              _Show.unread => [for (final k in here) if (k.waiting || k.id == selected) k],
               _Show.groups => [for (final k in here) if (k.isGroup) k],
             };
             final away = [for (final k in chats) if (k.archived) k];
@@ -679,6 +697,20 @@ class _Request extends StatelessWidget {
   }
 }
 
+/// Asks for how long, or ends the quiet.
+Future<void> toggleMute(BuildContext context, Chat c) async {
+  final e = App.i.engine;
+  if (c.muted) {
+    await attempt(context, () => e.setMuted(c.id, false));
+    return;
+  }
+  final v = await pickOne(context, const [
+    Pick(LucideIcons.clock, 'For 1 hour', Duration(hours: 1)), Pick(LucideIcons.moon, 'For 8 hours', Duration(hours: 8)), //
+    Pick(LucideIcons.calendar, 'For a week', Duration(days: 7)), Pick(LucideIcons.bellOff, 'Until I turn it back on', Duration.zero),
+  ]);
+  if (v != null && context.mounted) await attempt(context, () => e.setMuted(c.id, true, time: v == Duration.zero ? null : v));
+}
+
 /// Puts a chat away, or brings it back, with a way to change one's mind.
 Future<void> _archive(BuildContext context, Chat c) async {
   final e = App.i.engine;
@@ -699,7 +731,7 @@ class _Swipe extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (!on) return child;
-    final t = Tone.of(context), x = Theme.of(context).textTheme, e = App.i.engine, read = c.unread > 0;
+    final t = Tone.of(context), x = Theme.of(context).textTheme, e = App.i.engine, read = c.waiting;
     Widget under(IconData i, String s, {required bool left}) => Container(
       margin: const EdgeInsets.only(bottom: 1), padding: const EdgeInsets.symmetric(horizontal: 20), alignment: left ? Alignment.centerLeft : Alignment.centerRight, //
       decoration: BoxDecoration(color: Color.alphaBlend(t.ink.withValues(alpha: .1), t.paper), borderRadius: BorderRadius.circular(8)),
@@ -730,23 +762,27 @@ class _Row extends StatelessWidget {
 
   Future<void> _menu(BuildContext context) async {
     final v = await pickOne(context, [
+      c.waiting ? const Pick(LucideIcons.checkCheck, 'Mark as read', 3) : const Pick(LucideIcons.messageCircleDashed, 'Mark as unread', 6),
       if (!c.archived) Pick(c.pinned ? LucideIcons.pinOff : LucideIcons.pin, c.pinned ? 'Unpin' : 'Pin to top', 4),
       if (!c.isNotes) Pick(c.muted ? LucideIcons.bell : LucideIcons.bellOff, c.muted ? 'Unmute' : 'Mute', 0),
       Pick(c.archived ? LucideIcons.archiveRestore : LucideIcons.archive, c.archived ? 'Move back to chats' : 'Archive', 5),
       if (!c.isGroup && !c.isNotes) const Pick(LucideIcons.tag, 'Set a nickname', 1),
       Pick(LucideIcons.info, c.isGroup ? 'Group details' : c.isNotes ? 'Details' : 'Contact details', 2),
-      if (c.unread > 0) const Pick(LucideIcons.checkCheck, 'Mark as read', 3),
     ]);
     if (v == null || !context.mounted) return;
     switch (v) {
       case 0:
-        await App.i.engine.setMuted(c.id, !c.muted);
+        await toggleMute(context, c);
       case 1:
         await editNick(context, c.peer!);
       case 2:
         await go(context, Details(c.id));
       case 3:
         await App.i.engine.markRead(c.id);
+      case 6:
+        // Or being open would count as reading it again.
+        if (selected) HomeState.current?.select(null);
+        await App.i.engine.markUnread(c.id);
       case 4:
         await App.i.engine.setPinned(c.id, !c.pinned);
       case 5:
@@ -758,7 +794,7 @@ class _Row extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Tone.of(context), x = Theme.of(context).textTheme;
     // The open chat is being read already.
-    final p = c.preview, unread = c.unread > 0 && !selected;
+    final p = c.preview, unread = c.waiting && !selected;
     final mine = p != null && p.sender == App.i.engine.uid && p.kind != 'info' && p.kind != 'call';
     final draft = selected ? '' : App.i.engine.draft(c.id).trim();
     final line = draft.isNotEmpty
@@ -817,7 +853,9 @@ class _Row extends StatelessWidget {
                     ),
                     if (unread && c.named)
                       Padding(padding: const EdgeInsets.only(left: 8), child: Icon(LucideIcons.atSign, size: 15, color: t.signal, semanticLabel: 'You were mentioned')),
-                    if (unread)
+                    if (unread && c.unread == 0)
+                      Semantics(label: 'Marked as unread', child: Container(width: 10, height: 10, margin: const EdgeInsets.only(left: 8, right: 4), decoration: BoxDecoration(color: c.muted ? t.quiet : t.mine, shape: BoxShape.circle)))
+                    else if (unread)
                       Semantics(
                         label: '${c.unread} unread',
                         excludeSemantics: true,

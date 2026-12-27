@@ -62,12 +62,21 @@ class GroupState {
 }
 
 class Chat {
-  Chat(this.id, this.title, {this.group, this.peer, this.timer = 0, this.last = 0, this.unread = 0, this.muted = false, this.pinned = false, this.archived = false, this.preview, this.by = '', this.top, this.named = false});
+  Chat(this.id, this.title, {this.group, this.peer, this.timer = 0, this.last = 0, this.unread = 0, this.muted = false, this.mutedUntil = 0, this.later = false, this.pinned = false, this.archived = false, this.preview, this.by = '', this.top, this.named = false});
   final String id, title;
   final GroupState? group;
   final Peer? peer;
   final int timer, last, unread;
   final bool muted, pinned, archived;
+
+  /// When the quiet ends, or 0 when it does not end by itself.
+  final int mutedUntil;
+
+  /// Marked as unread by hand.
+  final bool later;
+
+  /// Wants attention, for either reason.
+  bool get waiting => unread > 0 || later;
   final Msg? preview;
 
   /// The message kept at the top, by id.

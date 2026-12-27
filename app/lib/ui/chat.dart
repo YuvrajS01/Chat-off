@@ -15,6 +15,7 @@ import '../app.dart';
 import '../core/calls.dart';
 import '../core/crypto.dart' show newId;
 import '../core/emoji.dart';
+import '../core/marks.dart' show plainOf;
 import '../core/models.dart';
 import '../core/photo.dart';
 import '../platform/platform.dart';
@@ -28,6 +29,7 @@ import 'photo.dart';
 import 'pictures.dart';
 import 'play.dart';
 import 'poll.dart';
+import 'shortcuts.dart' show hasKeyboard;
 import 'theme.dart';
 import 'typing.dart';
 import 'widgets.dart';
@@ -206,6 +208,57 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     Timer(const Duration(milliseconds: 1300), () => mounted ? setState(() => _lit = null) : null);
   }
 
+  /// Messages now built, to tell which day is at the top of the view.
+  final _built = <_StampState>{};
+  final _day = ValueNotifier<int?>(null);
+  final _view = GlobalKey();
+  Timer? _dayOff;
+  int _looked = 0;
+
+  void _showDay() {
+    final at = DateTime.now().millisecondsSinceEpoch;
+    // A few times a second is plenty, and costs nothing while still.
+    if (at - _looked < 90) return;
+    _looked = at;
+    final view = _view.currentContext?.findRenderObject();
+    if (view is! RenderBox || _scroll.offset < 40) return _day.value = null;
+    (double, int)? top;
+    for (final s in _built) {
+      final b = s.context.findRenderObject();
+      if (b is! RenderBox || !b.attached || !b.hasSize) continue;
+      final y = b.localToGlobal(Offset(0, b.size.height), ancestor: view).dy;
+      if (y > 24 && (top == null || y < top.$1)) top = (y, s.widget.ts);
+    }
+    if (top == null) return;
+    if (_day.value == null || dayLabel(_day.value!) != dayLabel(top.$2)) _day.value = top.$2;
+    _dayOff?.cancel();
+    _dayOff = Timer(const Duration(milliseconds: 1600), () => _day.value = null);
+  }
+
+  Future<void> _pickDay(int shown) async {
+    _dayOff?.cancel();
+    final e = App.i.engine, first = await e.firstFrom(widget.id, 0);
+    if (first == null || !mounted) return;
+    DateTime day(int ts) => DateUtils.dateOnly(DateTime.fromMillisecondsSinceEpoch(ts));
+    final now = DateUtils.dateOnly(DateTime.now()), from = day(first.ts).isAfter(now) ? now : day(first.ts), at = day(shown);
+    final d = await showDatePicker(context: context, firstDate: from, lastDate: now, initialDate: at.isBefore(from) ? from : (at.isAfter(now) ? now : at), helpText: 'Go to a day', initialEntryMode: DatePickerEntryMode.calendarOnly);
+    _day.value = null;
+    if (d == null) return;
+    final m = await e.firstFrom(widget.id, d.millisecondsSinceEpoch);
+    if (m != null && mounted) await _jump(m.id);
+  }
+
+  /// The arrow up key in an empty field.
+  Future<void> _editLast() async {
+    final all = await App.i.engine.messages(widget.id, limit: 40);
+    final m = all.where((m) => m.sender == App.i.engine.uid && m.kind == 'text').firstOrNull;
+    if (m == null || !mounted) return;
+    setState(() {
+      _editing = m;
+      _reply = null;
+    });
+  }
+
   @override
   void initState() {
     super.initState();
@@ -222,6 +275,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     });
     if (widget.at != null) WidgetsBinding.instance.addPostFrameCallback((_) => _jump(widget.at!));
     _scroll.addListener(() {
+      _showDay();
       final up = _scroll.offset > 320;
       if (up != (_away != null)) setState(() => _away = up ? DateTime.now().millisecondsSinceEpoch : null);
       if (_scroll.position.extentAfter < 600 && _scroll.position.maxScrollExtent > 0) {
@@ -253,6 +307,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       App.i.openChat = null;
     }
     _sub.cancel();
+    _dayOff?.cancel();
+    _day.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -340,7 +396,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             child: _DropArea(child: Column(children: [
               if (top != null && top.chat == chat.id && top.kind != 'deleted') _OnTop(top, margin: _margin(c), onTap: () => _jump(top.id), onRemove: _writable(chat) ? () => attempt(c, () => App.i.engine.keepOnTop(chat.id, null)) : null),
               Expanded(
-                child: ChatBackdrop(child: Stack(children: [
+                child: ChatBackdrop(child: Stack(key: _view, children: [
                   if (msgs.isEmpty)
                     _Fresh(chat)
                   else
@@ -354,6 +410,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                       findChildIndexCallback: (k) => places[(k as ValueKey<String>).value],
                       itemBuilder: (c, i) => _item(c, chat, msgs, sets, names, quotes, i, latest),
                     ),
+                  Positioned(top: 8, left: 0, right: 0, child: Center(child: _DayPill(_day, _pickDay))),
                   Positioned(
                     right: _margin(c), bottom: 10, //
                     child: _ToLatest(
@@ -430,6 +487,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       reply: _reply,
       editing: _editing,
       onClear: () => setState(() => _reply = _editing = null),
+      onEditLast: _editLast,
       onSent: () {
         if (_firstNew != null) setState(() => _firstNew = null);
         if (_scroll.hasClients) _scroll.jumpTo(0);
@@ -449,7 +507,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     bool joins(Msg? a, Msg b) => a != null && a.sender == b.sender && a.kind != 'info' && b.kind != 'info' && a.kind != 'call' && b.kind != 'call' && (a.ts - b.ts).abs() < 300000;
     final mine = m.sender == App.i.engine.uid;
     Widget pickable(Widget w) => _picked == null || m.kind == 'deleted' ? w : _choice(c, m, photos.isEmpty ? [m] : photos, w);
-    return _Enter(key: ValueKey(_keyOf(m, sets)), on: _fresh.contains(m.id), child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    return _Enter(key: ValueKey(_keyOf(m, sets)), on: _fresh.contains(m.id), child: _Stamp(m.ts, _built, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (newDay)
         _Marker(dayLabel(m.ts)),
       if (holds(_firstNew)) _Marker('New messages', color: Tone.of(c).signal),
@@ -484,7 +542,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           onQuote: () => _jump(answer!),
           onReacts: () => go(c, MessageInfo(m.id, chat)),
         ))),
-    ]));
+    ])));
   }
 
   /// With [photos], for all of an album at once.
@@ -504,6 +562,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       [
         const Pick(LucideIcons.reply, 'Reply', 'reply'),
         if (m.text.isNotEmpty) const Pick(LucideIcons.copy, 'Copy text', 'copy'),
+        if (one && m.text.length > 24) const Pick(LucideIcons.textCursorInput, 'Select text', 'part'),
         if (_writable(chat)) chat.top == m.id ? const Pick(LucideIcons.pinOff, 'Unpin', 'unpin') : const Pick(LucideIcons.pin, 'Pin', 'pin'),
         if (m.kind == 'poll' && m.votes.isNotEmpty) const Pick(LucideIcons.chartBarBig, 'See who voted', 'info'),
         if (m.kind == 'file' && one) const Pick(LucideIcons.download, 'Save to device', 'save'),
@@ -555,6 +614,16 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
           });
         case 'copy':
           await copyText(c, m.text, 'Copied');
+        case 'part':
+          await showDialog<void>(
+            context: c,
+            builder: (c) => AlertDialog(
+              title: const Text('Select text'),
+              // Covered parts stay covered here too.
+              content: SizedBox(width: 440, child: SingleChildScrollView(child: SelectableText(plainOf(m.text), style: Theme.of(c).textTheme.bodyLarge))),
+              actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Done'))],
+            ),
+          );
         case 'save':
           await FilePicker.saveFile(fileName: m.fileName, bytes: await e.fetchFile(m));
         case 'del':
@@ -585,6 +654,73 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
       }
     });
   }
+}
+
+/// Marks a message in the list with its time, for as long as it is built.
+class _Stamp extends StatefulWidget {
+  const _Stamp(this.ts, this.all, {required this.child});
+  final int ts;
+  final Set<_StampState> all;
+  final Widget child;
+  @override
+  State<_Stamp> createState() => _StampState();
+}
+
+class _StampState extends State<_Stamp> {
+  @override
+  void initState() {
+    super.initState();
+    widget.all.add(this);
+  }
+
+  @override
+  void dispose() {
+    widget.all.remove(this);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
+}
+
+/// The day being looked at, while scrolling through older messages. Leads to
+/// any other day.
+class _DayPill extends StatelessWidget {
+  const _DayPill(this.day, this.onTap);
+  final ValueNotifier<int?> day;
+  final void Function(int) onTap;
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: day,
+    builder: (c, at, _) {
+      final t = Tone.of(c);
+      return AnimatedSwitcher(
+        duration: MediaQuery.disableAnimationsOf(c) ? Duration.zero : const Duration(milliseconds: 140),
+        // A change of day swaps at once. Only coming and going fades.
+        child: at == null
+            ? const SizedBox.shrink()
+            : Semantics(
+                key: const ValueKey('day'), container: true, button: true, label: '${dayLabel(at)}, go to a day', excludeSemantics: true, onTap: () => onTap(at), //
+                child: Material(
+                  color: t.raised,
+                  shape: StadiumBorder(side: BorderSide(color: t.line)),
+                  elevation: 1, shadowColor: const Color(0x33000000), clipBehavior: Clip.antiAlias, //
+                  child: InkWell(
+                    onTap: () => onTap(at),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                      child: Row(mainAxisSize: MainAxisSize.min, children: [
+                        Text(dayLabel(at), style: Theme.of(c).textTheme.labelMedium),
+                        const SizedBox(width: 6),
+                        Icon(LucideIcons.calendar, size: 13, color: t.quiet),
+                      ]),
+                    ),
+                  ),
+                ),
+              ),
+      );
+    },
+  );
 }
 
 /// Lets a new message push the others up instead of jumping in.
@@ -1174,9 +1310,22 @@ class _VoiceNoteState extends State<VoiceNote> {
   /// Kept for the next message too.
   static double _speed = 1;
   AudioPlayer? _p;
+  static final _shown = <String, _VoiceNoteState>{};
   Future<void> Function()? _done;
   Duration _pos = Duration.zero;
   bool _on = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _shown[widget.m.id] = this;
+  }
+
+  /// Goes on with the next one, when that is what was sent next.
+  Future<void> _onward() async {
+    final n = await App.i.engine.after(widget.m), s = n != null && n.isVoice ? _shown[n.id] : null;
+    if (mounted && s != null && s.mounted && !s._on && _playing == this) await attempt(s.context, s._toggle);
+  }
 
   void _seek(double part) {
     final total = _p?.duration;
@@ -1199,6 +1348,7 @@ class _VoiceNoteState extends State<VoiceNote> {
         if (s.processingState == ProcessingState.completed) {
           p.pause();
           p.seek(Duration.zero);
+          if (_on) unawaited(_onward());
         }
         setState(() => _on = s.playing && s.processingState != ProcessingState.completed);
       });
@@ -1211,6 +1361,7 @@ class _VoiceNoteState extends State<VoiceNote> {
   @override
   void dispose() {
     if (_playing == this) _playing = null;
+    if (_shown[widget.m.id] == this) _shown.remove(widget.m.id);
     _p?.dispose();
     _done?.call();
     super.dispose();
@@ -1279,10 +1430,10 @@ class _Wave extends CustomPainter {
 }
 
 class Composer extends StatefulWidget {
-  const Composer({super.key, required this.chat, this.reply, this.editing, required this.onClear, required this.onSent});
+  const Composer({super.key, required this.chat, this.reply, this.editing, required this.onClear, required this.onSent, required this.onEditLast});
   final Chat chat;
   final Msg? reply, editing;
-  final VoidCallback onClear, onSent;
+  final VoidCallback onClear, onSent, onEditLast;
 
   @override
   State<Composer> createState() => _ComposerState();
@@ -1312,6 +1463,8 @@ class _ComposerState extends State<Composer> {
       }
       setState(() {});
     });
+    // Ready to write at once, where that does not bring up a keyboard.
+    if (hasKeyboard) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _focus.requestFocus() : null);
     _files = droppedFiles.listen((all) {
       if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? false)) return;
       attempt(context, () async {
@@ -1401,6 +1554,17 @@ class _ComposerState extends State<Composer> {
       }
     }
     if (e is! KeyDownEvent) return KeyEventResult.ignored;
+    final k = HardwareKeyboard.instance;
+    if (k.isControlPressed || k.isMetaPressed) {
+      final by = switch (e.logicalKey) { LogicalKeyboardKey.keyB => '*', LogicalKeyboardKey.keyI => '_', _ => null };
+      if (by == null) return KeyEventResult.ignored;
+      _style(by);
+      return KeyEventResult.handled;
+    }
+    if (e.logicalKey == LogicalKeyboardKey.arrowUp && !k.isAltPressed && !k.isShiftPressed && _text.text.isEmpty && widget.editing == null && widget.reply == null) {
+      widget.onEditLast();
+      return KeyEventResult.handled;
+    }
     if (e.logicalKey == LogicalKeyboardKey.escape && (widget.reply ?? widget.editing) != null) {
       widget.onClear();
       return KeyEventResult.handled;
@@ -1408,6 +1572,55 @@ class _ComposerState extends State<Composer> {
     if (e.logicalKey != LogicalKeyboardKey.enter || HardwareKeyboard.instance.isShiftPressed || _text.value.composing.isValid) return KeyEventResult.ignored;
     _send();
     return KeyEventResult.handled;
+  }
+
+  /// Puts marks around the chosen words, or takes them away again.
+  void _style(String mark) {
+    final all = _text.text, n = mark.length;
+    var a = _text.selection.start, b = _text.selection.end;
+    if (a < 0) return;
+    // Marks only count right next to a word.
+    while (a < b && all[a].trim().isEmpty) {
+      a++;
+    }
+    while (b > a && all[b - 1].trim().isEmpty) {
+      b--;
+    }
+    if (a == b) return;
+    final had = a >= n && b + n <= all.length && all.substring(a - n, a) == mark && all.substring(b, b + n) == mark;
+    final words = all.substring(a, b), at = had ? a - n : a + n;
+    _text.value = TextEditingValue(
+      text: had ? all.replaceRange(a - n, b + n, words) : all.replaceRange(a, b, '$mark$words$mark'), //
+      selection: TextSelection(baseOffset: at, extentOffset: at + words.length),
+    );
+  }
+
+  Widget _textMenu(BuildContext c, EditableTextState f) {
+    void pick(String mark) {
+      _style(mark);
+      f.hideToolbar();
+    }
+
+    final items = [
+      ...f.contextMenuButtonItems,
+      if (!f.textEditingValue.selection.isCollapsed)
+        for (final (label, mark) in const [('Bold', '*'), ('Italic', '_'), ('Strike', '~'), ('Hide until tapped', '||')]) ContextMenuButtonItem(label: label, onPressed: () => pick(mark)),
+    ];
+    if (!hasKeyboard) return AdaptiveTextSelectionToolbar.buttonItems(anchors: f.contextMenuAnchors, buttonItems: items);
+    // The usual list, in our own type.
+    return AdaptiveTextSelectionToolbar(
+      anchors: f.contextMenuAnchors,
+      children: [
+        for (final i in items)
+          InkWell(
+            onTap: i.onPressed,
+            child: Container(
+              width: double.infinity, padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8), //
+              child: Text(AdaptiveTextSelectionToolbar.getButtonLabel(c, i), style: Theme.of(c).textTheme.bodyMedium),
+            ),
+          ),
+      ],
+    );
   }
 
   Future<void> _send() async {
@@ -1634,6 +1847,7 @@ class _ComposerState extends State<Composer> {
                     minLines: 1,
                     maxLines: 6,
                     maxLength: 16000,
+                    contextMenuBuilder: _textMenu,
                     textCapitalization: TextCapitalization.sentences,
                     // The whole box is the field, so it carries no outline of its own.
                     decoration: const InputDecoration(

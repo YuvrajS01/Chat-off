@@ -11,7 +11,7 @@ class Db extends GeneratedDatabase {
   Iterable<TableInfo<Table, dynamic>> get allTables => const [];
 
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
 
   /// Keeps counting unread messages quick however long the history gets.
   static const _unread = 'CREATE INDEX msgs_unread ON msgs(chat, sender) WHERE status=0';
@@ -36,9 +36,10 @@ class Db extends GeneratedDatabase {
        list TEXT NOT NULL DEFAULT '', ver INTEGER NOT NULL DEFAULT 0, verified INTEGER NOT NULL DEFAULT 0,
        nick TEXT NOT NULL DEFAULT '') WITHOUT ROWID''',
     'CREATE TABLE sessions(device TEXT NOT NULL, sid TEXT NOT NULL, pickle TEXT NOT NULL, used INTEGER NOT NULL, PRIMARY KEY(device,sid)) WITHOUT ROWID',
+    // muted: 1 for good, or the time it ends. later: marked as unread by hand.
     '''CREATE TABLE chats(id TEXT PRIMARY KEY, kind TEXT NOT NULL, state TEXT NOT NULL DEFAULT '{}',
        timer INTEGER NOT NULL DEFAULT 0, last INTEGER NOT NULL DEFAULT 0, muted INTEGER NOT NULL DEFAULT 0,
-       pinned INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0, top TEXT) WITHOUT ROWID''',
+       pinned INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0, top TEXT, later INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID''',
     // status: 0 queued, 1 sent, 2 delivered, 3 read (outgoing); 0 unread, 3 read (incoming)
     '''CREATE TABLE msgs(id TEXT PRIMARY KEY, chat TEXT NOT NULL, sender TEXT NOT NULL, ts INTEGER NOT NULL,
        kind TEXT NOT NULL, body TEXT NOT NULL, reply TEXT, status INTEGER NOT NULL DEFAULT 0,
@@ -93,6 +94,7 @@ class Db extends GeneratedDatabase {
         await customStatement('ALTER TABLE msgs ADD COLUMN star INTEGER NOT NULL DEFAULT 0');
         await customStatement(_stars);
       }
+      if (from < 7) await customStatement('ALTER TABLE chats ADD COLUMN later INTEGER NOT NULL DEFAULT 0');
     },
   );
 

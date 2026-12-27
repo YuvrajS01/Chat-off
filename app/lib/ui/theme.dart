@@ -197,6 +197,13 @@ ThemeData buildTheme(Brightness b, Accent accent) {
       activeTickMarkColor: t.onMain.withValues(alpha: .5), inactiveTickMarkColor: t.quiet.withValues(alpha: .6),
     ),
     checkboxTheme: CheckboxThemeData(shape: box(5), side: BorderSide(color: t.quiet, width: 1.4)),
+    datePickerTheme: DatePickerThemeData(
+      backgroundColor: t.raised, surfaceTintColor: Colors.transparent, elevation: 0, //
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: t.line)),
+      headerForegroundColor: t.ink, headerHeadlineStyle: const TextStyle(fontSize: 22, fontWeight: FontWeight.w600), headerHelpStyle: TextStyle(fontSize: 13, color: t.quiet),
+      weekdayStyle: TextStyle(fontSize: 12, color: t.quiet), dayStyle: const TextStyle(fontSize: 14), dividerColor: t.line, //
+      dayShape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
+    ),
     textSelectionTheme: TextSelectionThemeData(cursorColor: t.signal, selectionColor: t.signal.withValues(alpha: .28), selectionHandleColor: t.signal),
     listTileTheme: ListTileThemeData(contentPadding: const EdgeInsets.symmetric(horizontal: 16), minVerticalPadding: 11, titleTextStyle: text.bodyLarge!.copyWith(fontWeight: FontWeight.w500), subtitleTextStyle: text.bodySmall, iconColor: t.quiet, horizontalTitleGap: 14),
   );
