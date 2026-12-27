@@ -17,6 +17,9 @@ abstract class FileStore {
   Future<void> write(String id, Uint8List data);
   Future<Uint8List?> read(String id);
   Future<void> delete(String id);
+
+  /// How many bytes each file takes here.
+  Future<Map<String, int>> sizes();
   Future<void> wipe();
 }
 
@@ -855,6 +858,7 @@ class Engine {
           await _ensureChat(from);
           await _job(from, {'t': 'hello_ok', 'n': name});
           await _givePhoto(from, uid);
+          await _giveAbout(from);
           await _syncPeer(from);
         }
       case 'hello_ok':
@@ -862,9 +866,12 @@ class Engine {
         await _setPeer(from, state: 'contact');
         await _callsThemselves(from, m['n']);
         await _givePhoto(from, uid);
+        await _giveAbout(from);
         await _syncPeer(from);
       case 'profile':
         await _callsThemselves(from, m['n']);
+      case 'about':
+        if (state == 'contact' || state == 'out') await _storeAbout(from, m);
       case 'photo':
         final g = m['g'] == null ? null : await group('${m['g']}');
         if (m['g'] == null) {
@@ -1132,6 +1139,7 @@ class Engine {
   Uint8List? photo(String id) => _photos[id];
 
   Future<void> _loadPhotos() async {
+    await _loadAbout();
     _photos.clear();
     for (final r in await db.all('SELECT id,data FROM photos WHERE length(data)>0')) {
       if (isPhoto(r['data'] as Uint8List)) _photos[r['id'] as String] = r['data'] as Uint8List;
@@ -1177,6 +1185,49 @@ class Engine {
       await _info(id, 'You changed the group photo');
     }
     await _sync({'k': 'photo', 'u': id, ...m});
+  });
+
+  // -------------------------------------------------------------------- about
+
+  /// Our own line, as our contacts see it.
+  About get about => _about;
+  About _about = About.none;
+
+  Future<void> _loadAbout() async {
+    try {
+      final m = jsonDecode(await db.get('about') ?? '{}') as Map;
+      _about = About(cleanLine(m['s'], maxAbout), intIn(m['u'], 0, _farOff));
+    } catch (_) {
+      _about = About.none;
+    }
+  }
+
+  /// Older news than what we have is ignored.
+  Future<void> _storeAbout(String u, Json m) async {
+    final at = intIn(m['at'], 0, now + 1000, now);
+    await db.run('UPDATE peers SET about=?,about_until=?,about_at=? WHERE uid=? AND about_at<=?', [cleanLine(m['s'], maxAbout), intIn(m['u'], 0, _farOff), at, u, at]);
+  }
+
+  /// For someone who has not had it yet. Nothing is sent when it says nothing.
+  Future<void> _giveAbout(String to) async {
+    if (_about.now.isEmpty || now - (_gave['about|$to'] ?? 0) < 3600000) return;
+    _gave['about|$to'] = now;
+    await _job(to, {'t': 'about', ..._ownAbout(jsonDecode((await db.get('about'))!) as Json)});
+  }
+
+  static Json _ownAbout(Json m) => {'s': m['s'], 'u': m['u'], 'at': m['at']};
+
+  /// What our contacts see beside our name, for [time] or until changed. It
+  /// goes to each of them locked, like any message.
+  Future<void> setAbout(String text, {Duration? time}) => _act(() async {
+    final s = cleanLine(text, maxAbout), m = {'s': s, 'u': s.isEmpty || time == null ? 0 : now + time.inMilliseconds, 'at': now};
+    await db.set('about', jsonEncode(m));
+    await _loadAbout();
+    for (final p in await peers('contact')) {
+      _gave['about|${p.uid}'] = now;
+      await _job(p.uid, {'t': 'about', ...m});
+    }
+    await _sync({'k': 'about', ...m});
   });
 
   // ------------------------------------------------------------------- typing
@@ -1326,6 +1377,7 @@ class Engine {
       final m = await _photoMessage(uid);
       await _job(u, {'t': 'profile', 'n': name});
       if (m != null) await _job(u, {'t': 'photo', ...m});
+      if (await db.get('about') case final a?) await _job(u, {'t': 'about', ..._ownAbout(jsonDecode(a) as Json)});
     }
     await _syncPeer(u);
   });
@@ -1373,6 +1425,11 @@ class Engine {
         // Older versions do not know about nicknames.
         if (m['a'] != null) await db.run('UPDATE peers SET nick=? WHERE uid=?', [_clean(m['a']), u]);
         if (m['s'] == 'contact' || m['s'] == 'out') await _ensureChat(u);
+      case 'about':
+        final was = jsonDecode(await db.get('about') ?? '{}') as Map;
+        if (intIn(m['at'], 0, _farOff) < intIn(was['at'], 0, _farOff)) return;
+        await db.set('about', jsonEncode(_ownAbout(m)));
+        await _loadAbout();
       case 'photo':
         if (m['u'] == uid || isGroupId(m['u'])) await _storePhoto(m['u'] as String, m);
       case 'flags':
@@ -1826,7 +1883,7 @@ class Engine {
 
   Future<void> _setFlags(String chat, {required int muted, required bool pinned, required bool archived, required bool later}) =>
       db.run('UPDATE chats SET muted=?,pinned=?,archived=?,later=? WHERE id=?', [muted, pinned ? 1 : 0, archived ? 1 : 0, later ? 1 : 0, chat]);
-  static const _farOff = 1 << 50;
+  static const _farOff = 1125899906842624; // Written out, as a browser cannot shift this far.
 
   Future<void> _flag(String chat, String column, int v) => _act(() async {
     await db.run('UPDATE chats SET $column=? WHERE id=?', [v, chat]);
@@ -1923,13 +1980,70 @@ class Engine {
     for (final r in await db.all("SELECT * FROM msgs WHERE chat=? AND kind='file' ORDER BY ts DESC LIMIT ?", [chat, limit])) Msg(r),
   ];
 
+  /// Every call, newest first.
+  Future<List<Msg>> callLog({int limit = 300, String? chat}) async => [
+    for (final r in await db.all("SELECT * FROM msgs WHERE kind='call'${chat == null ? '' : ' AND chat=?1'} ORDER BY ts DESC LIMIT $limit", [?chat])) Msg(r),
+  ];
+
+  /// Missed calls since the list of calls was last looked at.
+  Future<int> missedCalls() async => (await db.one(
+    "SELECT count(*) AS n FROM msgs WHERE kind='call' AND ts>? AND sender<>? AND json_extract(body,'\$.missed')=1", //
+    [int.tryParse(await db.get('calls_seen') ?? '') ?? 0, uid],
+  ))!['n'] as int;
+
+  Future<void> sawCalls() async {
+    if (await missedCalls() == 0) return;
+    await db.set('calls_seen', '$now');
+    _changed();
+  }
+
+  /// Takes calls out of the list, and out of the chats they are noted in.
+  Future<void> forgetCalls([String? chat]) => _act(() => db.run("DELETE FROM msgs WHERE kind='call'${chat == null ? '' : ' AND chat=?1'}", [?chat]));
+
+  /// Groups that both we and [u] are in.
+  Future<List<Chat>> groupsWith(String u) async => [for (final c in await chats()) if (c.group != null && c.group!.has(u) && c.group!.has(uid)) c];
+
+  /// How much photos and files take up here, by chat, largest first.
+  Future<List<({String chat, int files, int bytes})>> storage() async {
+    final sizes = await files.sizes(), by = <String, (int, int)>{};
+    for (final r in await _in('SELECT id,chat FROM msgs WHERE id IN', sizes.keys.toList())) {
+      final (n, b) = by[r['chat']] ?? (0, 0);
+      by[r['chat'] as String] = (n + 1, b + sizes[r['id']]!);
+    }
+    return [for (final e in by.entries) (chat: e.key, files: e.value.$1, bytes: e.value.$2)]..sort((a, b) => b.bytes - a.bytes);
+  }
+
+  /// Removes the photos and files of a chat from this device. The messages
+  /// stay, and so does anything starred or still on its way out.
+  Future<void> freeUp(String chat) async {
+    final sizes = await files.sizes();
+    for (final r in await db.all("SELECT id FROM msgs WHERE chat=? AND kind='file' AND star=0 AND json_extract(body,'\$.up') IS NULL", [chat])) {
+      if (sizes.containsKey(r['id'])) await files.delete(r['id'] as String);
+    }
+    _changed(chat);
+  }
+
+  /// A chat as plain text, to read or keep elsewhere. Messages set to disappear
+  /// are left out.
+  Future<String> transcript(Chat c) async {
+    final all = [for (final r in await db.all("SELECT * FROM msgs WHERE chat=? AND ttl=0 AND kind<>'deleted' ORDER BY ts, rowid", [c.id])) Msg(r)];
+    final names = await namesIn(c, const []), out = StringBuffer('${c.title}\n\n');
+    String two(int n) => '$n'.padLeft(2, '0');
+    for (final m in all) {
+      if (m.sender.isNotEmpty && m.sender != uid && !names.containsKey(m.sender)) names[m.sender] = (await peer(m.sender))?.label ?? 'Someone';
+      final d = DateTime.fromMillisecondsSinceEpoch(m.ts), who = m.kind == 'info' || m.sender.isEmpty ? '' : '${m.sender == uid ? name : names[m.sender]}: ';
+      out.writeln('${d.year}-${two(d.month)}-${two(d.day)} ${two(d.hour)}:${two(d.minute)}  $who${m.kind == 'text' ? m.text : m.summary}');
+    }
+    return '$out';
+  }
+
   /// How far a message of ours got with each person: 0 sent, 2 delivered, 3 read.
   Future<Map<String, int>> progress(String id) async => {
     for (final r in await db.all('SELECT uid,state FROM receipts WHERE msg=?', [id])) r['uid'] as String: r['state'] as int,
   };
 
   static const _chatSql = '''
-    SELECT c.*, p.name AS pname, p.nick AS pnick, p.state AS pstate, p.verified AS pver,
+    SELECT c.*, p.name AS pname, p.nick AS pnick, p.state AS pstate, p.verified AS pver, p.about AS pabout, p.about_until AS puntil,
       (SELECT count(*) FROM msgs WHERE chat=c.id AND status=0 AND sender<>?1 AND sender<>'') AS unread,
       c.kind='group' AND EXISTS(SELECT 1 FROM msgs WHERE chat=c.id AND status=0 AND sender<>?1 AND instr(body,'"u":"'||?1||'"')>0) AS named,
       (SELECT id FROM msgs WHERE chat=c.id ORDER BY ts DESC, rowid DESC LIMIT 1) AS lastid
@@ -1938,7 +2052,7 @@ class Engine {
   Chat _chat(Json r, Map<String, Msg> msgs, Map<String, String> names) {
     final last = msgs[r['lastid']];
     final g = r['kind'] == 'group' ? GroupState.of(jsonDecode(r['state'] as String) as Map) : null;
-    final p = g == null ? Peer({'uid': r['id'], 'name': r['pname'] ?? '', 'nick': r['pnick'], 'state': r['pstate'] ?? 'known', 'verified': r['pver'] ?? 0}) : null;
+    final p = g == null ? Peer({'uid': r['id'], 'name': r['pname'] ?? '', 'nick': r['pnick'], 'state': r['pstate'] ?? 'known', 'verified': r['pver'] ?? 0, 'about': r['pabout'], 'about_until': r['puntil']}) : null;
     return Chat(
       r['id'] as String, g == null ? p!.label : Peer.notOurs(g.name), group: g, peer: p, timer: r['timer'] as int, //
       last: r['last'] as int, unread: r['unread'] as int, muted: r['muted'] == 1 || (r['muted'] as int) > now, mutedUntil: (r['muted'] as int) > now ? r['muted'] as int : 0, later: r['later'] == 1, pinned: r['pinned'] == 1, archived: r['archived'] == 1, preview: last, top: r['top'] as String?, named: r['named'] == 1,
@@ -2136,7 +2250,8 @@ class Engine {
   Future<Json> _export({int since = 0, int limit = 1 << 30}) async => {
     'v': 1,
     'name': name,
-    'peers': await db.all("SELECT uid,name,state,verified,list,ver,nick FROM peers WHERE state<>'self'"),
+    'about': await db.get('about'),
+    'peers': await db.all("SELECT uid,name,state,verified,list,ver,nick,about,about_until,about_at FROM peers WHERE state<>'self'"),
     'chats': await db.all('SELECT * FROM chats'),
     'msgs': await db.all("SELECT * FROM msgs WHERE ts>? AND json_extract(body,'\$.up') IS NULL ORDER BY ts DESC LIMIT ?", [since, limit]),
     'reacts': await db.all('SELECT r.* FROM reacts r JOIN msgs m ON m.id=r.msg WHERE m.ts>?', [since]),
@@ -2145,7 +2260,7 @@ class Engine {
   };
 
   static const _columns = {
-    'peers': ['uid', 'name', 'state', 'verified', 'list', 'ver', 'nick'],
+    'peers': ['uid', 'name', 'state', 'verified', 'list', 'ver', 'nick', 'about', 'about_until', 'about_at'],
     'chats': ['id', 'kind', 'state', 'timer', 'last', 'muted', 'pinned', 'archived', 'top', 'later'],
     'msgs': ['id', 'chat', 'sender', 'ts', 'kind', 'body', 'reply', 'status', 'ttl', 'expires', 'edited', 'star'],
     'reacts': ['msg', 'uid', 'emoji'],
@@ -2153,9 +2268,11 @@ class Engine {
   };
 
   /// For backups made before these existed.
-  static const _defaults = {'nick': '', 'pinned': 0, 'archived': 0, 'star': 0, 'later': 0};
+  static const _defaults = {'nick': '', 'pinned': 0, 'archived': 0, 'star': 0, 'later': 0, 'about': '', 'about_until': 0, 'about_at': 0};
 
   Future<void> _import(Json s) async {
+    if (s['about'] is String) await db.set('about', s['about'] as String);
+    await _loadAbout();
     for (final Map r in s['photos'] as List? ?? const []) {
       await _storePhoto(r['id'] as String, {'p': r['p'], 'at': r['at']});
     }

@@ -16,6 +16,7 @@ import 'ui/call.dart';
 import 'ui/home.dart';
 import 'ui/lock.dart';
 import 'ui/onboarding.dart';
+import 'ui/reveal.dart';
 import 'ui/theme.dart';
 import 'ui/widgets.dart';
 
@@ -119,17 +120,20 @@ class _TacitlyAppState extends State<TacitlyApp> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([App.i.themeMode, App.i.accent, App.i.textSize]),
+    listenable: Listenable.merge([App.i.themeMode, App.i.accent, App.i.textSize, App.i.contrast, App.i.still]),
     builder: (_, _) => MaterialApp(
     themeMode: App.i.themeMode.value, title: 'Tacitly', navigatorKey: navigator, debugShowCheckedModeBanner: false, //
-    theme: buildTheme(Brightness.light, App.i.accent.value), darkTheme: buildTheme(Brightness.dark, App.i.accent.value),
+    theme: buildTheme(Brightness.light, App.i.accent.value, strong: App.i.contrast.value), darkTheme: buildTheme(Brightness.dark, App.i.accent.value, strong: App.i.contrast.value), //
+    highContrastTheme: buildTheme(Brightness.light, App.i.accent.value, strong: true), highContrastDarkTheme: buildTheme(Brightness.dark, App.i.accent.value, strong: true),
+    // See [Reveal], which does it instead.
+    themeAnimationDuration: Duration.zero,
     // Menus open where the pointer last was.
     builder: (c, child) {
       use24 = prefers24 ?? MediaQuery.alwaysUse24HourFormatOf(c);
       final system = MediaQuery.textScalerOf(c).scale(14) / 14;
       return Listener(onPointerDown: (e) => lastPointer = e.position, behavior: HitTestBehavior.translucent, child: MediaQuery(
-        data: MediaQuery.of(c).copyWith(textScaler: App.i.textSize.value == 1 ? null : TextScaler.linear(system * App.i.textSize.value)),
-        child: LockGate(child: CallAside(child: child!)),
+        data: MediaQuery.of(c).copyWith(textScaler: App.i.textSize.value == 1 ? null : TextScaler.linear(system * App.i.textSize.value), disableAnimations: App.i.still.value ? true : null),
+        child: Reveal(child: LockGate(child: CallAside(child: child!))),
       ));
     },
     home: switch (_phase) {

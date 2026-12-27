@@ -81,6 +81,8 @@ The app explains all of this too, under **Settings → How Tacitly works**.
 - **Quick hearts:** tap a message twice on a phone. Reactions and large emoji pop when they arrive, unless your device
   asks for less motion.
 - **Profile photos** for you and your groups. Only people you have added get yours.
+- **An about line** beside your name, with an emoji, that can clear itself after a while. Only people you have added see it.
+- **Calls and people** have pages of their own: call back, see what you missed, or find someone by name.
 - **Typing indicator**, which you can turn off. Unsent text is kept as a draft.
 - **Notes to self:** a chat with only you in it, on all your devices.
 - **Tidy chats:** pin the ones that matter, archive the ones that do not, and see all photos and files of a chat in one place.
@@ -101,6 +103,8 @@ The app explains all of this too, under **Settings → How Tacitly works**.
 - **Nicknames**, and a heads-up when two contacts have the same name.
 - **Light and dark**, matching your device or set by hand, with seven accent colours.
   Pick your own text size and chat background too, and give people without a photo a drawn face or their letters.
+- **Easier to see and use:** high contrast, less motion, larger text, and the main buttons within reach of a thumb.
+- **Storage:** see which chats take up space and free some. Save a chat as plain text.
 - **App lock** on Android, with your fingerprint, face or screen lock, and a blank preview in the app switcher.
 - **Nearby mode** on Android (experimental): texts travel by Bluetooth and hop through other phones with Tacitly.
 - **On a computer:** paste or drag files into a chat, and press <kbd>Ctrl</kbd> <kbd>K</kbd> to jump anywhere.

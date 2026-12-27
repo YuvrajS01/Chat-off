@@ -56,6 +56,94 @@ void main() {
     expect(again.photo(again.uid), jpeg(300, 300));
   });
 
+  test('an about line reaches contacts, now and later, and ends by itself', () async {
+    final a = await join(s, 'A'), b = await join(s, 'B'), c = await join(s, 'C');
+    await befriend(a, b);
+    await a.setAbout('📚 Studying');
+    await eventually(() async => (await b.peer(a.uid))!.about == '📚 Studying', 'told');
+    expect((await b.chat(a.uid))!.peer!.about, '📚 Studying');
+    // Someone added afterwards gets it too.
+    await befriend(c, a);
+    await eventually(() async => (await c.peer(a.uid))!.about == '📚 Studying', 'told later');
+    await a.setAbout('🎬 At the movies', time: const Duration(milliseconds: 900));
+    await eventually(() async => (await b.peer(a.uid))!.about == '🎬 At the movies', 'changed');
+    await eventually(() async => (await b.peer(a.uid))!.about.isEmpty && a.about.now.isEmpty, 'over');
+    await a.setAbout('x' * 300);
+    expect(a.about.now.length, maxAbout);
+    await a.setAbout('');
+    await eventually(() async => (await b.peer(a.uid))!.about.isEmpty, 'cleared');
+  });
+
+  test('strangers cannot say things about themselves, and old news is ignored', () async {
+    final a = await join(s, 'A'), b = await join(s, 'B'), m = await join(s, 'M');
+    await befriend(a, b);
+    final g = await a.createGroup('G', [b.uid]);
+    await eventually(() async => await b.group(g) != null, 'group');
+    await a.setAbout('new');
+    await eventually(() async => (await b.peer(a.uid))!.about == 'new', 'told');
+    await b.db.run('UPDATE peers SET about_at=? WHERE uid=?', [DateTime.now().millisecondsSinceEpoch + 60000, a.uid]);
+    await a.setAbout('older');
+    await a.sendText(b.uid, 'after');
+    await eventually(() async => (await texts(b, a.uid)).contains('after'), 'after');
+    expect((await b.peer(a.uid))!.about, 'new');
+    // Asked to chat, but not accepted.
+    await m.addContact(Invite(b.uid, 'B', '${s.uri}', ''));
+    await m.db.run("UPDATE peers SET state='contact' WHERE uid=?", [b.uid]);
+    await m.setAbout('buy now');
+    await m.sendText(b.uid, 'hi');
+    await eventually(() async => (await texts(b, m.uid)).contains('hi'), 'request');
+    expect((await b.db.one('SELECT about FROM peers WHERE uid=?', [m.uid]))!['about'], '');
+  });
+
+  test('calls are listed, counted once missed, and can be forgotten', () async {
+    final a = await join(s, 'A'), b = await join(s, 'B');
+    await befriend(a, b);
+    await a.logCall(b.uid, outgoing: true, missed: true);
+    await a.logCall(b.uid, outgoing: false, missed: false, seconds: 65, video: true);
+    expect(await a.missedCalls(), 0);
+    await a.logCall(b.uid, outgoing: false, missed: true);
+    expect(await a.missedCalls(), 1);
+    expect([for (final m in await a.callLog()) m.body['secs']], [0, 65, 0]);
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    await a.sawCalls();
+    expect(await a.missedCalls(), 0);
+    await a.sendText(b.uid, 'sorry');
+    await a.forgetCalls(b.uid);
+    expect(await a.callLog(), isEmpty);
+    expect(await texts(a, b.uid), ['sorry']);
+  });
+
+  test('space is counted by chat and freed, but not for starred files', () async {
+    final a = await join(s, 'A'), b = await join(s, 'B');
+    await befriend(a, b);
+    Future<String> send(String n) => a.sendFile(b.uid, Uint8List(5000), fileName: n, mime: 'text/plain');
+    final one = await send('one.txt'), two = await send('two.txt');
+    await eventually(() async => (await status(a, one) ?? 0) >= 1 && (await status(a, two) ?? 0) >= 1, 'sent');
+    await a.setStarred([two], true);
+    final use = (await a.storage()).single;
+    expect((use.chat, use.files), (b.uid, 2));
+    expect(use.bytes, greaterThanOrEqualTo(10000));
+    await a.freeUp(b.uid);
+    expect((await a.storage()).single.files, 1);
+    // Still at the relay, so it can be fetched again.
+    expect((await a.fetchFile((await a.message(one))!)).length, 5000);
+    expect((await a.storage()).single.files, 2);
+  });
+
+  test('a chat as text has names and words, without what should disappear', () async {
+    final a = await join(s, 'Asha'), b = await join(s, 'Ben');
+    await befriend(a, b);
+    await a.sendText(b.uid, 'tent?');
+    await b.sendText(a.uid, 'packed');
+    await eventually(() async => (await texts(a, b.uid)).length == 2, 'both');
+    await a.setTimer(b.uid, 3600);
+    await a.sendText(b.uid, 'gone soon');
+    final t = await a.transcript((await a.chat(b.uid))!);
+    expect(t, allOf(startsWith('Ben\n'), contains('Asha: tent?'), contains('Ben: packed'), isNot(contains('gone soon'))));
+    final g = await a.createGroup('Trip', [b.uid]);
+    expect((await a.groupsWith(b.uid)).single.id, g);
+  });
+
   test('only a small JPEG passes for a photo', () {
     expect(cleanPhoto(b64(jpeg(320, 320))), isNotNull);
     expect(cleanPhoto(''), isEmpty);

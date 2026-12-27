@@ -12,7 +12,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:record/record.dart';
 
 import '../app.dart';
-import '../core/calls.dart';
 import '../core/crypto.dart' show newId;
 import '../core/emoji.dart';
 import '../core/marks.dart' show plainOf;
@@ -20,6 +19,7 @@ import '../core/models.dart';
 import '../core/photo.dart';
 import '../platform/platform.dart';
 import 'appearance.dart' show ChatBackdrop;
+import 'calls.dart';
 import 'details.dart';
 import 'draw.dart';
 import 'emoji.dart';
@@ -320,17 +320,6 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  void _call(bool video) {
-    final c = App.i.calls;
-    if (c.phase != CallPhase.idle) {
-      if (c.chat != widget.id) return toast(context, 'You are already in a call.');
-      App.i.callAside.value = false;
-      return;
-    }
-    if (!App.i.engine.online) return toast(context, 'Calls need a connection.');
-    App.i.calls.start(widget.id, withVideo: video);
-  }
-
   @override
   Widget build(BuildContext context) {
     final t = Tone.of(context), x = Theme.of(context).textTheme, wide = isWide(context);
@@ -354,7 +343,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
         final latest = msgs.where((k) => k.sender == App.i.engine.uid && k.kind != 'call' && k.kind != 'info').firstOrNull?.id;
         final places = {for (final (i, m) in msgs.indexed) _keyOf(m, sets): i};
         final g = chat.group;
-        final canCall = g == null ? chat.peer!.state == 'contact' : g.has(App.i.engine.uid) && g.members.length <= Calls.maxPeople && g.members.length > 1;
+        final canCall = canRing(chat);
         final sub = g != null
             ? '${g.members.length} ${g.members.length == 1 ? 'member' : 'members'}'
             : chat.isNotes
@@ -362,19 +351,21 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             : twin != null
             ? 'You have another ${twin.label}'
             : chat.peer!.verified
-            ? 'Verified'
-            : null;
+            ? (chat.peer!.about.isEmpty ? 'Verified' : chat.peer!.about)
+            : chat.peer!.about.isEmpty
+            ? null
+            : chat.peer!.about;
         return PopScope(canPop: _picked == null, onPopInvokedWithResult: (done, _) => done ? null : setState(() => _picked = null), child: Scaffold(
           appBar: _picked != null ? _choosing(c, chat, every, names) : AppBar(
             automaticallyImplyLeading: !widget.pane,
             titleSpacing: widget.pane ? 10 : 0,
             title: Semantics(container: true, button: true, child: InkWell(
               borderRadius: BorderRadius.circular(10),
-              onTap: () => widget.pane && (HomeState.current?.toggleInfo() ?? false) ? null : go(c, Details(widget.id)),
+              onTap: () => widget.pane && (HomeState.current?.toggleInfo() ?? false) ? null : go(c, Details(widget.id, first: chat)),
               child: Padding(
                 padding: const EdgeInsets.all(6),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  Avatar(chat.title, id: chat.id, size: 32, group: chat.isGroup),
+                  FaceHero(chat, size: 32, on: !widget.pane),
                   const SizedBox(width: 10),
                   Flexible(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -382,7 +373,7 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
                       Typing(chat.id, builder: (_, who) {
                         if (who.isNotEmpty) return Text('${typingText(who, names, group: chat.isGroup)}…', overflow: TextOverflow.ellipsis, style: x.labelSmall!.copyWith(color: t.signal));
                         if (sub == null && chat.timer == 0) return const SizedBox.shrink();
-                        return Text([?sub, if (chat.timer > 0) 'disappearing messages'].join(', '), overflow: TextOverflow.ellipsis, style: x.labelSmall);
+                        return Text([?sub, if (chat.timer > 0) 'disappearing messages'].join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis, style: x.labelSmall);
                       }),
                     ]),
                   ),
@@ -391,8 +382,8 @@ class _ChatScreenState extends State<ChatScreen> with WidgetsBindingObserver {
             )),
             actions: [
               if (canCall) ...[
-                Tool('Voice call', LucideIcons.phone, () => _call(false), color: t.ink),
-                Tool('Video call', LucideIcons.video, () => _call(true), color: t.ink),
+                Tool('Voice call', LucideIcons.phone, () => ring(c, chat.id, video: false), color: t.ink),
+                Tool('Video call', LucideIcons.video, () => ring(c, chat.id, video: true), color: t.ink),
               ],
               if (wide && msgs.isNotEmpty) Tool('Search this chat', LucideIcons.search, () => openCommands(c, within: chat), color: t.ink),
               const SizedBox(width: 8),

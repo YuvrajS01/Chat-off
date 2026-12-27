@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tacitly/core/db.dart';
@@ -10,6 +12,15 @@ void main() {
   setUpAll(initCrypto);
   setUp(() async => s = await TestServer.start());
   tearDown(() => s.stop());
+
+  test('no number is made by a shift a browser cannot do', () {
+    // JavaScript shifts 32 bits only: there, 1 << 50 is 0.
+    for (final f in Directory('lib').listSync(recursive: true).whereType<File>().where((f) => f.path.endsWith('.dart'))) {
+      for (final m in RegExp(r'(\d+) << (\d+)').allMatches(f.readAsStringSync())) {
+        expect(int.parse(m[1]!).bitLength + int.parse(m[2]!), lessThanOrEqualTo(32), reason: '${f.path}: ${m[0]}');
+      }
+    }
+  });
 
   test('a nickname is ours alone, and survives their own renaming', () async {
     final a = await join(s, 'Asha'), b = await join(s, 'Rahul'), c = await join(s, 'Chitra');
@@ -100,6 +111,8 @@ void main() {
     expect(Peer((await db.one('SELECT * FROM peers'))!).label, 'B');
     expect(await db.one("SELECT 1 FROM sqlite_master WHERE name='msgs_unread'"), isNotNull);
     expect(await db.one('SELECT pinned,archived,top,later FROM chats'), {'pinned': 0, 'archived': 0, 'top': null, 'later': 0});
+    expect(await db.one('SELECT about,about_until,about_at FROM peers'), {'about': '', 'about_until': 0, 'about_at': 0});
+    expect(await db.one("SELECT 1 FROM sqlite_master WHERE name='msgs_call'"), isNotNull);
     expect(await db.all('SELECT * FROM votes'), isEmpty);
     expect(await db.all('SELECT * FROM photos'), isEmpty);
     final bad = Msg((await db.one('SELECT * FROM msgs'))!);

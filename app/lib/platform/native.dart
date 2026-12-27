@@ -80,6 +80,12 @@ class _DiskFiles implements FileStore {
   }
 
   @override
+  Future<Map<String, int>> sizes() async => {
+    if (await dir.exists())
+      await for (final f in dir.list()) if (f is File) p.basename(f.path): await f.length(), //
+  };
+
+  @override
   Future<void> wipe() async {
     if (await dir.exists()) await dir.delete(recursive: true);
     await tidy();

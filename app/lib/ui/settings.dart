@@ -4,12 +4,14 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app.dart';
 import '../platform/platform.dart';
+import 'about.dart';
 import 'add.dart';
 import 'appearance.dart';
 import 'details.dart' show EditBadge;
 import 'help.dart';
 import 'photo.dart';
 import 'starred.dart';
+import 'storage.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -58,11 +60,18 @@ class _SettingsState extends State<Settings> {
               ),
               const SizedBox(width: 18),
               Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(c).textTheme.titleLarge),
-                  const SizedBox(height: 3),
-                  Text('Only people you add see your photo', style: Theme.of(c).textTheme.bodySmall),
-                ]),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () => go(c, const AboutPage()),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(c).textTheme.titleLarge),
+                      const SizedBox(height: 3),
+                      Text(e.about.now.isEmpty ? 'What are you up to?' : e.about.now, maxLines: 2, overflow: TextOverflow.ellipsis, style: Theme.of(c).textTheme.bodyMedium!.copyWith(color: e.about.now.isEmpty ? Tone.of(c).signal : Tone.of(c).quiet)),
+                    ]),
+                  ),
+                ),
               ),
               Tool('Change your name', LucideIcons.pencil, () async {
                 final n = await askText(c, title: 'Your name', note: 'Everyone you chat with sees this name.', initial: name, action: 'Save');
@@ -73,8 +82,9 @@ class _SettingsState extends State<Settings> {
         ),
       ]),
       Group(children: [
-        ListTile(leading: icon(LucideIcons.palette), title: const Text('Appearance'), subtitle: const Text('Theme, text size and chat background'), trailing: more, onTap: () => go(context, const Appearance())),
+        ListTile(leading: icon(LucideIcons.palette), title: const Text('Appearance'), subtitle: const Text('Theme, text size, contrast and chat background'), trailing: more, onTap: () => go(context, const Appearance())),
         ListTile(leading: icon(LucideIcons.star), title: const Text('Starred messages'), trailing: more, onTap: () => go(context, const Starred())),
+        ListTile(leading: icon(LucideIcons.hardDrive), title: const Text('Storage'), subtitle: const Text('See what takes up space, and free some'), trailing: more, onTap: () => go(context, const Storage())),
       ]),
       Group(title: 'Privacy', children: [
         _toggle('no_read', LucideIcons.checkCheck, 'Read receipts', 'Let people see when you have read their messages', inverted: true),

@@ -52,6 +52,20 @@ class App with WidgetsBindingObserver {
     await engine.db.set('text_size', v == 1 ? null : '$v');
   }
 
+  /// Stronger text and lines, on top of what the device asks for.
+  final contrast = ValueNotifier(false);
+  Future<void> setContrast(bool on) async {
+    contrast.value = on;
+    await engine.db.set('contrast', on ? '1' : null);
+  }
+
+  /// Leaves out animations, on top of what the device asks for.
+  final still = ValueNotifier(false);
+  Future<void> setStill(bool on) async {
+    still.value = on;
+    await engine.db.set('still', on ? '1' : null);
+  }
+
   /// Whether people without a photo get a drawn face instead of their letters.
   final faces = ValueNotifier(true);
   Future<void> setFaces(bool on) async {
@@ -178,6 +192,8 @@ class App with WidgetsBindingObserver {
     final size = double.tryParse(await a.engine.db.get('text_size') ?? '');
     if (textSizes.contains(size)) a.textSize.value = size!;
     a.backdrop.value = Backdrop.values.asNameMap()[await a.engine.db.get('backdrop')] ?? Backdrop.doodles;
+    a.contrast.value = await a.engine.db.get('contrast') != null;
+    a.still.value = await a.engine.db.get('still') != null;
     a.faces.value = await a.engine.db.get('letters') == null;
     a._lock = a.locked.value = isAndroid && await a.engine.db.get('lock') != null;
     if (await a.engine.db.get('private_screen') != null) a.setPrivateScreen(true);

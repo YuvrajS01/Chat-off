@@ -13,12 +13,15 @@ import 'theme.dart';
 
 /// Rebuilds from local data whenever the engine reports a change.
 class Live<T> extends StatefulWidget {
-  const Live({super.key, required this.query, required this.builder, this.id, this.empty = const SizedBox.shrink()});
+  const Live({super.key, required this.query, required this.builder, this.id, this.first, this.empty = const SizedBox.shrink()});
   final Future<T> Function() query;
   final Widget Function(BuildContext, T) builder;
 
   /// A new value means a different question, so the query runs again.
   final Object? id;
+
+  /// The answer as far as it is known already, so nothing flickers.
+  final T? first;
 
   /// Shown for the moment before the first answer.
   final Widget empty;
@@ -27,8 +30,9 @@ class Live<T> extends StatefulWidget {
 }
 
 class _LiveState<T> extends State<Live<T>> {
-  T? _data;
-  bool _has = false, _busy = false, _again = false;
+  late T? _data = widget.first;
+  late bool _has = widget.first != null;
+  bool _busy = false, _again = false;
   late final StreamSubscription _sub;
 
   @override
@@ -322,6 +326,57 @@ class _Beside extends SingleChildLayoutDelegate {
   );
   @override
   bool shouldRelayout(_Beside o) => o.at != at;
+}
+
+/// One of a few choices in a row, such as a filter.
+class Pill extends StatelessWidget {
+  const Pill(this.label, {super.key, required this.on, required this.onTap, this.small = false});
+  final String label;
+  final bool on, small;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) {
+    final t = Tone.of(context), x = Theme.of(context).textTheme;
+    return Semantics(
+      button: true, selected: on, label: label, excludeSemantics: true, onTap: onTap, //
+      child: Material(
+        color: on ? t.ink : Colors.transparent,
+        shape: StadiumBorder(side: BorderSide(color: on ? t.ink : t.line)),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(padding: EdgeInsets.symmetric(horizontal: small ? 11 : 14, vertical: small ? 5 : 8), child: Text(label, style: x.labelMedium!.copyWith(color: on ? t.paper : t.quiet))),
+        ),
+      ),
+    );
+  }
+}
+
+/// A large button with its name under it, for the few main things on a page.
+class Quick extends StatelessWidget {
+  const Quick(this.icon, this.label, this.onTap, {super.key});
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) {
+    final t = Tone.of(context);
+    return Material(
+      color: t.raised,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: t.line)),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Column(children: [
+            Icon(icon, size: 19, color: t.ink), const SizedBox(height: 7), //
+            Padding(padding: const EdgeInsets.symmetric(horizontal: 6), child: FittedBox(fit: BoxFit.scaleDown, child: Text(label, style: Theme.of(context).textTheme.labelMedium))),
+          ]),
+        ),
+      ),
+    );
+  }
 }
 
 /// Related rows in one outlined block, with an optional heading.

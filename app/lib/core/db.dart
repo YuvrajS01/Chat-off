@@ -11,7 +11,7 @@ class Db extends GeneratedDatabase {
   Iterable<TableInfo<Table, dynamic>> get allTables => const [];
 
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 8;
 
   /// Keeps counting unread messages quick however long the history gets.
   static const _unread = 'CREATE INDEX msgs_unread ON msgs(chat, sender) WHERE status=0';
@@ -24,6 +24,8 @@ class Db extends GeneratedDatabase {
   /// Profile and group photos, by person or group. Empty once taken away.
   static const _photos = 'CREATE TABLE photos(id TEXT PRIMARY KEY, data BLOB NOT NULL, ts INTEGER NOT NULL) WITHOUT ROWID';
 
+  static const _calls = "CREATE INDEX msgs_call ON msgs(ts) WHERE kind='call'";
+
   static const _stars = 'CREATE INDEX msgs_star ON msgs(ts) WHERE star=1';
 
   /// Who chose what in a poll, as numbers with commas between them.
@@ -34,7 +36,7 @@ class Db extends GeneratedDatabase {
     // state: contact, out (we asked), in (they asked), known (group only), blocked
     '''CREATE TABLE peers(uid TEXT PRIMARY KEY, name TEXT NOT NULL DEFAULT '', state TEXT NOT NULL,
        list TEXT NOT NULL DEFAULT '', ver INTEGER NOT NULL DEFAULT 0, verified INTEGER NOT NULL DEFAULT 0,
-       nick TEXT NOT NULL DEFAULT '') WITHOUT ROWID''',
+       nick TEXT NOT NULL DEFAULT '', about TEXT NOT NULL DEFAULT '', about_until INTEGER NOT NULL DEFAULT 0, about_at INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID''',
     'CREATE TABLE sessions(device TEXT NOT NULL, sid TEXT NOT NULL, pickle TEXT NOT NULL, used INTEGER NOT NULL, PRIMARY KEY(device,sid)) WITHOUT ROWID',
     // muted: 1 for good, or the time it ends. later: marked as unread by hand.
     '''CREATE TABLE chats(id TEXT PRIMARY KEY, kind TEXT NOT NULL, state TEXT NOT NULL DEFAULT '{}',
@@ -48,6 +50,7 @@ class Db extends GeneratedDatabase {
     _unread,
     _up,
     _stars,
+    _calls,
     _photos,
     _votes,
     'CREATE INDEX msgs_expires ON msgs(expires) WHERE expires IS NOT NULL',
@@ -95,6 +98,12 @@ class Db extends GeneratedDatabase {
         await customStatement(_stars);
       }
       if (from < 7) await customStatement('ALTER TABLE chats ADD COLUMN later INTEGER NOT NULL DEFAULT 0');
+      if (from < 8) {
+        await customStatement("ALTER TABLE peers ADD COLUMN about TEXT NOT NULL DEFAULT ''");
+        await customStatement('ALTER TABLE peers ADD COLUMN about_until INTEGER NOT NULL DEFAULT 0');
+        await customStatement('ALTER TABLE peers ADD COLUMN about_at INTEGER NOT NULL DEFAULT 0');
+        await customStatement(_calls);
+      }
     },
   );
 

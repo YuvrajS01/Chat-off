@@ -43,6 +43,8 @@ void main() {
     await a.setMuted(b.uid, true, time: const Duration(hours: 1));
     await eventually(() async => (await w.chat(b.uid))!.later && (await w.chat(b.uid))!.mutedUntil > 0, 'flags synced');
     expect((await w.chat(b.uid))!.mutedUntil, (await a.chat(b.uid))!.mutedUntil);
+    await w.setAbout('🌴 On holiday');
+    await eventually(() async => a.about.now == '🌴 On holiday' && (await b.peer(a.uid))!.about == '🌴 On holiday', 'about, from the browser');
     await w.markRead(b.uid);
     await eventually(() async => !(await a.chat(b.uid))!.waiting, 'seen to');
     expect((await a.chat(b.uid))!.muted, true);

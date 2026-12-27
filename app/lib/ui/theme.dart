@@ -56,6 +56,12 @@ class Tone extends ThemeExtension<Tone> {
           mine: a.fill, onMine: Colors.white, main: a.fill, onMain: Colors.white, dark: dark,
         );
 
+  /// For people who need text and lines to stand out more.
+  Tone get strong => Tone(
+    paper: dark ? Colors.black : paper, side: dark ? Colors.black : side, raised: raised, fill: dark ? const Color(0xFF333333) : const Color(0xFFE8E8E8), line: Color(dark ? 0xFF8C8C8C : 0xFF757575), //
+    ink: dark ? Colors.white : Colors.black, quiet: Color(dark ? 0xFFDADADA : 0xFF3D3D3D), signal: signal, danger: danger, mine: mine, onMine: onMine, main: main, onMain: onMain, dark: dark,
+  );
+
   static Tone of(BuildContext c) => Theme.of(c).extension<Tone>()!;
 
   /// A quiet tint that stays the same for one person or group, so two people
@@ -120,8 +126,8 @@ class _Ring extends OutlineInputBorder {
       : super.lerpFrom(a, t);
 }
 
-ThemeData buildTheme(Brightness b, Accent accent) {
-  final t = (b == Brightness.light ? Tone.light : Tone.night).tinted(accent);
+ThemeData buildTheme(Brightness b, Accent accent, {bool strong = false}) {
+  final base = (b == Brightness.light ? Tone.light : Tone.night).tinted(accent), t = strong ? base.strong : base;
   final scheme = ColorScheme(
     brightness: b, primary: t.main, onPrimary: t.onMain, secondary: t.signal, onSecondary: Colors.white, //
     error: t.danger, onError: t.paper, surface: t.paper, onSurface: t.ink, onSurfaceVariant: t.quiet,
@@ -160,6 +166,7 @@ ThemeData buildTheme(Brightness b, Accent accent) {
       waitDuration: const Duration(milliseconds: 450),
       decoration: BoxDecoration(color: t.ink, borderRadius: BorderRadius.circular(6)), textStyle: text.labelSmall!.copyWith(color: t.paper), //
     ),
+    floatingActionButtonTheme: FloatingActionButtonThemeData(backgroundColor: t.main, foregroundColor: t.onMain, elevation: 3, focusElevation: 3, hoverElevation: 4, highlightElevation: 1, shape: box(16)),
     appBarTheme: AppBarTheme(
       backgroundColor: t.paper, foregroundColor: t.ink, elevation: 0, scrolledUnderElevation: 0, centerTitle: false, titleTextStyle: text.titleMedium, toolbarHeight: 56, //
       systemOverlayStyle: (t.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark).copyWith(statusBarColor: Colors.transparent, systemNavigationBarColor: t.paper),

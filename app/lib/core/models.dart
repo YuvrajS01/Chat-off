@@ -5,6 +5,19 @@ import 'marks.dart';
 /// What our own chat is called.
 const notesTitle = 'Notes to self';
 
+/// A line someone wrote about themselves, which may end by itself.
+class About {
+  const About(this.text, [this.until = 0]);
+  static const none = About('');
+  final String text;
+
+  /// When it ends, or 0.
+  final int until;
+
+  /// What to show now.
+  String get now => until > 0 && until <= DateTime.now().millisecondsSinceEpoch ? '' : text;
+}
+
 enum Phase { loading, fresh, linking, ready, signedOut }
 
 class Peer {
@@ -13,12 +26,17 @@ class Peer {
       name = r['name'] as String,
       nick = r['nick'] as String? ?? '',
       state = r['state'] as String,
+      _about = About(r['about'] as String? ?? '', r['about_until'] as int? ?? 0),
       verified = r['verified'] == 1;
   final String uid, state;
 
   /// What they call themselves, and what we call them. Only we ever see [nick].
   final String name, nick;
   final bool verified;
+  final About _about;
+
+  /// What they say about themselves. Only for people we have added.
+  String get about => isContact ? _about.now : '';
   bool get isContact => state == 'contact' || state == 'out';
 
   /// Our own chat, for notes.

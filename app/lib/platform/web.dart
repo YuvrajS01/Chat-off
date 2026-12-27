@@ -37,6 +37,8 @@ class _DbFiles implements FileStore {
   @override
   Future<void> delete(String id) => db.run('DELETE FROM files WHERE id=?', [id]);
   @override
+  Future<Map<String, int>> sizes() async => {for (final r in await db.all('SELECT id,length(data) AS n FROM files')) r['id'] as String: r['n'] as int};
+  @override
   Future<void> wipe() => db.run('DELETE FROM files');
 }
 

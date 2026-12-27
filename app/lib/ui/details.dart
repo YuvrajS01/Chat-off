@@ -1,10 +1,14 @@
+import 'dart:convert';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app.dart';
 import '../core/models.dart';
-import '../core/calls.dart';
 import 'add.dart';
+import 'appearance.dart' show ProfileTop;
+import 'calls.dart';
 import 'chat.dart' show FileCard;
 import 'pictures.dart';
 import 'starred.dart';
@@ -42,8 +46,11 @@ class Namesake extends StatelessWidget {
 }
 
 class Details extends StatelessWidget {
-  const Details(this.id, {super.key, this.onClose});
+  const Details(this.id, {super.key, this.onClose, this.first});
   final String id;
+
+  /// The chat as the page that leads here knows it.
+  final Chat? first;
 
   /// Set when this stands beside the chat rather than on its own.
   final VoidCallback? onClose;
@@ -66,9 +73,17 @@ class Details extends StatelessWidget {
     if (v != null && v != now && c.mounted) await attempt(c, () => App.i.engine.setTimer(id, v));
   }
 
+  Future<void> _save(BuildContext c, Chat chat) => attempt(c, () async {
+    final s = await App.i.engine.transcript(chat);
+    final name = chat.title.replaceAll(RegExp(r'[^\p{L}\p{N} _-]', unicode: true), '').trim();
+    final done = await FilePicker.saveFile(fileName: '${name.isEmpty ? 'chat' : name}.txt', bytes: utf8.encode(s));
+    if (done != null && c.mounted) toast(c, 'Saved');
+  });
+
   @override
   Widget build(BuildContext context) => Live(
     empty: const Scaffold(),
+    first: first,
     query: () => App.i.engine.chat(id),
     builder: (c, chat) {
       if (chat == null) return const Scaffold();
@@ -84,18 +99,18 @@ class Details extends StatelessWidget {
         if (p?.verified ?? false) 'Safety code checked',
       ].join('\n');
 
-      final canCall = g == null ? p!.state == 'contact' : inside && g.members.length > 1 && g.members.length <= Calls.maxPeople;
-      void call(bool video) => e.online ? App.i.calls.start(id, withVideo: video) : toast(c, 'Calls need a connection.');
+      final canCall = canRing(chat);
 
       return Panel(title: chat.isNotes ? 'Notes to self' : g == null ? 'Contact' : 'Group', onClose: onClose, children: [
-        Center(
+        ProfileTop(
+          id, group: chat.isGroup, //
           child: Semantics(
             container: true, button: admin || e.photo(id) != null, label: admin ? 'Change group photo' : 'View photo', //
             child: InkWell(
               customBorder: g == null ? const CircleBorder() : RoundedRectangleBorder(borderRadius: BorderRadius.circular(25)),
               onTap: admin ? () => changePhoto(c, id, group: true) : (e.photo(id) == null ? null : () => viewPhoto(c, id, chat.title)),
               child: Stack(clipBehavior: Clip.none, children: [
-                Avatar(chat.title, id: chat.id, size: 96, group: chat.isGroup),
+                FaceHero(chat, size: 96, on: onClose == null && !isWide(c)),
                 if (admin) const Positioned(right: -4, bottom: -4, child: EditBadge()),
               ]),
             ),
@@ -103,18 +118,19 @@ class Details extends StatelessWidget {
         ),
         const SizedBox(height: 14),
         Text(chat.title, textAlign: TextAlign.center, style: x.headlineSmall),
+        if (p != null && p.about.isNotEmpty) Padding(padding: const EdgeInsets.fromLTRB(32, 6, 32, 0), child: Text(p.about, textAlign: TextAlign.center, style: x.bodyLarge)),
         if (note.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(note, textAlign: TextAlign.center, style: x.bodySmall)),
         const SizedBox(height: 20),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
           child: Row(children: [
             for (final (i, (icon, label, tap)) in [
-              if (canCall) (LucideIcons.phone, 'Call', () => call(false)),
-              if (canCall) (LucideIcons.video, 'Video', () => call(true)),
+              if (canCall) (LucideIcons.phone, 'Call', () => ring(c, id, video: false)),
+              if (canCall) (LucideIcons.video, 'Video', () => ring(c, id, video: true)),
               (LucideIcons.search, 'Search', () => openCommands(c, within: chat)),
               (LucideIcons.images, 'Media', () => go(c, Media(chat))),
               (LucideIcons.star, 'Starred', () => go(c, Starred(within: chat))),
-            ].indexed) ...[if (i > 0) const SizedBox(width: 8), Expanded(child: _Quick(icon, label, tap))],
+            ].indexed) ...[if (i > 0) const SizedBox(width: 8), Expanded(child: Quick(icon, label, tap))],
           ]),
         ),
         if (p != null) Namesake(p, padding: const EdgeInsets.fromLTRB(16, 0, 16, 16)),
@@ -144,7 +160,17 @@ class Details extends StatelessWidget {
             if (admin) ListTile(leading: const SizedBox(width: 36, child: Icon(LucideIcons.userPlus, size: 18)), title: const Text('Add people'), onTap: () => go(c, _AddMembers(g))),
             for (final m in g.members) _member(c, g, m, admin),
           ]),
+        if (p != null && !p.isSelf)
+          Live(
+            query: () => e.groupsWith(id),
+            builder: (c, all) => all.isEmpty
+                ? const SizedBox.shrink()
+                : Group(title: 'Groups you share', children: [
+                    for (final k in all) ListTile(leading: Avatar(k.title, id: k.id, size: 36, group: true), title: Text(k.title), subtitle: Text('${k.group!.members.length} members'), onTap: () => openChat(c, k.id)),
+                  ]),
+          ),
         Group(children: [
+          ListTile(leading: const Icon(LucideIcons.fileText, size: 18), title: const Text('Save as text'), subtitle: const Text('A copy anyone can open, so keep it somewhere safe'), onTap: () => _save(c, chat)),
           if (g != null && inside)
             danger(LucideIcons.logOut, 'Leave group', () async {
               if (await confirm(c, title: 'Leave ${g.name}?', body: 'You will stop getting its messages.', action: 'Leave') && c.mounted) await attempt(c, () => e.leaveGroup(id));
@@ -207,6 +233,25 @@ class Details extends StatelessWidget {
   }
 }
 
+/// Someone's picture, which grows from the top of the chat into their page.
+class FaceHero extends StatelessWidget {
+  const FaceHero(this.c, {super.key, required this.size, required this.on});
+  final Chat c;
+  final double size;
+  final bool on;
+  @override
+  Widget build(BuildContext context) {
+    final face = Avatar(c.title, id: c.id, size: size, group: c.isGroup);
+    if (!on || MediaQuery.disableAnimationsOf(context)) return face;
+    return Hero(
+      tag: 'face${c.id}',
+      // The picture already on screen, so there is no wait for another size of it.
+      flightShuttleBuilder: (_, _, _, from, _) => FittedBox(child: (from.widget as Hero).child),
+      child: face,
+    );
+  }
+}
+
 /// A small pencil on a photo that can be changed.
 class EditBadge extends StatelessWidget {
   const EditBadge({super.key, this.size = 30});
@@ -218,32 +263,6 @@ class EditBadge extends StatelessWidget {
       width: size, height: size, //
       decoration: BoxDecoration(color: t.ink, shape: BoxShape.circle, border: Border.all(color: t.paper, width: 2.5)),
       child: Icon(LucideIcons.camera, size: size * .45, color: t.paper),
-    );
-  }
-}
-
-class _Quick extends StatelessWidget {
-  const _Quick(this.icon, this.label, this.onTap);
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-  @override
-  Widget build(BuildContext context) {
-    final t = Tone.of(context);
-    return Material(
-      color: t.raised,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: t.line)),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          child: Column(children: [
-            Icon(icon, size: 19, color: t.ink), const SizedBox(height: 7), //
-            Padding(padding: const EdgeInsets.symmetric(horizontal: 6), child: FittedBox(fit: BoxFit.scaleDown, child: Text(label, style: Theme.of(context).textTheme.labelMedium))),
-          ]),
-        ),
-      ),
     );
   }
 }

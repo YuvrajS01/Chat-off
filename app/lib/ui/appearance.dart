@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app.dart';
+import 'reveal.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -111,11 +112,45 @@ class _Pattern extends CustomPainter {
   bool shouldRepaint(_Pattern o) => o.kind != kind || o.color != color;
 }
 
+/// The top of someone's page: their picture on a banner in their own tint.
+class ProfileTop extends StatelessWidget {
+  const ProfileTop(this.id, {super.key, required this.child, this.group = false});
+  final String id;
+  final bool group;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) {
+    final t = Tone.of(context), tint = t.tint(id);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      child: Stack(alignment: Alignment.bottomCenter, children: [
+        Positioned.fill(
+          bottom: 48,
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: RepaintBoundary(
+              child: ColoredBox(
+                color: tint.back.withValues(alpha: t.dark ? .55 : .6),
+                child: CustomPaint(painter: _Pattern(Backdrop.doodles, tint.front.withValues(alpha: t.dark ? .16 : .13))),
+              ),
+            ),
+          ),
+        ),
+        Container(
+          margin: const EdgeInsets.only(top: 64), padding: const EdgeInsets.all(4), //
+          decoration: BoxDecoration(color: t.paper, borderRadius: BorderRadius.circular(group ? 29 : 60)),
+          child: child,
+        ),
+      ]),
+    );
+  }
+}
+
 class Appearance extends StatelessWidget {
   const Appearance({super.key});
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([App.i.themeMode, App.i.accent, App.i.textSize, App.i.backdrop, App.i.faces]),
+    listenable: Listenable.merge([App.i.themeMode, App.i.accent, App.i.textSize, App.i.backdrop, App.i.faces, App.i.contrast, App.i.still]),
     builder: (c, _) {
       final a = App.i, t = Tone.of(c), x = Theme.of(c).textTheme, accent = a.accent.value, at = App.textSizes.indexOf(a.textSize.value);
       return Panel(title: 'Appearance', children: [
@@ -125,7 +160,7 @@ class Appearance extends StatelessWidget {
             padding: const EdgeInsets.all(14),
             child: _Choice(
               const [(ThemeMode.system, LucideIcons.monitor, 'Device'), (ThemeMode.light, LucideIcons.sun, 'Light'), (ThemeMode.dark, LucideIcons.moon, 'Dark')],
-              now: a.themeMode.value, onPick: a.setThemeMode, //
+              now: a.themeMode.value, onPick: (v) => v == a.themeMode.value ? null : Reveal.change(() => a.setThemeMode(v)), //
             ),
           ),
           Padding(
@@ -133,12 +168,12 @@ class Appearance extends StatelessWidget {
             child: Wrap(spacing: 4, runSpacing: 4, alignment: WrapAlignment.spaceBetween, children: [
               for (final k in Accent.values)
                 Semantics(
-                  button: true, selected: k == accent, label: '${k.label} accent', excludeSemantics: true, onTap: () => a.setAccent(k), //
+                  button: true, selected: k == accent, label: '${k.label} accent', excludeSemantics: true, onTap: () => k == accent ? null : Reveal.change(() => a.setAccent(k)), //
                   child: Tooltip(
                     message: k.label,
                     child: InkWell(
                       customBorder: const CircleBorder(),
-                      onTap: () => a.setAccent(k),
+                      onTap: () => k == accent ? null : Reveal.change(() => a.setAccent(k)),
                       child: Container(
                         width: 40, height: 40, padding: const EdgeInsets.all(5), //
                         decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: k == accent ? t.ink : Colors.transparent, width: 2)),
@@ -175,6 +210,10 @@ class Appearance extends StatelessWidget {
               Text('A', textScaler: TextScaler.noScaling, style: x.titleLarge!.copyWith(fontSize: 21)),
             ]),
           ),
+        ]),
+        Group(title: 'Easier to see', children: [
+          SwitchListTile(secondary: const Icon(LucideIcons.contrast, size: 18), title: const Text('High contrast'), subtitle: const Text('Darker text and clearer lines'), value: a.contrast.value, onChanged: (v) => Reveal.change(() => a.setContrast(v))),
+          SwitchListTile(secondary: const Icon(LucideIcons.wind, size: 18), title: const Text('Less motion'), subtitle: const Text('Leaves out animations'), value: a.still.value, onChanged: a.setStill),
         ]),
         Group(title: 'People without a photo', children: [
           Padding(

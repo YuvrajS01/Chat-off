@@ -29,6 +29,8 @@ class MemFiles implements FileStore {
   @override
   Future<void> delete(String id) async => m.remove(id);
   @override
+  Future<Map<String, int>> sizes() async => {for (final e in m.entries) e.key: e.value.length};
+  @override
   Future<void> wipe() async => m.clear();
 }
 

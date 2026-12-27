@@ -7,10 +7,14 @@ import 'package:material_ui/material_ui.dart' hide Shortcuts;
 import '../app.dart';
 import '../core/marks.dart';
 import '../core/models.dart';
+import 'about.dart';
 import 'add.dart';
+import 'calls.dart';
 import 'chat.dart';
 import 'details.dart';
 import 'help.dart';
+import 'people.dart';
+import 'reveal.dart';
 import 'settings.dart';
 import 'shortcuts.dart';
 import 'starred.dart';
@@ -25,7 +29,7 @@ class Home extends StatefulWidget {
   State<Home> createState() => HomeState();
 }
 
-class HomeState extends State<Home> {
+class HomeState extends State<Home> with SingleTickerProviderStateMixin {
   static HomeState? current;
   String? _selected, _at;
   int _opened = 0;
@@ -47,10 +51,61 @@ class HomeState extends State<Home> {
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_key);
     if (current == this) current = null;
+    _come.dispose();
     super.dispose();
   }
 
   bool get wide => isWide(context);
+
+  Place _tab = Place.chats;
+  final _seen = {Place.chats};
+  late final _come = AnimationController(vsync: this, duration: const Duration(milliseconds: 200), value: 1);
+
+  void show(Place k) {
+    // Looking at the list, or leaving it, is having seen what was missed.
+    if (k == Place.calls || _tab == Place.calls) unawaited(App.i.engine.sawCalls().catchError((_) {}));
+    if (k == _tab) return;
+    setState(() {
+      _tab = k;
+      _seen.add(k);
+    });
+    if (!MediaQuery.disableAnimationsOf(context)) _come.forward(from: 0);
+  }
+
+  /// The open tab. The others keep their place, and are not built until needed.
+  Widget _pages(bool wide) => Column(children: [
+    Expanded(
+      child: FadeTransition(
+        opacity: CurvedAnimation(parent: _come, curve: Curves.easeOut),
+        child: SlideTransition(
+          position: Tween(begin: const Offset(0, .012), end: Offset.zero).animate(CurvedAnimation(parent: _come, curve: Curves.easeOutCubic)),
+          child: IndexedStack(index: _tab.index, sizing: StackFit.expand, children: [
+            for (final k in Place.values)
+              !_seen.contains(k)
+                  ? const SizedBox.shrink()
+                  : TickerMode(
+                      enabled: k == _tab,
+                      child: switch (k) {
+                        Place.chats => ChatList(selected: wide ? _selected : null, wide: wide),
+                        Place.calls => CallsPage(wide: wide),
+                        Place.people => PeoplePage(wide: wide, selected: wide ? _selected : null),
+                      },
+                    ),
+          ]),
+        ),
+      ),
+    ),
+    if (wide) _Tabs(_tab, show, wide: true),
+  ]);
+
+  Widget _main() {
+    final (tip, icon, go_) = switch (_tab) {
+      Place.chats => ('New', LucideIcons.squarePen, () => _new(context)),
+      Place.calls => ('New call', LucideIcons.phoneCall, () => go(context, const NewCall())),
+      Place.people => ('Add someone', LucideIcons.userPlus, () => go(context, const AddPerson())),
+    };
+    return FloatingActionButton(key: ValueKey(_tab), heroTag: 'main', tooltip: tip, onPressed: go_, child: Icon(icon, size: 21));
+  }
 
   /// Whether the details of the open chat stand beside it.
   bool _info = false;
@@ -99,7 +154,21 @@ class HomeState extends State<Home> {
 
   @override
   Widget build(BuildContext context) {
-    if (!wide) return const Scaffold(body: SafeArea(bottom: false, child: ChatList()));
+    if (!wide) {
+      return PopScope(
+        canPop: _tab == Place.chats,
+        onPopInvokedWithResult: (done, _) => done ? null : show(Place.chats),
+        child: Scaffold(
+          body: SafeArea(bottom: false, child: _pages(false)),
+          floatingActionButton: AnimatedSwitcher(
+            duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 200), switchInCurve: Curves.easeOutBack, //
+            transitionBuilder: (w, a) => ScaleTransition(scale: a, child: w),
+            child: _main(),
+          ),
+          bottomNavigationBar: _Tabs(_tab, show, wide: false),
+        ),
+      );
+    }
     final t = Tone.of(context), x = Theme.of(context).textTheme, room = MediaQuery.sizeOf(context).width;
     final side = _info && _selected != null && room >= 1200;
     return Scaffold(
@@ -107,7 +176,7 @@ class HomeState extends State<Home> {
         Container(
           width: _list,
           decoration: BoxDecoration(color: t.side, border: Border(right: BorderSide(color: t.line))),
-          child: Material(type: MaterialType.transparency, child: SafeArea(child: ChatList(selected: _selected, wide: true))),
+          child: Material(type: MaterialType.transparency, child: SafeArea(child: _pages(true))),
         ),
         Expanded(
           child: _selected == null
@@ -165,8 +234,10 @@ Future<void> openCommands(BuildContext c, {Chat? within}) async {
     _Command('Add someone', () => go(c, const AddPerson()), icon: LucideIcons.userPlus),
     _Command('New group', () => go(c, const NewGroup()), icon: LucideIcons.users),
     if (!chats.any((k) => k.isNotes)) _Command('Notes to self', () => openNotes(c), icon: LucideIcons.bookmark),
+    _Command('New call', () => go(c, const NewCall()), icon: LucideIcons.phoneCall),
+    _Command('About you', () => go(c, const AboutPage()), icon: LucideIcons.smile),
     _Command('Starred messages', () => go(c, const Starred()), icon: LucideIcons.star),
-    _Command(dark ? 'Switch to light' : 'Switch to dark', () => App.i.setThemeMode(dark ? ThemeMode.light : ThemeMode.dark), icon: dark ? LucideIcons.sun : LucideIcons.moon),
+    _Command(dark ? 'Switch to light' : 'Switch to dark', () => Reveal.change(() => App.i.setThemeMode(dark ? ThemeMode.light : ThemeMode.dark)), icon: dark ? LucideIcons.sun : LucideIcons.moon),
     _Command('Settings', () => go(c, const Settings()), icon: LucideIcons.settings),
     if (hasKeyboard && isWide(c)) _Command('Keyboard shortcuts', () => go(c, const Shortcuts()), icon: LucideIcons.keyboard),
     _Command('How Tacitly works', () => go(c, const Help()), icon: LucideIcons.circleQuestionMark),
@@ -346,6 +417,118 @@ class _Match extends StatelessWidget {
   }
 }
 
+Future<void> _new(BuildContext c) async {
+  final v = await pickOne(c, const [
+    Pick(LucideIcons.messageCircle, 'Message someone', 3), Pick(LucideIcons.userPlus, 'Add someone', 0), Pick(LucideIcons.users, 'New group', 1), Pick(LucideIcons.bookmark, 'Notes to self', 2), //
+  ]);
+  if (v == null || !c.mounted) return;
+  if (v == 3) return HomeState.current?.show(Place.people);
+  await (v == 2 ? openNotes(c) : go(c, v == 0 ? const AddPerson() : const NewGroup()));
+}
+
+/// The name of a tab, with ourselves at the end, which leads to the settings.
+class TopBar extends StatelessWidget {
+  const TopBar(this.title, {super.key, required this.wide, this.tools = const []});
+  final String title;
+  final bool wide;
+  final List<Widget> tools;
+  @override
+  Widget build(BuildContext context) {
+    final x = Theme.of(context).textTheme;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(wide ? 18 : 20, wide ? 8 : 12, wide ? 10 : 12, wide ? 6 : 8),
+      child: Row(children: [
+        Expanded(child: Semantics(header: true, child: Text(title, style: wide ? x.titleMedium : x.headlineSmall))),
+        for (final w in tools) ...[w, const SizedBox(width: 2)],
+        Tooltip(
+          message: 'Settings',
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: () => go(context, const Settings()),
+            child: Padding(padding: EdgeInsets.all(wide ? 5 : 6), child: Live(query: () async => App.i.engine.name, builder: (_, n) => Avatar(n, id: App.i.engine.uid, size: wide ? 30 : 34))),
+          ),
+        ),
+      ]),
+    );
+  }
+}
+
+/// The main parts of the app, always within reach.
+enum Place {
+  chats('Chats', LucideIcons.messageCircle),
+  calls('Calls', LucideIcons.phone),
+  people('People', LucideIcons.users);
+
+  const Place(this.label, this.icon);
+  final String label;
+  final IconData icon;
+}
+
+class _Tabs extends StatelessWidget {
+  const _Tabs(this.now, this.onPick, {required this.wide});
+  final Place now;
+  final void Function(Place) onPick;
+  final bool wide;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tone.of(context), x = Theme.of(context).textTheme;
+    return Material(
+      color: wide ? t.side : t.paper,
+      child: DecoratedBox(
+        decoration: BoxDecoration(border: Border(top: BorderSide(color: t.line))),
+        child: SafeArea(
+          top: false,
+          child: Live(
+            empty: const SizedBox(height: 60),
+            query: () async => ((await App.i.engine.chats()).where((k) => k.waiting && !k.muted && !k.archived && k.peer?.state != 'in').length, await App.i.engine.missedCalls()),
+            builder: (c, d) => Row(children: [
+              for (final k in Place.values) Expanded(child: _tab(c, k, switch (k) { Place.chats => d.$1, Place.calls => now == k ? 0 : d.$2, _ => 0 }, t, x)),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _tab(BuildContext c, Place k, int n, Tone t, TextTheme x) {
+    final on = k == now, color = on ? t.ink : t.quiet;
+    final what = n == 0 ? '' : (k == Place.calls ? ', $n missed' : ', $n unread');
+    return Semantics(
+      container: true, button: true, selected: on, label: '${k.label}$what', excludeSemantics: true, onTap: () => onPick(k), //
+      child: InkWell(
+        // The marker says enough, and a square behind it looks out of place.
+        hoverColor: Colors.transparent, highlightColor: Colors.transparent,
+        onTap: () => onPick(k),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 7),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Stack(clipBehavior: Clip.none, children: [
+              AnimatedContainer(
+                duration: MediaQuery.disableAnimationsOf(c) ? Duration.zero : const Duration(milliseconds: 220), curve: Curves.easeOutCubic, //
+                width: on ? 54 : 34, height: 28,
+                decoration: BoxDecoration(color: on ? t.signal.withValues(alpha: .14) : t.signal.withValues(alpha: 0), borderRadius: BorderRadius.circular(14)),
+                child: Icon(k.icon, size: 19, color: on ? t.signal : color),
+              ),
+              if (n > 0)
+                Positioned(
+                  right: on ? 4 : -8, top: -3, //
+                  child: Container(
+                    height: 17, constraints: const BoxConstraints(minWidth: 17), padding: const EdgeInsets.symmetric(horizontal: 4), //
+                    decoration: BoxDecoration(color: k == Place.calls ? t.stop : t.mine, borderRadius: BorderRadius.circular(9), border: Border.all(color: wide ? t.side : t.paper, width: 1.5)),
+                    child: Center(widthFactor: 1, child: Text(n > 99 ? '99+' : '$n', textScaler: TextScaler.noScaling, style: x.labelSmall!.copyWith(fontSize: 10, height: 1, color: k == Place.calls ? Colors.white : t.onMine, fontWeight: FontWeight.w600))),
+                  ),
+                ),
+            ]),
+            const SizedBox(height: 3),
+            Text(k.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: x.labelSmall!.copyWith(color: color, fontWeight: on ? FontWeight.w600 : FontWeight.w500)),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
 enum _Show { all, unread, groups }
 
 class ChatList extends StatefulWidget {
@@ -363,53 +546,20 @@ class _ChatListState extends State<ChatList> {
 
   /// Only worth its space once there is something to sort out.
   Widget _filters(BuildContext c, List<Chat> all) {
-    final t = Tone.of(c), x = Theme.of(c).textTheme, n = all.where((k) => k.waiting).length;
+    final n = all.where((k) => k.waiting).length;
     return Padding(
       padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
       child: Wrap(spacing: 6, runSpacing: 6, children: [
-        for (final (s, label) in [(_Show.all, 'All'), (_Show.unread, n == 0 ? 'Unread' : 'Unread $n'), (_Show.groups, 'Groups')])
-          Semantics(
-            button: true, selected: s == _show, label: label, excludeSemantics: true, onTap: () => setState(() => _show = s), //
-            child: Material(
-              color: s == _show ? t.ink : Colors.transparent,
-              shape: StadiumBorder(side: BorderSide(color: s == _show ? t.ink : t.line)),
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: () => setState(() => _show = s),
-                child: Padding(padding: EdgeInsets.symmetric(horizontal: wide ? 11 : 14, vertical: wide ? 5 : 8), child: Text(label, style: x.labelMedium!.copyWith(color: s == _show ? t.paper : t.quiet))),
-              ),
-            ),
-          ),
+        for (final (s, label) in [(_Show.all, 'All'), (_Show.unread, n == 0 ? 'Unread' : 'Unread $n'), (_Show.groups, 'Groups')]) Pill(label, on: s == _show, small: wide, onTap: () => setState(() => _show = s)),
       ]),
     );
-  }
-
-  Future<void> _new(BuildContext c) async {
-    final v = await pickOne(c, const [Pick(LucideIcons.userPlus, 'Add someone', 0), Pick(LucideIcons.users, 'New group', 1), Pick(LucideIcons.bookmark, 'Notes to self', 2)]);
-    if (v == null || !c.mounted) return;
-    await (v == 2 ? openNotes(c) : go(c, v == 0 ? const AddPerson() : const NewGroup()));
   }
 
   @override
   Widget build(BuildContext context) {
     final x = Theme.of(context).textTheme, t = Tone.of(context);
     return Column(children: [
-      Padding(
-        padding: EdgeInsets.fromLTRB(wide ? 18 : 20, wide ? 8 : 12, wide ? 10 : 12, wide ? 6 : 8),
-        child: Row(children: [
-          Expanded(child: Semantics(header: true, child: Text('Chats', style: wide ? x.titleMedium : x.headlineSmall))),
-          Tool('New', LucideIcons.squarePen, () => _new(context), color: t.ink),
-          const SizedBox(width: 2),
-          Tooltip(
-            message: 'Settings',
-            child: InkWell(
-              customBorder: const CircleBorder(),
-              onTap: () => go(context, const Settings()),
-              child: Padding(padding: const EdgeInsets.all(5), child: Live(query: () async => App.i.engine.name, builder: (_, n) => Avatar(n, id: App.i.engine.uid, size: 30))),
-            ),
-          ),
-        ]),
-      ),
+      TopBar('Chats', wide: wide, tools: [if (wide) Tool('New', LucideIcons.squarePen, () => _new(context), color: t.ink)]),
       Padding(
         padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
         child: Semantics(
@@ -457,7 +607,7 @@ class _ChatListState extends State<ChatList> {
             final away = [for (final k in chats) if (k.archived) k];
             // Built as they scroll into view, however many there are.
             return ListView.builder(
-              padding: const EdgeInsets.fromLTRB(8, 0, 8, 24),
+              padding: EdgeInsets.fromLTRB(8, 0, 8, wide ? 24 : 96),
               itemCount: 2 + requests.length + shown.length,
               itemBuilder: (c, i) {
                 if (i == 0) return sort ? _filters(c, here) : const SizedBox.shrink();
@@ -831,7 +981,12 @@ class _Row extends StatelessWidget {
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   Row(children: [
-                    Expanded(child: Text(c.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: (wide ? x.labelLarge! : x.titleMedium!).copyWith(height: 1.3, fontWeight: unread ? FontWeight.w600 : FontWeight.w500))),
+                    Expanded(
+                      child: Row(children: [
+                        Flexible(child: Text(c.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: (wide ? x.labelLarge! : x.titleMedium!).copyWith(height: 1.3, fontWeight: unread ? FontWeight.w600 : FontWeight.w500))),
+                        if (moodOf(c.peer?.about ?? '') case final m when m.isNotEmpty) Padding(padding: const EdgeInsets.only(left: 6), child: Semantics(label: c.peer!.about, excludeSemantics: true, child: Text(m, style: const TextStyle(fontSize: 13, height: 1.2)))),
+                      ]),
+                    ),
                     if (c.muted) Padding(padding: const EdgeInsets.only(left: 6), child: Icon(LucideIcons.bellOff, size: 13, color: t.quiet, semanticLabel: 'Muted')),
                     if (c.pinned) Padding(padding: const EdgeInsets.only(left: 6), child: Icon(LucideIcons.pin, size: 12, color: t.quiet, semanticLabel: 'Pinned')),
                     const SizedBox(width: 8),

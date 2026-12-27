@@ -29,7 +29,11 @@ bool isKey(Object? s) {
 
 int intIn(Object? v, int low, int high, [int or = 0]) => v is num && v.isFinite ? v.clamp(low, high).toInt() : or;
 
-String cut(Object? s, int max) => s is! String ? '' : (s.length > max ? s.substring(0, max) : s);
+/// Never ends in the middle of an emoji's two halves.
+String cut(Object? s, int max) => s is! String ? '' : (s.length > max ? s.substring(0, (s.codeUnitAt(max - 1) & 0xfc00) == 0xd800 ? max - 1 : max) : s);
+
+/// The line people write about themselves.
+const maxAbout = 100;
 
 /// One line, without the invisible characters that reorder text.
 String cleanName(Object? s) => cleanLine(s, 40);
