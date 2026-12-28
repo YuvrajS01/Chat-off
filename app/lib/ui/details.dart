@@ -27,13 +27,13 @@ Future<void> pickTimer(BuildContext c, Chat chat) async {
     context: c,
     builder: (c) => SimpleDialog(title: const Text('Disappearing messages'), children: [
       Padding(
-        padding: const EdgeInsets.fromLTRB(24, 0, 24, 10),
+        padding: const EdgeInsets.fromLTRB(s24, 0, s24, s8),
         child: Text('New messages are erased for everyone this long after being read. Someone could still take a screenshot.', style: Theme.of(c).textTheme.bodySmall),
       ),
       for (final e in _timers.entries)
         SimpleDialogOption(
           onPressed: () => Navigator.pop(c, e.key),
-          child: Row(children: [Expanded(child: Text(e.value)), if (e.key == chat.timer) const Icon(LucideIcons.check, size: 17)]),
+          child: Row(children: [Expanded(child: Text(e.value)), if (e.key == chat.timer) const Icon(LucideIcons.check, size: i16)]),
         ),
     ]),
   );
@@ -93,9 +93,9 @@ class Details extends StatelessWidget {
       final e = App.i.engine, x = Theme.of(c).textTheme, t = Tone.of(c);
       final g = chat.group, p = chat.peer;
       final inside = g == null || g.has(e.uid), admin = g?.isAdmin(e.uid) ?? false;
-      Widget danger(IconData i, String s, Future<void> Function() f) => ListTile(leading: Icon(i, size: 18, color: t.danger), title: Text(s, style: TextStyle(color: t.danger)), onTap: f);
+      Widget danger(IconData i, String s, Future<void> Function() f) => ListTile(leading: Icon(i, size: i20, color: t.danger), title: Text(s, style: TextStyle(color: t.danger)), onTap: f);
       void leavePage() => Navigator.of(c).popUntil((r) => r.isFirst);
-      const more = Icon(LucideIcons.chevronRight, size: 17);
+      const more = Icon(LucideIcons.chevronRight, size: i16);
       final note = [
         if (p != null && p.nick.isNotEmpty && p.name.isNotEmpty) 'Calls themselves ${p.name}',
         if (p?.state == 'out') 'Has not accepted yet',
@@ -110,7 +110,7 @@ class Details extends StatelessWidget {
           child: Semantics(
             container: true, button: admin || e.photo(id) != null, label: admin ? 'Change group photo' : 'View photo', //
             child: InkWell(
-              customBorder: g == null ? const CircleBorder() : RoundedRectangleBorder(borderRadius: BorderRadius.circular(25)),
+              customBorder: g == null ? const CircleBorder() : RoundedRectangleBorder(borderRadius: BorderRadius.circular(r24)),
               onTap: admin ? () => changePhoto(c, id, group: true) : (e.photo(id) == null ? null : () => viewPhoto(c, id, chat.title)),
               child: Stack(clipBehavior: Clip.none, children: [
                 if (admin || e.photo(id) != null) FaceHero(chat, size: 96, on: onClose == null && !isWide(c)) else Poke(builder: (_, s) => FaceHero(chat, size: 96, on: onClose == null && !isWide(c), startled: s)),
@@ -119,13 +119,13 @@ class Details extends StatelessWidget {
             ),
           ),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: s16),
         Text(chat.title, textAlign: TextAlign.center, style: x.headlineSmall),
-        if (p != null && p.about.isNotEmpty) Padding(padding: const EdgeInsets.fromLTRB(32, 6, 32, 0), child: Text(p.about, textAlign: TextAlign.center, style: x.bodyLarge)),
-        if (note.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(note, textAlign: TextAlign.center, style: x.bodySmall)),
-        const SizedBox(height: 20),
+        if (p != null && p.about.isNotEmpty) Padding(padding: const EdgeInsets.fromLTRB(s32, s8, s32, 0), child: Text(p.about, textAlign: TextAlign.center, style: x.bodyLarge)),
+        if (note.isNotEmpty) Padding(padding: const EdgeInsets.only(top: s4), child: Text(note, textAlign: TextAlign.center, style: x.bodySmall)),
+        const SizedBox(height: s24),
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+          padding: const EdgeInsets.fromLTRB(s16, 0, s16, s24),
           child: Row(children: [
             for (final (i, (icon, label, tap)) in [
               if (canCall) (LucideIcons.phone, 'Call', () => ring(c, id, video: false)),
@@ -133,23 +133,23 @@ class Details extends StatelessWidget {
               (LucideIcons.search, 'Search', () => openCommands(c, within: chat)),
               (LucideIcons.images, 'Media', () => go(c, Media(chat))),
               (LucideIcons.star, 'Starred', () => go(c, Starred(within: chat))),
-            ].indexed) ...[if (i > 0) const SizedBox(width: 8), Expanded(child: Quick(icon, label, tap))],
+            ].indexed) ...[if (i > 0) const SizedBox(width: s8), Expanded(child: Quick(icon, label, tap))],
           ]),
         ),
-        if (p != null) Namesake(p, padding: const EdgeInsets.fromLTRB(16, 0, 16, 16)),
+        if (p != null) Namesake(p, padding: const EdgeInsets.fromLTRB(s16, 0, s16, s16)),
         Group(children: [
           if (p != null && !p.isSelf)
             ListTile(
-              leading: const Icon(LucideIcons.tag, size: 18), title: const Text('Nickname'), subtitle: const Text('Only you see it'), //
+              leading: const Icon(LucideIcons.tag, size: i20), title: const Text('Nickname'), subtitle: const Text('Only you see it'), //
               trailing: Text(p.nick.isEmpty ? 'None' : p.nick, style: x.bodyMedium!.copyWith(color: t.quiet)), onTap: () => editNick(c, p),
             ),
-          SwitchListTile(secondary: const Icon(LucideIcons.pin, size: 18), title: const Text('Pin to top'), value: chat.pinned, onChanged: (v) => e.setPinned(id, v)),
-          if (!chat.isNotes) SwitchListTile(secondary: const Icon(LucideIcons.bellOff, size: 18), title: const Text('Mute notifications'), subtitle: chat.mutedUntil > 0 ? Text('Until ${untilTime(chat.mutedUntil)}') : null, value: chat.muted, onChanged: (_) => toggleMute(c, chat)),
+          SwitchListTile(secondary: const Icon(LucideIcons.pin, size: i20), title: const Text('Pin to top'), value: chat.pinned, onChanged: (v) => e.setPinned(id, v)),
+          if (!chat.isNotes) SwitchListTile(secondary: const Icon(LucideIcons.bellOff, size: i20), title: const Text('Mute notifications'), subtitle: chat.mutedUntil > 0 ? Text('Until ${untilTime(chat.mutedUntil)}') : null, value: chat.muted, onChanged: (_) => toggleMute(c, chat)),
           if (isAndroid)
             ValueListenableBuilder(
               valueListenable: App.i.shut,
               builder: (c, all, _) => SwitchListTile(
-                secondary: const Icon(LucideIcons.lockKeyhole, size: 18), title: const Text('Lock this chat'), subtitle: const Text('Ask for your fingerprint, face or screen lock to open it. Notices and the list of chats stop showing what is in it'), //
+                secondary: const Icon(LucideIcons.lockKeyhole, size: i20), title: const Text('Lock this chat'), subtitle: const Text('Ask for your fingerprint, face or screen lock to open it. Notices and the list of chats stop showing what is in it'), //
                 value: all.contains(id),
                 onChanged: (v) async {
                   if (await App.i.setShut(id, v) == null && c.mounted) toast(c, 'Set up a screen lock on this phone first');
@@ -157,11 +157,11 @@ class Details extends StatelessWidget {
               ),
             ),
           if (inside)
-            ListTile(leading: const Icon(LucideIcons.timer, size: 18), title: const Text('Disappearing messages'), trailing: Text(_timers[chat.timer] ?? '${chat.timer} s', style: x.bodyMedium!.copyWith(color: t.quiet)), onTap: () => pickTimer(c, chat)),
-          if (p != null && !p.isSelf) ListTile(leading: const Icon(LucideIcons.shieldCheck, size: 18), title: const Text('Safety code'), subtitle: const Text('Make sure this really is them'), trailing: more, onTap: () => go(c, Safety(p))),
+            ListTile(leading: const Icon(LucideIcons.timer, size: i20), title: const Text('Disappearing messages'), trailing: Text(_timers[chat.timer] ?? '${chat.timer} s', style: x.bodyMedium!.copyWith(color: t.quiet)), onTap: () => pickTimer(c, chat)),
+          if (p != null && !p.isSelf) ListTile(leading: const Icon(LucideIcons.shieldCheck, size: i20), title: const Text('Safety code'), subtitle: const Text('Make sure this really is them'), trailing: more, onTap: () => go(c, Safety(p))),
           if (admin)
             ListTile(
-              leading: const Icon(LucideIcons.pencil, size: 18),
+              leading: const Icon(LucideIcons.pencil, size: i20),
               title: const Text('Rename group'),
               onTap: () async {
                 final n = await askText(c, title: 'Group name', initial: g!.name, action: 'Save');
@@ -171,7 +171,7 @@ class Details extends StatelessWidget {
         ]),
         if (g != null)
           Group(title: '${g.members.length} ${g.members.length == 1 ? 'member' : 'members'}', children: [
-            if (admin) ListTile(leading: const SizedBox(width: 36, child: Icon(LucideIcons.userPlus, size: 18)), title: const Text('Add people'), onTap: () => go(c, _AddMembers(g))),
+            if (admin) ListTile(leading: const SizedBox(width: 36, child: Icon(LucideIcons.userPlus, size: i20)), title: const Text('Add people'), onTap: () => go(c, _AddMembers(g))),
             for (final m in g.members) _member(c, g, m, admin),
           ]),
         if (p != null && !p.isSelf)
@@ -184,7 +184,7 @@ class Details extends StatelessWidget {
                   ]),
           ),
         Group(children: [
-          ListTile(leading: const Icon(LucideIcons.fileText, size: 18), title: const Text('Save as text'), subtitle: const Text('A copy anyone can open, so keep it somewhere safe'), onTap: () => saveText(c, chat)),
+          ListTile(leading: const Icon(LucideIcons.fileText, size: i20), title: const Text('Save as text'), subtitle: const Text('A copy anyone can open, so keep it somewhere safe'), onTap: () => saveText(c, chat)),
           if (g != null && inside)
             danger(LucideIcons.logOut, 'Leave group', () async {
               if (await confirm(c, title: 'Leave ${g.name}?', body: 'You will stop getting its messages.', action: 'Leave') && c.mounted) await attempt(c, () => e.leaveGroup(id));
@@ -222,7 +222,7 @@ class Details extends StatelessWidget {
               ? null
               : PopupMenuButton<int>(
                   tooltip: 'Options for $name',
-                  icon: const Icon(LucideIcons.ellipsis, size: 18),
+                  icon: const Icon(LucideIcons.ellipsis, size: i20),
                   onSelected: (v) => attempt(c, () async {
                     switch (v) {
                       case 0:
@@ -268,7 +268,7 @@ class FaceHero extends StatelessWidget {
 
 /// A small pencil on a photo that can be changed.
 class EditBadge extends StatelessWidget {
-  const EditBadge({super.key, this.size = 30});
+  const EditBadge({super.key, this.size = s32});
   final double size;
   @override
   Widget build(BuildContext context) {
@@ -294,7 +294,7 @@ class Media extends StatelessWidget {
         appBar: panelBar(
           context, 'Photos and files',
           below: TabBar(
-            tabs: const [Tab(text: 'Photos', height: 42), Tab(text: 'Files', height: 42)], //
+            tabs: const [Tab(text: 'Photos', height: reach), Tab(text: 'Files', height: reach)], //
             labelStyle: x.labelLarge, unselectedLabelStyle: x.labelLarge, labelColor: t.ink, unselectedLabelColor: t.quiet, indicatorColor: t.ink, indicatorSize: TabBarIndicatorSize.label, dividerColor: t.line,
           ),
         ),
@@ -302,20 +302,20 @@ class Media extends StatelessWidget {
           query: () => App.i.engine.media(chat.id),
           builder: (c, all) {
             final photos = [for (final m in all) if (m.isImage) m], files = [for (final m in all) if (!m.isImage && !m.isVoice) m];
-            Widget none(IconData i, String s) => Center(child: Column(mainAxisSize: MainAxisSize.min, children: [Icon(i, size: 24, color: t.quiet), const SizedBox(height: 12), Text(s, style: x.bodyMedium!.copyWith(color: t.quiet))]));
+            Widget none(IconData i, String s) => Center(child: Column(mainAxisSize: MainAxisSize.min, children: [Icon(i, size: i24, color: t.quiet), const SizedBox(height: s12), Text(s, style: x.bodyMedium!.copyWith(color: t.quiet))]));
             return TabBarView(children: [
               photos.isEmpty
                   ? none(LucideIcons.image, 'No photos yet')
                   : GridView.builder(
-                      padding: const EdgeInsets.all(3),
-                      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 150, mainAxisSpacing: 3, crossAxisSpacing: 3),
+                      padding: const EdgeInsets.all(s4),
+                      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(maxCrossAxisExtent: 150, mainAxisSpacing: s4, crossAxisSpacing: s4),
                       itemCount: photos.length,
                       itemBuilder: (_, i) => Photo(photos[i], key: ValueKey(photos[i].id), shape: PhotoShape.tile),
                     ),
               files.isEmpty
                   ? none(LucideIcons.fileText, 'No files yet')
                   : ListView.separated(
-                      padding: const EdgeInsets.all(16), itemCount: files.length, separatorBuilder: (_, _) => const SizedBox(height: 8), //
+                      padding: const EdgeInsets.all(s16), itemCount: files.length, separatorBuilder: (_, _) => const SizedBox(height: s8), //
                       itemBuilder: (_, i) => FileCard(files[i], note: dayLabel(files[i].ts)),
                     ),
             ]);
@@ -339,7 +339,7 @@ class _AddMembersState extends State<_AddMembers> {
   Widget build(BuildContext context) => Panel(title: 'Add people', children: [
     PeoplePicker(picked: _picked, exclude: {for (final m in widget.g.members) m.uid}, onChanged: () => setState(() {})),
     Padding(
-      padding: const EdgeInsets.all(20),
+      padding: const EdgeInsets.all(s16),
       child: FilledButton(
         onPressed: _picked.isEmpty
             ? null
@@ -367,24 +367,24 @@ class _SafetyState extends State<Safety> {
     final x = Theme.of(context).textTheme;
     return Panel(title: 'Safety code', children: [
       Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20),
+        padding: const EdgeInsets.symmetric(horizontal: s16),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text('Names can be copied, but this code cannot. Ask ${widget.p.label} to open this same page, then compare the numbers in person or on a call.\n\nIf they match, you are talking to the right person and nobody else can read this chat.', style: x.bodyLarge),
-          const SizedBox(height: 24),
+          const SizedBox(height: s24),
           Container(
-            padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 12),
-            decoration: BoxDecoration(color: Tone.of(context).raised, borderRadius: BorderRadius.circular(12), border: Border.all(color: Tone.of(context).line)),
+            padding: const EdgeInsets.symmetric(vertical: s24, horizontal: s12),
+            decoration: BoxDecoration(color: Tone.of(context).raised, borderRadius: BorderRadius.circular(r20), border: Border.all(color: Tone.of(context).line)),
             child: Column(children: [
               for (var r = 0; r < 4; r++)
                 Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 5),
+                  padding: const EdgeInsets.symmetric(vertical: s4),
                   child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
                     for (var i = 0; i < 3; i++) Text(_code[r * 3 + i], style: x.titleLarge!.copyWith(letterSpacing: 2, fontWeight: FontWeight.w500, fontFeatures: const [FontFeature.tabularFigures()])),
                   ]),
                 ),
             ]),
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: s24),
           FilledButton(
             onPressed: () async {
               await App.i.engine.setVerified(widget.p.uid, !_ok);

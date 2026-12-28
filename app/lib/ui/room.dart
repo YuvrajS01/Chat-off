@@ -167,24 +167,24 @@ class _RoomPageState extends State<RoomPage> {
     final t = Tone.of(context), x = Theme.of(context).textTheme;
     return ConstrainedBox(
       constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .26),
-      child: ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(16, 0, 16, 6), children: [
+      child: ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(s16, 0, s16, s8), children: [
         for (final n in all)
           Padding(
-            padding: const EdgeInsets.only(bottom: 6),
+            padding: const EdgeInsets.only(bottom: s8),
             child: Material(
               color: t.raised,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: t.line)),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(r20), side: BorderSide(color: t.line)),
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
+                padding: const EdgeInsets.fromLTRB(s12, s8, s8, s8),
                 child: Row(children: [
                   const Patch(LucideIcons.pin, 43),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: s12),
                   Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(n.text, style: x.bodyLarge),
-                    const SizedBox(height: 2),
+                    const SizedBox(height: s2),
                     Text('${n.who == widget.room.me.uid ? 'You' : n.name}, until ${clock(n.until)}', style: x.bodySmall),
                   ])),
-                  if (n.who == widget.room.me.uid) Tool('Take this notice off', LucideIcons.x, () => attempt(context, () => widget.room.dropNote(n)), size: 36) else const SizedBox(width: 6),
+                  if (n.who == widget.room.me.uid) Tool('Take this notice off', LucideIcons.x, () => attempt(context, () => widget.room.dropNote(n))) else const SizedBox(width: s8),
                 ]),
               ),
             ),
@@ -204,10 +204,10 @@ class _RoomPageState extends State<RoomPage> {
     final r = widget.room, t = Tone.of(context), x = Theme.of(context).textTheme;
     return Scaffold(
       appBar: panelBar(context, r.invite.name, actions: [
-        Tool(_loud ? 'Stop playing voices aloud' : 'Play voices aloud', _loud ? LucideIcons.volume2 : LucideIcons.volumeX, () => setState(() => _loud = !_loud), size: 38, color: t.ink),
-        Tool('Put up a notice', LucideIcons.pin, _note, size: 38, color: t.ink),
-        Tool('Invite', LucideIcons.userPlus, () => go(context, _Invite(r)), size: 38, color: t.ink),
-        Tool('Leave', LucideIcons.logOut, _leave, size: 38, color: t.ink),
+        Tool(_loud ? 'Stop playing voices aloud' : 'Play voices aloud', _loud ? LucideIcons.volume2 : LucideIcons.volumeX, () => setState(() => _loud = !_loud), color: t.ink),
+        Tool('Put up a notice', LucideIcons.pin, _note, color: t.ink),
+        Tool('Invite', LucideIcons.userPlus, () => go(context, _Invite(r)), color: t.ink),
+        Tool('Leave', LucideIcons.logOut, _leave, color: t.ink),
       ]),
       body: SafeArea(
         child: Center(
@@ -219,14 +219,14 @@ class _RoomPageState extends State<RoomPage> {
                 final (open, lines, others, notes) = d;
                 return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
+                    padding: const EdgeInsets.fromLTRB(s16, s4, s16, s8),
                     child: Text(!open ? 'This room has closed.' : others.isEmpty ? 'Nobody else is here yet' : 'With ${others.map((o) => o.name).join(', ')}', textAlign: TextAlign.center, style: x.bodySmall),
                   ),
                   if (notes.isNotEmpty) _notes(notes),
                   Expanded(
                     child: lines.isEmpty
-                        ? Center(child: Padding(padding: const EdgeInsets.all(32), child: Text('Write something, or hold the button to talk. Nothing said here is kept.', textAlign: TextAlign.center, style: x.bodyMedium!.copyWith(color: t.quiet))))
-                        : ListView.builder(reverse: true, padding: const EdgeInsets.fromLTRB(16, 8, 16, 8), itemCount: lines.length, itemBuilder: (c, i) => _line(lines[lines.length - 1 - i], i + 1 < lines.length ? lines[lines.length - 2 - i] : null)),
+                        ? Center(child: Padding(padding: const EdgeInsets.all(s32), child: Text('Write something, or hold the button to talk. Nothing said here is kept.', textAlign: TextAlign.center, style: x.bodyMedium!.copyWith(color: t.quiet))))
+                        : ListView.builder(reverse: true, padding: const EdgeInsets.fromLTRB(s16, s8, s16, s8), itemCount: lines.length, itemBuilder: (c, i) => _line(lines[lines.length - 1 - i], i + 1 < lines.length ? lines[lines.length - 2 - i] : null)),
                   ),
                   if (open) _composer(t, x),
                 ]);
@@ -241,24 +241,24 @@ class _RoomPageState extends State<RoomPage> {
   Widget _line(RoomLine l, RoomLine? before) {
     final t = Tone.of(context), x = Theme.of(context).textTheme, mine = l.who == widget.room.me.uid, first = before?.who != l.who, fg = mine ? t.onMine : t.ink;
     return Padding(
-      padding: EdgeInsets.only(top: first ? 12 : 3),
+      padding: EdgeInsets.only(top: first ? s12 : s4),
       child: Column(crossAxisAlignment: mine ? CrossAxisAlignment.end : CrossAxisAlignment.start, children: [
-        if (first && !mine) Padding(padding: const EdgeInsets.fromLTRB(12, 0, 0, 4), child: Text(l.name, style: x.labelSmall!.copyWith(color: t.hue((l.who.hashCode % 360).toDouble()).front, fontWeight: FontWeight.w600))),
+        if (first && !mine) Padding(padding: const EdgeInsets.fromLTRB(s12, 0, 0, s4), child: Text(l.name, style: x.labelSmall!.copyWith(color: t.hue((l.who.hashCode % 360).toDouble()).front, fontWeight: FontWeight.w600))),
         ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 420),
           child: Material(
             color: mine ? t.mine : t.fill,
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(r20),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
               onTap: l.sound == null || l.talking ? null : () => _aloud.play(l),
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+                padding: const EdgeInsets.symmetric(horizontal: s12, vertical: s8),
                 child: l.mime.isEmpty
                     ? Text(l.text, style: x.bodyLarge!.copyWith(color: fg))
                     : l.sound == null || l.talking || mine && _speaking?.line == l
-                    ? Row(mainAxisSize: MainAxisSize.min, children: [Icon(LucideIcons.radio, size: 18, color: fg), const SizedBox(width: 9), Text('Talking now', style: x.labelLarge!.copyWith(color: fg))])
-                    : Row(mainAxisSize: MainAxisSize.min, children: [Icon(LucideIcons.audioLines, size: 18, color: fg), const SizedBox(width: 9), Text('Play again', style: x.labelLarge!.copyWith(color: fg))]),
+                    ? Row(mainAxisSize: MainAxisSize.min, children: [Icon(LucideIcons.radio, size: i20, color: fg), const SizedBox(width: s8), Text('Talking now', style: x.labelLarge!.copyWith(color: fg))])
+                    : Row(mainAxisSize: MainAxisSize.min, children: [Icon(LucideIcons.audioLines, size: i20, color: fg), const SizedBox(width: s8), Text('Play again', style: x.labelLarge!.copyWith(color: fg))]),
               ),
             ),
           ),
@@ -270,7 +270,7 @@ class _RoomPageState extends State<RoomPage> {
   Widget _composer(Tone t, TextTheme x) {
     final talking = _since != null, left = talking ? _most - DateTime.now().difference(_since!).inSeconds : _most;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 4, 12, 14),
+      padding: const EdgeInsets.fromLTRB(s16, s4, s16, s16),
       child: Column(children: [
         Semantics(
           button: true, label: talking ? (_speaking != null ? 'Stop talking' : 'Stop talking and send') : 'Talk', excludeSemantics: true, onTap: () => talking ? _release() : _press(), //
@@ -283,24 +283,24 @@ class _RoomPageState extends State<RoomPage> {
               curve: Curves.easeOutBack,
               width: talking ? 96 : 84, height: talking ? 96 : 84,
               decoration: BoxDecoration(shape: BoxShape.circle, color: talking ? t.stop : t.ink),
-              child: Icon(LucideIcons.mic, size: 32, color: talking ? Colors.white : Theme.of(context).colorScheme.surface),
+              child: Icon(LucideIcons.mic, size: i32, color: talking ? Colors.white : Theme.of(context).colorScheme.surface),
             ),
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: s8),
         Text(!talking ? 'Hold to talk' : _speaking != null ? 'You are live, $left s left' : 'Let go to send, $left s left', style: x.bodySmall),
-        const SizedBox(height: 10),
-        Wrap(spacing: 6, runSpacing: 6, alignment: WrapAlignment.center, children: [
-          Pill('Send when I let go', on: !_live, small: true, onTap: () => _setLive(false)),
-          Pill('Live while I talk', on: _live, small: true, onTap: () => _setLive(true)),
+        const SizedBox(height: s8),
+        Wrap(spacing: s8, runSpacing: s4, alignment: WrapAlignment.center, children: [
+          Pill('Send when I let go', on: !_live, onTap: () => _setLive(false)),
+          Pill('Live while I talk', on: _live, onTap: () => _setLive(true)),
         ]),
-        const SizedBox(height: 12),
+        const SizedBox(height: s12),
         Glass(
-          radius: 24,
+          radius: r24,
           child: Padding(
-            padding: const EdgeInsets.all(4),
+            padding: const EdgeInsets.all(s4),
             child: Row(children: [
-              const SizedBox(width: 12),
+              const SizedBox(width: s12),
               Expanded(child: TextField(controller: _text, maxLength: 2000, onChanged: (_) => setState(() {}), onSubmitted: (_) => _say(), textInputAction: TextInputAction.send, decoration: const InputDecoration(hintText: 'Message', counterText: '', filled: false, border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none))),
               Tool('Send', LucideIcons.arrowUp, _say, solid: _text.text.trim().isNotEmpty),
             ]),
@@ -324,7 +324,7 @@ class _InviteState extends State<_Invite> {
   Widget build(BuildContext context) => Panel(title: 'Invite to ${widget.room.invite.name}', children: [
     QrCard(widget.room.invite.code),
     Padding(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+      padding: const EdgeInsets.fromLTRB(s16, s16, s16, s24),
       child: Text('Let them scan this under “Join a room” on their Nearby page. They do not have to be a contact.', textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodyMedium!.copyWith(color: Tone.of(context).quiet)),
     ),
     Live(
@@ -336,7 +336,7 @@ class _InviteState extends State<_Invite> {
             : Group(title: 'Or ask a contact', children: [
                 for (final p in [...people.where((p) => near.contains(p.uid)), ...people.where((p) => !near.contains(p.uid))])
                   ListTile(
-                    leading: Avatar(p.label, id: p.uid, size: 34), title: Text(p.label), subtitle: near.contains(p.uid) ? const Text('Near you') : null, //
+                    leading: Avatar(p.label, id: p.uid, size: 36), title: Text(p.label), subtitle: near.contains(p.uid) ? const Text('Near you') : null, //
                     trailing: _asked.contains(p.uid)
                         ? const Text('Asked')
                         : OutlinedButton(onPressed: () => attempt(context, () async {

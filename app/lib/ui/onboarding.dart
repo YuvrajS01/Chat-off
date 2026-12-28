@@ -33,11 +33,11 @@ class _Frame extends StatelessWidget {
   final bool back;
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: back ? glassBar([Glass(child: Tool('Back', LucideIcons.arrowLeft, () => Navigator.maybePop(context), size: 44, color: Tone.of(context).ink))]) : null,
+    appBar: back ? glassBar([Glass(child: Tool('Back', LucideIcons.arrowLeft, () => Navigator.maybePop(context), size: reach, color: Tone.of(context).ink))]) : null,
     body: SafeArea(
       child: Center(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(28),
+          padding: const EdgeInsets.all(s24),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 400),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: children),
@@ -66,31 +66,31 @@ class Welcome extends StatelessWidget {
     void toLink() => go(context, const LinkThis(), full: true);
 
     final words = Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
-      Text(out ? 'This device was signed out' : (from == null ? 'Messages that stay with you' : '${from.name.isEmpty ? 'Someone' : from.name} invited you to chat'), style: x.displaySmall!.copyWith(fontSize: wide ? 46 : 34)),
-      const SizedBox(height: 14),
+      Text(out ? 'This device was signed out' : (from == null ? 'Messages that stay with you' : '${from.name.isEmpty ? 'Someone' : from.name} invited you to chat'), style: wide ? x.displayMedium : x.displaySmall),
+      const SizedBox(height: s16),
       Text(
         out
             ? 'Your account moved to another device, or this one was removed. Everything stored here has been erased.'
             : from == null
             ? 'Private chats and calls, kept on your own devices. No phone number, no email.'
             : 'Tacitly is a private chat app. Pick a name and start chatting. No phone number, no email.',
-        style: x.bodyLarge!.copyWith(color: t.quiet, fontSize: 16, height: 1.5),
+        style: x.bodyLarge!.copyWith(color: t.quiet),
       ),
-      const SizedBox(height: 26),
+      const SizedBox(height: s24),
       // Someone who has the app wants the invite there, not here.
       if (from != null && onAndroidWeb) ...[
         FilledButton.icon(onPressed: () => openInApp(from.link), icon: const Mark(size: 16, color: Colors.white), label: const Text('Open in the Tacitly app')),
-        const SizedBox(height: 8),
-        OutlinedButton.icon(onPressed: () => attempt(context, () => launchUrl(Uri.parse('https://github.com/YuvrajS01/tacitly/releases/latest'), mode: LaunchMode.externalApplication)), icon: const Icon(LucideIcons.download, size: 16), label: const Text('Get the app')),
-        Padding(padding: const EdgeInsets.fromLTRB(0, 22, 0, 12), child: Text('Or use it here in your browser', textAlign: TextAlign.center, style: x.bodySmall)),
+        const SizedBox(height: s8),
+        OutlinedButton.icon(onPressed: () => attempt(context, () => launchUrl(Uri.parse('https://github.com/YuvrajS01/tacitly/releases/latest'), mode: LaunchMode.externalApplication)), icon: const Icon(LucideIcons.download, size: i16), label: const Text('Get the app')),
+        Padding(padding: const EdgeInsets.fromLTRB(0, s24, 0, s12), child: Text('Or use it here in your browser', textAlign: TextAlign.center, style: x.bodySmall)),
       ],
       FilledButton(onPressed: linkFirst ? toLink : toCreate, child: linkFirst ? link : create),
-      const SizedBox(height: 8),
+      const SizedBox(height: s8),
       OutlinedButton(onPressed: linkFirst ? toCreate : toLink, child: linkFirst ? create : link),
-      const SizedBox(height: 4),
+      const SizedBox(height: s4),
       TextButton(style: TextButton.styleFrom(foregroundColor: t.quiet), onPressed: () => go(context, const Create(restore: true), full: true), child: const Text('I have a recovery phrase')),
     ]);
-    final brand = Row(mainAxisSize: MainAxisSize.min, children: [const Mark(size: 18), const SizedBox(width: 10), ExcludeSemantics(child: Text('Tacitly', style: x.titleMedium))]);
+    final brand = Row(mainAxisSize: MainAxisSize.min, children: [const Mark(size: 18), const SizedBox(width: s8), ExcludeSemantics(child: Text('Tacitly', style: x.titleMedium))]);
 
     return Scaffold(
       backgroundColor: wide ? t.paper : t.side,
@@ -99,7 +99,7 @@ class Welcome extends StatelessWidget {
               Expanded(
                 flex: 5,
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(40, 32, 40, 40),
+                  padding: const EdgeInsets.fromLTRB(s40, s32, s40, s40),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     brand,
                     Expanded(child: Center(child: SingleChildScrollView(child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 400), child: words)))),
@@ -111,7 +111,7 @@ class Welcome extends StatelessWidget {
                 child: Container(
                   height: double.infinity,
                   decoration: BoxDecoration(color: t.side, border: Border(left: BorderSide(color: t.line))),
-                  child: Center(child: SingleChildScrollView(padding: const EdgeInsets.all(40), child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 440), child: const _Demo()))),
+                  child: Center(child: SingleChildScrollView(padding: const EdgeInsets.all(s40), child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 440), child: const _Demo()))),
                 ),
               ),
             ])
@@ -121,9 +121,9 @@ class Welcome extends StatelessWidget {
                   child: ConstrainedBox(
                     constraints: BoxConstraints(minHeight: k.maxHeight),
                     child: Column(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                      Padding(padding: const EdgeInsets.only(top: 18), child: brand),
-                      if (k.maxHeight > 640) const Padding(padding: EdgeInsets.symmetric(horizontal: 24, vertical: 20), child: _Demo(short: true)),
-                      Padding(padding: const EdgeInsets.fromLTRB(24, 0, 24, 8), child: words),
+                      Padding(padding: const EdgeInsets.only(top: s16), child: brand),
+                      if (k.maxHeight > 640) const Padding(padding: EdgeInsets.symmetric(horizontal: s24, vertical: s24), child: _Demo(short: true)),
+                      Padding(padding: const EdgeInsets.fromLTRB(s24, 0, s24, s8), child: words),
                     ]),
                   ),
                 ),
@@ -167,24 +167,24 @@ class _DemoState extends State<_Demo> with SingleTickerProviderStateMixin {
     final shown = widget.short ? lines.take(3).toList() : lines;
     return ExcludeSemantics(
       child: Container(
-        decoration: BoxDecoration(color: t.paper, borderRadius: BorderRadius.circular(16), border: Border.all(color: t.line), boxShadow: t.shadow),
+        decoration: BoxDecoration(color: t.paper, borderRadius: BorderRadius.circular(r24), border: Border.all(color: t.line), boxShadow: t.shadow),
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(14, 11, 16, 11),
+            padding: const EdgeInsets.fromLTRB(s16, s12, s16, s12),
             child: Row(children: [
-              const Avatar('Asha', size: 30),
-              const SizedBox(width: 10),
+              const Avatar('Asha', size: 32),
+              const SizedBox(width: s8),
               Expanded(child: Text('Asha', style: x.titleMedium)),
-              Icon(LucideIcons.phone, size: 17, color: t.quiet),
-              const SizedBox(width: 18),
-              Icon(LucideIcons.video, size: 18, color: t.quiet),
+              Icon(LucideIcons.phone, size: i16, color: t.quiet),
+              const SizedBox(width: s16),
+              Icon(LucideIcons.video, size: i20, color: t.quiet),
             ]),
           ),
           const Divider(),
           AnimatedBuilder(
             animation: _a,
             builder: (_, _) => Padding(
-              padding: const EdgeInsets.fromLTRB(14, 6, 14, 14),
+              padding: const EdgeInsets.fromLTRB(s16, s8, s16, s16),
               child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                 for (final (i, (mine, text)) in shown.indexed) _line(x, t, mine, text, ((_a.value * 5.2 - i * 1.15) * 2.6).clamp(0, 1)),
                 Align(
@@ -192,10 +192,10 @@ class _DemoState extends State<_Demo> with SingleTickerProviderStateMixin {
                   child: Opacity(
                     opacity: ((_a.value - .8) * 8).clamp(0, 1),
                     child: Padding(
-                      padding: const EdgeInsets.only(top: 6),
+                      padding: const EdgeInsets.only(top: s8),
                       child: Row(mainAxisSize: MainAxisSize.min, children: [
                         Text('21:04', style: x.labelSmall),
-                        if (shown.last.$1) ...[const SizedBox(width: 4), Tick(_a.value > .95 ? 3 : 2)],
+                        if (shown.last.$1) ...[const SizedBox(width: s4), Tick(_a.value > .95 ? 3 : 2)],
                       ]),
                     ),
                   ),
@@ -215,10 +215,10 @@ class _DemoState extends State<_Demo> with SingleTickerProviderStateMixin {
       child: Align(
         alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
         child: Container(
-          margin: const EdgeInsets.only(top: 8),
-          padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
-          decoration: BoxDecoration(color: mine ? t.mine : t.fill, borderRadius: BorderRadius.circular(18)),
-          child: Text(text, style: x.bodyLarge!.copyWith(color: mine ? t.onMine : t.ink, height: 1.4)),
+          margin: const EdgeInsets.only(top: s8),
+          padding: const EdgeInsets.symmetric(horizontal: s12, vertical: s8),
+          decoration: BoxDecoration(color: mine ? t.mine : t.fill, borderRadius: BorderRadius.circular(r20)),
+          child: Text(text, style: x.bodyLarge!.copyWith(color: mine ? t.onMine : t.ink)),
         ),
       ),
     ),
@@ -322,15 +322,15 @@ class _CreateState extends State<Create> {
   @override
   Widget build(BuildContext context) {
     final x = Theme.of(context).textTheme, t = Tone.of(context);
-    Widget label(String s) => Padding(padding: const EdgeInsets.only(top: 20, bottom: 6), child: Text(s, style: x.labelMedium));
+    Widget label(String s) => Padding(padding: const EdgeInsets.only(top: s24, bottom: s8), child: Text(s, style: x.labelMedium));
     return _Frame(back: true, children: [
       Text(widget.restore ? 'Welcome back' : 'What should people call you?', style: x.headlineSmall),
       if (widget.restore) ...[
-        const SizedBox(height: 8),
+        const SizedBox(height: s8),
         Text('Enter the twelve words you wrote down. Your other devices will be signed out.', style: x.bodyMedium!.copyWith(color: t.quiet)),
         label('Recovery phrase'),
         TextField(controller: _words, minLines: 2, maxLines: 4, autocorrect: false, enableSuggestions: false, decoration: const InputDecoration(hintText: 'Twelve words')),
-        const SizedBox(height: 10),
+        const SizedBox(height: s8),
         OutlinedButton(
           onPressed: () async {
             final f = await FilePicker.pickFile();
@@ -350,24 +350,24 @@ class _CreateState extends State<Create> {
       if (!widget.restore && (_needsCode || _advanced)) ...[
         label(_needsCode ? 'Join code' : 'Join code, if you were given one'),
         TextField(controller: _code, focusNode: _codeFocus, autocorrect: false, enableSuggestions: false, onSubmitted: (_) => _go()),
-        const SizedBox(height: 7),
+        const SizedBox(height: s8),
         Text('The person who invited you has it. It keeps strangers out.', style: x.bodySmall),
       ],
       if (_advanced) ...[
         label('Server address'),
         TextField(controller: _relay, autocorrect: false, keyboardType: TextInputType.url, decoration: const InputDecoration(hintText: 'chat.example.com')),
-        const SizedBox(height: 7),
+        const SizedBox(height: s8),
         Text('The computer that passes messages between people. Everyone you chat with must use the same one.', style: x.bodySmall),
       ],
       if (!_advanced && _start != defaultRelay)
-        Padding(padding: const EdgeInsets.only(top: 16), child: Text('You will join the server at ${parseRelay(_start)!.host}, like ${widget.invitedBy!.name.isEmpty ? 'the person who invited you' : widget.invitedBy!.name}.', style: x.bodySmall)),
-      if (_error != null) Padding(padding: const EdgeInsets.only(top: 16), child: Text(_error!, style: x.bodyMedium!.copyWith(color: t.danger))),
-      const SizedBox(height: 24),
+        Padding(padding: const EdgeInsets.only(top: s16), child: Text('You will join the server at ${parseRelay(_start)!.host}, like ${widget.invitedBy!.name.isEmpty ? 'the person who invited you' : widget.invitedBy!.name}.', style: x.bodySmall)),
+      if (_error != null) Padding(padding: const EdgeInsets.only(top: s16), child: Text(_error!, style: x.bodyMedium!.copyWith(color: t.danger))),
+      const SizedBox(height: s24),
       FilledButton(onPressed: _busy ? null : _go, child: Text(_busy ? 'Setting up…' : (widget.restore ? 'Restore' : 'Create account'))),
       if (_away) ...[
-        const SizedBox(height: 10),
+        const SizedBox(height: s8),
         OutlinedButton(onPressed: _busy ? null : () => _go(later: true), child: const Text('Start without internet')),
-        const SizedBox(height: 8),
+        const SizedBox(height: s8),
         Text('You can chat with people nearby right away. The rest starts once you are online, where you may need a join code.', textAlign: TextAlign.center, style: x.bodySmall!.copyWith(color: t.quiet)),
       ],
       if (!_advanced) TextButton(onPressed: () => setState(() => _advanced = true), style: TextButton.styleFrom(foregroundColor: t.quiet), child: const Text('Use a different server')),
@@ -409,18 +409,18 @@ class _LinkThisState extends State<LinkThis> {
     final x = Theme.of(context).textTheme, t = Tone.of(context);
     return _Frame(back: true, children: [
       Text(kIsWeb ? 'Link this browser' : 'Link this device', style: x.headlineSmall),
-      const SizedBox(height: 8),
+      const SizedBox(height: s8),
       Text('This uses the account you already have. On your phone:', style: x.bodyMedium!.copyWith(color: t.quiet)),
-      const SizedBox(height: 14),
+      const SizedBox(height: s16),
       for (final (i, s) in const ['Open Tacitly, then Settings', 'Tap Linked devices, then Link a device', 'Point the camera at this code'].indexed)
         Padding(
-          padding: const EdgeInsets.only(bottom: 8),
+          padding: const EdgeInsets.only(bottom: s8),
           child: Row(children: [SizedBox(width: 22, child: Text('${i + 1}', style: x.labelLarge!.copyWith(color: t.quiet))), Expanded(child: Text(s, style: x.bodyMedium))]),
         ),
-      const SizedBox(height: 24),
+      const SizedBox(height: s24),
       if (_code == null) ...[
         TextField(controller: _relay, autocorrect: false, decoration: const InputDecoration(hintText: 'Server address')),
-        const SizedBox(height: 12),
+        const SizedBox(height: s12),
         FilledButton(onPressed: _start, child: const Text('Show code')),
       ] else
         QrCard(_code!),
@@ -436,8 +436,8 @@ class QrCard extends StatelessWidget {
   Widget build(BuildContext context) => Center(
     child: Container(
       constraints: const BoxConstraints(maxWidth: 264),
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: Tone.of(context).line)),
+      padding: const EdgeInsets.all(s16),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(r20), border: Border.all(color: Tone.of(context).line)),
       child: QrImageView(
         data: data, padding: EdgeInsets.zero, semanticsLabel: 'QR code', //
         eyeStyle: const QrEyeStyle(eyeShape: QrEyeShape.square, color: Colors.black),

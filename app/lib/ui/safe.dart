@@ -27,25 +27,25 @@ class SafeCard extends StatelessWidget {
         ColoredBox(
           color: c.back,
           child: Padding(
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.all(s16),
             child: Row(children: [
-              Icon(help ? LucideIcons.lifeBuoy : LucideIcons.shieldCheck, size: 26, color: c.front),
-              const SizedBox(width: 12),
+              Icon(help ? LucideIcons.lifeBuoy : LucideIcons.shieldCheck, size: i24, color: c.front),
+              const SizedBox(width: s12),
               Expanded(child: Text(help ? 'I need help' : 'I’m safe', style: x.titleMedium!.copyWith(color: c.front))),
             ]),
           ),
         ),
         Padding(
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.all(s16),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             if (m.text.isNotEmpty) Text(m.text, style: x.bodyLarge),
-            if (m.text.isNotEmpty) const SizedBox(height: 8),
+            if (m.text.isNotEmpty) const SizedBox(height: s8),
             Text([?at, if (at != null && acc > 0) 'within ${acc < 1000 ? '$acc m' : '${(acc / 1000).round()} km'}', if (b['bat'] != null) 'Battery ${b['bat']}%', if (at == null && b['bat'] == null) 'No place given'].join('\n'), style: x.bodySmall),
             if (at != null) ...[
-              const SizedBox(height: 12),
+              const SizedBox(height: s12),
               // Looking at a map tells whoever makes the map. So only on request.
               OutlinedButton.icon(
-                icon: Icon(isAndroid ? LucideIcons.map : LucideIcons.copy, size: 16), label: Text(isAndroid ? 'Open in maps' : 'Copy the place'),
+                icon: Icon(isAndroid ? LucideIcons.map : LucideIcons.copy, size: i16), label: Text(isAndroid ? 'Open in maps' : 'Copy the place'),
                 onPressed: () => isAndroid ? attempt(context, () => launchUrl(Uri.parse('geo:${b['la']},${b['lo']}?q=${b['la']},${b['lo']}'), mode: LaunchMode.externalApplication)) : copyText(context, at, 'Copied'),
               ),
             ],
@@ -117,7 +117,7 @@ class _CheckInState extends State<CheckIn> {
         button: true, selected: on, label: label, excludeSemantics: true, onTap: () => setState(() => _help = help), //
         child: Material(
           color: on ? c.back : t.raised,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: BorderSide(color: on ? c.front : t.line, width: on ? 1.5 : 1)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(r20), side: BorderSide(color: on ? c.front : t.line, width: on ? 1.5 : 1)),
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: () {
@@ -125,10 +125,10 @@ class _CheckInState extends State<CheckIn> {
               setState(() => _help = help);
             },
             child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 8),
+              padding: const EdgeInsets.symmetric(vertical: s24, horizontal: s8),
               child: Column(children: [
-                Icon(icon, size: 34, color: on ? c.front : t.quiet),
-                const SizedBox(height: 10),
+                Icon(icon, size: i32, color: on ? c.front : t.quiet),
+                const SizedBox(height: s8),
                 Text(label, textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleMedium!.copyWith(color: on ? c.front : t.ink)),
               ]),
             ),
@@ -141,11 +141,11 @@ class _CheckInState extends State<CheckIn> {
   @override
   Widget build(BuildContext context) => Panel(title: 'Check in', children: [
     Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-      child: Row(children: [_side(false, LucideIcons.shieldCheck, 'I’m safe'), const SizedBox(width: 12), _side(true, LucideIcons.lifeBuoy, 'I need help')]),
+      padding: const EdgeInsets.fromLTRB(s16, 0, s16, s16),
+      child: Row(children: [_side(false, LucideIcons.shieldCheck, 'I’m safe'), const SizedBox(width: s12), _side(true, LucideIcons.lifeBuoy, 'I need help')]),
     ),
     Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+      padding: const EdgeInsets.fromLTRB(s16, 0, s16, s16),
       child: TextField(controller: _note, maxLength: 200, decoration: const InputDecoration(hintText: 'Add a note, if you like', counterText: '')),
     ),
     Live(
@@ -158,17 +158,17 @@ class _CheckInState extends State<CheckIn> {
               SwitchListTile(secondary: const Patch(LucideIcons.mapPin, 344), title: const Text('Say where I am'), value: _where, onChanged: (v) => setState(() => _where = v)),
             ]),
           if (people.isEmpty)
-            Padding(padding: const EdgeInsets.symmetric(horizontal: 20), child: Text('Add someone first, then you can tell them how you are.', style: Theme.of(c).textTheme.bodyMedium))
+            Padding(padding: const EdgeInsets.symmetric(horizontal: s16), child: Text('Add someone first, then you can tell them how you are.', style: Theme.of(c).textTheme.bodyMedium))
           else
             Group(title: 'Who should know', note: 'Remembered for next time.', children: [
               for (final p in people)
                 CheckboxListTile(
-                  value: to.contains(p.uid), secondary: Avatar(p.label, id: p.uid, size: 34), title: Text(p.label), //
+                  value: to.contains(p.uid), secondary: Avatar(p.label, id: p.uid, size: 36), title: Text(p.label), //
                   onChanged: (v) => setState(() => _to = v! ? {...to, p.uid} : ({...to}..remove(p.uid))),
                 ),
             ]),
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
+            padding: const EdgeInsets.symmetric(horizontal: s16),
             child: FilledButton(
               style: _help ? FilledButton.styleFrom(backgroundColor: Tone.of(c).danger, foregroundColor: Colors.white) : null,
               onPressed: to.isEmpty || _busy ? null : () => _send(to),
@@ -176,7 +176,7 @@ class _CheckInState extends State<CheckIn> {
             ),
           ),
           if (_help)
-            Padding(padding: const EdgeInsets.fromLTRB(20, 12, 20, 0), child: Text('This tells the people you chose. It does not call the emergency services.', textAlign: TextAlign.center, style: Theme.of(c).textTheme.bodySmall)),
+            Padding(padding: const EdgeInsets.fromLTRB(s16, s12, s16, 0), child: Text('This tells the people you chose. It does not call the emergency services.', textAlign: TextAlign.center, style: Theme.of(c).textTheme.bodySmall)),
         ]);
       },
     ),

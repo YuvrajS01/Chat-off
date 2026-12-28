@@ -125,8 +125,8 @@ class _TacitlyAppState extends State<TacitlyApp> {
     listenable: Listenable.merge([App.i.themeMode, App.i.accent, App.i.textSize, App.i.contrast, App.i.still, if (kIsWeb) App.i.unread]),
     builder: (_, _) => MaterialApp(
     themeMode: App.i.themeMode.value, title: kIsWeb && App.i.unread.value > 0 ? '(${App.i.unread.value}) Tacitly' : 'Tacitly', navigatorKey: navigator, debugShowCheckedModeBanner: false, //
-    theme: buildTheme(Brightness.light, App.i.accent.value, strong: App.i.contrast.value), darkTheme: buildTheme(Brightness.dark, App.i.accent.value, strong: App.i.contrast.value), //
-    highContrastTheme: buildTheme(Brightness.light, App.i.accent.value, strong: true), highContrastDarkTheme: buildTheme(Brightness.dark, App.i.accent.value, strong: true),
+    theme: buildTheme(Brightness.light, App.i.accent.value, strong: App.i.contrast.value, dense: isDense(context)), darkTheme: buildTheme(Brightness.dark, App.i.accent.value, strong: App.i.contrast.value, dense: isDense(context)), //
+    highContrastTheme: buildTheme(Brightness.light, App.i.accent.value, strong: true, dense: isDense(context)), highContrastDarkTheme: buildTheme(Brightness.dark, App.i.accent.value, strong: true, dense: isDense(context)),
     // See [Reveal], which does it instead.
     themeAnimationDuration: Duration.zero,
     // Menus open where the pointer last was.
@@ -156,7 +156,7 @@ class _Failed extends StatelessWidget {
     home: Scaffold(
       body: Center(
         child: Padding(
-          padding: const EdgeInsets.all(32),
+          padding: const EdgeInsets.all(s32),
           child: Text('Tacitly could not open its storage.\n\n$why', textAlign: TextAlign.center),
         ),
       ),

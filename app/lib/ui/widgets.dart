@@ -227,7 +227,7 @@ class Tick extends StatelessWidget {
 
 /// A small round icon button.
 class Tool extends StatelessWidget {
-  const Tool(this.tip, this.icon, this.onTap, {super.key, this.solid = false, this.size = 40, this.color, this.onHold});
+  const Tool(this.tip, this.icon, this.onTap, {super.key, this.solid = false, this.size, this.color, this.onHold});
 
   /// More, when held or right-clicked. Takes the place of the tooltip.
   final VoidCallback? onHold;
@@ -235,11 +235,13 @@ class Tool extends StatelessWidget {
   final IconData icon;
   final VoidCallback onTap;
   final bool solid;
-  final double size;
+
+  /// Only for one that fills a shape. Others follow [control].
+  final double? size;
   final Color? color;
   @override
   Widget build(BuildContext context) {
-    final t = Tone.of(context), hold = onHold;
+    final t = Tone.of(context), hold = onHold, size = this.size ?? control(context);
     void place() {
       // Keyboards and screen readers press without a pointer, so a menu
       // this opens belongs under the button either way.
@@ -253,7 +255,7 @@ class Tool extends StatelessWidget {
         place();
         onTap();
       },
-      icon: Icon(icon, size: size < 34 ? 16 : 19), //
+      icon: Icon(icon, size: i20), //
       style: IconButton.styleFrom(
         fixedSize: Size.square(size), minimumSize: Size.square(size), padding: EdgeInsets.zero, tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         backgroundColor: solid ? t.main : Colors.transparent, foregroundColor: solid ? t.onMain : (color ?? t.quiet), shape: const CircleBorder(),
@@ -284,24 +286,13 @@ class Keycap extends StatelessWidget {
     final t = Tone.of(context);
     return ExcludeSemantics(
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
-        decoration: BoxDecoration(color: t.raised, borderRadius: BorderRadius.circular(5), border: Border.all(color: t.line)),
-        child: Text(text, style: Theme.of(context).textTheme.labelSmall!.copyWith(fontSize: 11, height: 1)),
+        padding: const EdgeInsets.symmetric(horizontal: s4, vertical: s2),
+        decoration: BoxDecoration(color: t.raised, borderRadius: BorderRadius.circular(r4), border: Border.all(color: t.line)),
+        child: Text(text, style: Theme.of(context).textTheme.labelSmall),
       ),
     );
   }
 }
-
-/// How much room a page has when others stand beside it.
-class Pane extends InheritedWidget {
-  const Pane({super.key, required this.width, required super.child});
-  final double width;
-  static double of(BuildContext c) => c.dependOnInheritedWidgetOfExactType<Pane>()?.width ?? MediaQuery.sizeOf(c).width;
-  @override
-  bool updateShouldNotify(Pane o) => o.width != width;
-}
-
-bool isWide(BuildContext c) => MediaQuery.sizeOf(c).width >= 840;
 
 /// Where the last click or touch was, for placing menus.
 Offset lastPointer = Offset.zero;
@@ -325,14 +316,14 @@ class Patch extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = Tone.of(context).hue(hue);
-    return Container(width: 32, height: 32, decoration: BoxDecoration(color: c.back, borderRadius: BorderRadius.circular(10)), child: Icon(icon, size: 17, color: c.front));
+    return Container(width: 32, height: 32, decoration: BoxDecoration(color: c.back, borderRadius: BorderRadius.circular(r8)), child: Icon(icon, size: i16, color: c.front));
   }
 }
 
 /// Something small to choose from: beside the pointer on a large screen, at
 /// the bottom within thumb's reach on a phone. [lift] keeps it clear of what is
 /// under the pointer.
-Future<T?> popover<T>(BuildContext c, WidgetBuilder content, {double width = 252, EdgeInsets padding = const EdgeInsets.only(top: 4), double lift = 0}) {
+Future<T?> popover<T>(BuildContext c, WidgetBuilder content, {double? width, EdgeInsets padding = const EdgeInsets.only(top: s4), double lift = 0}) {
   if (!isWide(c)) {
     return showModalBottomSheet<T>(
       context: c, isScrollControlled: true, useSafeArea: true, showDragHandle: false, backgroundColor: Colors.transparent, elevation: 0, //
@@ -348,8 +339,8 @@ Future<T?> popover<T>(BuildContext c, WidgetBuilder content, {double width = 252
       child: Material(
         type: MaterialType.transparency,
         child: Container(
-          width: width, padding: padding, //
-          clipBehavior: Clip.antiAlias, decoration: BoxDecoration(color: Tone.of(c).raised, borderRadius: BorderRadius.circular(16), border: Border.all(color: Tone.of(c).line), boxShadow: Tone.of(c).shadow),
+          width: width ?? (isDense(c) ? 256 : 320), padding: padding, //
+          clipBehavior: Clip.antiAlias, decoration: BoxDecoration(color: Tone.of(c).raised, borderRadius: BorderRadius.circular(r16), border: Border.all(color: Tone.of(c).line), boxShadow: Tone.of(c).shadow),
           child: content(c),
         ),
       ),
@@ -365,12 +356,12 @@ class _Sheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Tone.of(context), q = MediaQuery.of(context);
     return Padding(
-      padding: EdgeInsets.fromLTRB(10, 10, 10, 10 + max(q.viewInsets.bottom, q.padding.bottom)),
+      padding: EdgeInsets.fromLTRB(s8, s8, s8, s8 + max(q.viewInsets.bottom, q.padding.bottom)),
       child: Material(
         color: t.raised, clipBehavior: Clip.antiAlias, //
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28), side: BorderSide(color: t.line)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(r24), side: BorderSide(color: t.line)),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Container(width: 36, height: 4, margin: const EdgeInsets.only(top: 9, bottom: 9), decoration: BoxDecoration(color: t.line, borderRadius: BorderRadius.circular(2))),
+          Container(width: 36, height: 4, margin: const EdgeInsets.only(top: s8, bottom: s8), decoration: BoxDecoration(color: t.line, borderRadius: BorderRadius.circular(full))),
           Flexible(child: child),
         ]),
       ),
@@ -382,9 +373,9 @@ class _Sheet extends StatelessWidget {
 Future<T?> pickTile<T>(BuildContext c, List<Pick<T>> options) => popover<T>(c, (c) {
   final t = Tone.of(c), x = Theme.of(c).textTheme;
   return SingleChildScrollView(
-    padding: const EdgeInsets.fromLTRB(12, 8, 12, 16),
+    padding: const EdgeInsets.fromLTRB(s8, s8, s8, s16),
     child: LayoutBuilder(
-      builder: (c, k) => Wrap(runSpacing: 16, children: [
+      builder: (c, k) => Wrap(runSpacing: s16, children: [
         for (final o in options)
           SizedBox(
             // Full rows, where the number allows it.
@@ -395,9 +386,9 @@ Future<T?> pickTile<T>(BuildContext c, List<Pick<T>> options) => popover<T>(c, (
                 behavior: HitTestBehavior.opaque,
                 onTap: () => Navigator.pop(c, o.value),
                 child: Column(children: [
-                  Container(width: 54, height: 54, decoration: BoxDecoration(color: o.hue == null ? t.fill : t.hue(o.hue!).back, shape: BoxShape.circle), child: Icon(o.icon, size: 22, color: o.hue == null ? t.ink : t.hue(o.hue!).front)),
-                  const SizedBox(height: 8),
-                  Padding(padding: const EdgeInsets.symmetric(horizontal: 2), child: Text(o.label, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: x.labelMedium)),
+                  Container(width: 56, height: 56, decoration: BoxDecoration(color: o.hue == null ? t.fill : t.hue(o.hue!).back, shape: BoxShape.circle), child: Icon(o.icon, size: i24, color: o.hue == null ? t.ink : t.hue(o.hue!).front)),
+                  const SizedBox(height: s8),
+                  Padding(padding: const EdgeInsets.symmetric(horizontal: s2), child: Text(o.label, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: x.labelMedium)),
                 ]),
               )),
             ),
@@ -413,26 +404,26 @@ void feel() => unawaited(HapticFeedback.selectionClick());
 /// One menu for everything: beside the pointer on a large screen, at the
 /// bottom within thumb's reach on a phone.
 Future<T?> pickOne<T>(BuildContext c, List<Pick<T>> options, {Widget Function(BuildContext)? header}) {
-  final wide = isWide(c);
+  final wide = isDense(c);
   Widget list(BuildContext c) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-    if (header != null) ...[header(c), const Divider(), const SizedBox(height: 4)],
+    if (header != null) ...[header(c), const Divider(), const SizedBox(height: s4)],
     for (final o in options)
       Padding(
-        padding: EdgeInsets.symmetric(horizontal: wide ? 4 : 8),
+        padding: EdgeInsets.symmetric(horizontal: wide ? s4 : s8),
         child: InkWell(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(r12),
           onTap: () => Navigator.pop(c, o.value),
           child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: wide ? 10 : 14, vertical: wide ? 9 : 14),
+            padding: EdgeInsets.symmetric(horizontal: wide ? s12 : s16, vertical: wide ? s8 : s12),
             child: Row(children: [
-              Icon(o.icon, size: wide ? 16 : 20, color: o.danger ? Tone.of(c).danger : Tone.of(c).quiet),
-              SizedBox(width: wide ? 10 : 16),
+              Icon(o.icon, size: wide ? i16 : i20, color: o.danger ? Tone.of(c).danger : Tone.of(c).quiet),
+              SizedBox(width: wide ? s8 : s16),
               Expanded(child: Text(o.label, style: (wide ? Theme.of(c).textTheme.bodyMedium! : Theme.of(c).textTheme.bodyLarge!).copyWith(color: o.danger ? Tone.of(c).danger : null))),
             ]),
           ),
         ),
       ),
-    SizedBox(height: wide ? 4 : 12),
+    SizedBox(height: wide ? s4 : s12),
   ]);
   // Large text can make it taller than the screen.
   return popover<T>(c, (c) => SingleChildScrollView(child: list(c)));
@@ -454,26 +445,37 @@ class _Beside extends SingleChildLayoutDelegate {
 
 /// One of a few choices in a row, such as a filter.
 class Pill extends StatelessWidget {
-  const Pill(this.label, {super.key, required this.on, required this.onTap, this.small = false});
+  const Pill(this.label, {super.key, required this.on, required this.onTap});
   final String label;
-  final bool on, small;
+  final bool on;
   final VoidCallback onTap;
   @override
   Widget build(BuildContext context) {
     final t = Tone.of(context), x = Theme.of(context).textTheme;
     return Semantics(
       button: true, selected: on, label: label, excludeSemantics: true, onTap: onTap, //
-      child: Material(
+      // Easy to hit above and below its edge too.
+      child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: onTap, child: ConstrainedBox(constraints: BoxConstraints(minHeight: control(context), minWidth: control(context)), child: Center(widthFactor: 1, heightFactor: 1, child: Material(
         color: on ? t.ink : Colors.transparent,
         shape: StadiumBorder(side: BorderSide(color: on ? t.ink : t.line)),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: onTap,
-          child: Padding(padding: EdgeInsets.symmetric(horizontal: small ? 11 : 14, vertical: small ? 5 : 8), child: Text(label, style: x.labelMedium!.copyWith(color: on ? t.paper : t.quiet))),
+          child: Padding(padding: const EdgeInsets.symmetric(horizontal: s12, vertical: s8), child: Text(label, style: x.labelMedium!.copyWith(color: on ? t.paper : t.quiet))),
         ),
-      ),
+      )))),
     );
   }
+}
+
+/// Moves to a new size, or takes it at once for those who asked for less motion.
+class Resize extends StatelessWidget {
+  const Resize({super.key, required this.child, this.time = const Duration(milliseconds: 140), this.from = Alignment.topCenter});
+  final Widget child;
+  final Duration time;
+  final Alignment from;
+  @override
+  Widget build(BuildContext context) => MediaQuery.disableAnimationsOf(context) ? child : AnimatedSize(duration: time, curve: Curves.easeOutCubic, alignment: from, child: child);
 }
 
 /// A large button with its name under it, for the few main things on a page.
@@ -487,20 +489,47 @@ class Quick extends StatelessWidget {
     final t = Tone.of(context);
     return Squish(to: .94, child: Material(
       color: t.raised,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: t.line)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(r20), side: BorderSide(color: t.line)),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12),
+          padding: const EdgeInsets.symmetric(vertical: s12),
           child: Column(children: [
-            Icon(icon, size: 19, color: t.ink), const SizedBox(height: 7), //
-            Padding(padding: const EdgeInsets.symmetric(horizontal: 6), child: FittedBox(fit: BoxFit.scaleDown, child: Text(label, style: Theme.of(context).textTheme.labelMedium))),
+            Icon(icon, size: i20, color: t.ink), const SizedBox(height: s8), //
+            Padding(padding: const EdgeInsets.symmetric(horizontal: s4), child: FittedBox(fit: BoxFit.scaleDown, child: Text(label, style: Theme.of(context).textTheme.labelMedium))),
           ]),
         ),
       ),
     ));
   }
+}
+
+/// A field to search with. Looks the same wherever there is one.
+InputDecoration findBox(BuildContext c, String hint, {VoidCallback? onClear}) {
+  final t = Tone.of(c);
+  OutlineInputBorder edge(Color c) => OutlineInputBorder(borderRadius: BorderRadius.circular(full), borderSide: BorderSide(color: c));
+  return InputDecoration(
+    hintText: hint, fillColor: t.fill, enabledBorder: edge(t.fill), border: edge(t.fill), focusedBorder: edge(t.signal), //
+    prefixIcon: Padding(padding: const EdgeInsets.only(left: s16, right: s8), child: Icon(LucideIcons.search, size: i20, color: t.quiet)), prefixIconConstraints: const BoxConstraints(),
+    suffixIcon: onClear == null ? null : Tool('Clear', LucideIcons.x, onClear), suffixIconConstraints: const BoxConstraints(),
+  );
+}
+
+/// The way on from the bottom of a card.
+class Foot extends StatelessWidget {
+  const Foot({super.key, required this.onTap, this.inset = s16, required this.children});
+  final VoidCallback? onTap;
+  final double inset;
+  final List<Widget> children;
+  @override
+  Widget build(BuildContext context) => InkWell(
+    onTap: onTap,
+    child: ConstrainedBox(
+      constraints: BoxConstraints(minHeight: control(context)),
+      child: Padding(padding: EdgeInsets.symmetric(horizontal: inset, vertical: s8), child: Row(children: children)),
+    ),
+  );
 }
 
 /// A card in a chat. What is pressed on it lights up within its own corners.
@@ -513,7 +542,7 @@ class Paper extends StatelessWidget {
     final t = Tone.of(context);
     return SizedBox(
       width: width,
-      child: Material(color: t.raised, clipBehavior: Clip.antiAlias, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: t.line)), child: child),
+      child: Material(color: t.raised, clipBehavior: Clip.antiAlias, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(r20), side: BorderSide(color: t.line)), child: child),
     );
   }
 }
@@ -527,18 +556,18 @@ class Group extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Tone.of(context), x = Theme.of(context).textTheme;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+      padding: EdgeInsets.fromLTRB(margin(context), 0, margin(context), s24),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        if (title != null) Padding(padding: const EdgeInsets.fromLTRB(4, 0, 4, 9), child: Semantics(header: true, child: Text(title!, style: x.labelLarge))),
+        if (title != null) Padding(padding: const EdgeInsets.only(bottom: s8), child: Semantics(header: true, child: Text(title!, style: x.labelLarge))),
         Material(
           color: t.raised,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: t.line)),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(r20), side: BorderSide(color: t.line)),
           clipBehavior: Clip.antiAlias,
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             for (final (i, w) in children.indexed) ...[if (i > 0) const Divider(), w],
           ]),
         ),
-        if (note != null) Padding(padding: const EdgeInsets.fromLTRB(4, 9, 4, 0), child: Text(note!, style: x.bodySmall)),
+        if (note != null) Padding(padding: const EdgeInsets.only(top: s8), child: Text(note!, style: x.bodySmall)),
       ]),
     );
   }
@@ -548,29 +577,32 @@ class Group extends StatelessWidget {
 /// only when there is a page to go back to.
 PreferredSizeWidget panelBar(BuildContext c, String title, {List<Widget> actions = const [], PreferredSizeWidget? below, bool leave = true}) {
   final route = ModalRoute.of(c), window = route is _WindowRoute && isWide(c), first = window && !route.inner, t = Tone.of(c);
-  final tools = [...actions, if (window) Tool('Close', LucideIcons.x, () => _WindowRoute.closeAll(c), size: 38, color: t.ink)];
+  final tools = [...actions, if (window) Tool('Close', LucideIcons.x, () => _WindowRoute.closeAll(c), color: t.ink)];
   return glassBar(below: below, [
     if (leave && !first && (route?.impliesAppBarDismissal ?? false)) ...[
-      Glass(child: Tool('Back', LucideIcons.arrowLeft, () => Navigator.maybePop(c), size: 44, color: t.ink)),
-      const SizedBox(width: 8),
+      Glass(child: Tool('Back', LucideIcons.arrowLeft, () => Navigator.maybePop(c), size: reach, color: t.ink)),
+      const SizedBox(width: s8),
     ],
     Expanded(
       child: Align(
         alignment: Alignment.centerLeft,
         child: SizedBox(
-          height: 44,
+          height: reach,
           child: Glass(
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 18),
+              padding: const EdgeInsets.symmetric(horizontal: s16),
               child: Center(widthFactor: 1, child: Semantics(header: true, namesRoute: true, child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(c).textTheme.titleMedium))),
             ),
           ),
         ),
       ),
     ),
-    if (tools.isNotEmpty) ...[const SizedBox(width: 8), Glass(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: Row(mainAxisSize: MainAxisSize.min, children: tools)))],
+    if (tools.isNotEmpty) ...[const SizedBox(width: s8), toolGroup(c, tools)],
   ]);
 }
+
+/// Buttons side by side on one piece of glass.
+Widget toolGroup(BuildContext c, List<Widget> tools) => Glass(child: Padding(padding: EdgeInsets.symmetric(horizontal: isDense(c) ? s4 : 0), child: Row(mainAxisSize: MainAxisSize.min, children: tools)));
 
 /// A page whose contents run behind its bar. [view] gets the room to leave
 /// around them.
@@ -606,11 +638,11 @@ class Notice extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Tone.of(context), x = Theme.of(context).textTheme;
     return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(color: t.raised, borderRadius: BorderRadius.circular(18), border: Border.all(color: t.line)),
+      padding: const EdgeInsets.all(s16),
+      decoration: BoxDecoration(color: t.raised, borderRadius: BorderRadius.circular(r20), border: Border.all(color: t.line)),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Padding(padding: const EdgeInsets.only(top: 1), child: Icon(icon, size: 17, color: t.quiet)),
-        const SizedBox(width: 11),
+        Padding(padding: const EdgeInsets.only(top: s2), child: Icon(icon, size: i16, color: t.quiet)),
+        const SizedBox(width: s12),
         Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(text, style: x.bodySmall!.copyWith(color: t.ink)), ...children])),
       ]),
     );
@@ -628,11 +660,11 @@ class Panel extends StatelessWidget {
   final VoidCallback? onClose;
   @override
   Widget build(BuildContext context) => UnderBar(
-    bar: panelBar(context, title, leave: onClose == null, actions: [...?actions, if (onClose != null) Tool('Close', LucideIcons.x, onClose!, size: 38, color: Tone.of(context).ink)]),
+    bar: panelBar(context, title, leave: onClose == null, actions: [...?actions, if (onClose != null) Tool('Close', LucideIcons.x, onClose!, color: Tone.of(context).ink)]),
     view: (c, room) => Center(
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 600),
-        child: ListView(padding: room + const EdgeInsets.only(top: 14, bottom: 32), children: children),
+        constraints: const BoxConstraints(maxWidth: readWidth),
+        child: Pane(width: min(Pane.of(context), readWidth), child: ListView(padding: room + const EdgeInsets.only(top: s16, bottom: s32), children: children)),
       ),
     ),
   );
@@ -716,15 +748,15 @@ class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
                 liveRegion: true,
                 child: Container(
                   constraints: const BoxConstraints(maxWidth: 400),
-                  padding: widget.undo == null ? const EdgeInsets.symmetric(horizontal: 16, vertical: 11) : const EdgeInsets.fromLTRB(16, 2, 4, 2),
-                  decoration: BoxDecoration(color: t.ink, borderRadius: BorderRadius.circular(12), boxShadow: t.shadow),
+                  padding: widget.undo == null ? const EdgeInsets.symmetric(horizontal: s16, vertical: s12) : const EdgeInsets.fromLTRB(s16, s2, s4, s2),
+                  decoration: BoxDecoration(color: t.ink, borderRadius: BorderRadius.circular(r12), boxShadow: t.shadow),
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
                     Flexible(child: Text(widget.text, textAlign: TextAlign.center, style: style)),
                     if (widget.undo != null)
                       Padding(
-                        padding: const EdgeInsets.only(left: 8),
+                        padding: const EdgeInsets.only(left: s8),
                         child: TextButton(
-                          style: TextButton.styleFrom(foregroundColor: t.paper, minimumSize: const Size(48, 40), textStyle: style.copyWith(fontWeight: FontWeight.w600)),
+                          style: TextButton.styleFrom(foregroundColor: t.paper, minimumSize: const Size(s48, reach), textStyle: style.copyWith(fontWeight: FontWeight.w600)),
                           onPressed: () {
                             widget.undo!();
                             widget.done();
@@ -790,7 +822,7 @@ Future<String?> askText(BuildContext c, {required String title, String initial =
       content: SizedBox(
         width: 420,
         child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          if (note != null) Padding(padding: const EdgeInsets.only(bottom: 14), child: Text(note)),
+          if (note != null) Padding(padding: const EdgeInsets.only(bottom: s16), child: Text(note)),
           TextField(controller: t, autofocus: true, maxLength: max, maxLines: lines, minLines: 1, decoration: InputDecoration(counterText: '', hintText: hint), onSubmitted: lines == 1 ? (v) => Navigator.pop(c, v.trim()) : null),
         ]),
       ),
@@ -833,10 +865,10 @@ class _WindowRoute<T> extends PopupRoute<T> {
     return Stack(alignment: Alignment.center, children: [
       Positioned.fill(child: GestureDetector(excludeFromSemantics: true, behavior: HitTestBehavior.opaque, onTap: () => closeAll(c))),
       Container(
-        width: 560, height: (h - 64).clamp(0, 700), clipBehavior: Clip.antiAlias, //
-        decoration: BoxDecoration(color: t.paper, borderRadius: BorderRadius.circular(26), boxShadow: inner ? null : t.shadow),
-        foregroundDecoration: BoxDecoration(borderRadius: BorderRadius.circular(26), border: Border.all(color: t.line)),
-        child: MediaQuery.removePadding(context: c, removeTop: true, removeBottom: true, child: page),
+        width: windowWidth, height: (h - s64).clamp(0, 700), clipBehavior: Clip.antiAlias, //
+        decoration: BoxDecoration(color: t.paper, borderRadius: BorderRadius.circular(r24), boxShadow: inner ? null : t.shadow),
+        foregroundDecoration: BoxDecoration(borderRadius: BorderRadius.circular(r24), border: Border.all(color: t.line)),
+        child: MediaQuery.removePadding(context: c, removeTop: true, removeBottom: true, child: Pane(width: windowWidth, child: page)),
       ),
     ]);
   });

@@ -112,16 +112,13 @@ class _HelpState extends State<Help> {
     ];
     return Panel(title: 'How Tacitly works', children: [
       Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+        padding: const EdgeInsets.fromLTRB(s16, 0, s16, s24),
         child: TextField(
           controller: _find, onChanged: (_) => setState(() {}), //
-          decoration: InputDecoration(
-            hintText: 'Search for an answer', prefixIcon: Icon(LucideIcons.search, size: 16, color: t.quiet), prefixIconConstraints: const BoxConstraints(minWidth: 38), //
-            suffixIcon: words.isEmpty ? null : Tool('Clear', LucideIcons.x, () => setState(_find.clear), size: 32),
-          ),
+          decoration: findBox(context, 'Search for an answer', onClear: words.isEmpty ? null : () => setState(_find.clear)),
         ),
       ),
-      if (shown.isEmpty) Padding(padding: const EdgeInsets.fromLTRB(28, 8, 28, 28), child: Text('Nothing about that here. Try another word.', textAlign: TextAlign.center, style: x.bodyMedium!.copyWith(color: t.quiet))),
+      if (shown.isEmpty) Padding(padding: const EdgeInsets.fromLTRB(s24, s8, s24, s24), child: Text('Nothing about that here. Try another word.', textAlign: TextAlign.center, style: x.bodyMedium!.copyWith(color: t.quiet))),
       for (final (title, items) in shown)
         Group(title: title, children: [
           for (final (icon, q, a) in items)
@@ -130,16 +127,16 @@ class _HelpState extends State<Help> {
               data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
               key: ValueKey(q),
               child: ExpansionTile(
-                leading: Icon(icon, size: 18), iconColor: t.quiet, collapsedIconColor: t.quiet, textColor: t.ink, //
+                leading: Icon(icon, size: i20), iconColor: t.quiet, collapsedIconColor: t.quiet, textColor: t.ink, //
                 title: Text(q),
-                childrenPadding: const EdgeInsets.fromLTRB(50, 0, 20, 18),
+                childrenPadding: const EdgeInsets.fromLTRB(s48, 0, s16, s16),
                 expandedCrossAxisAlignment: CrossAxisAlignment.start,
-                children: [Text(a, style: x.bodyMedium!.copyWith(color: t.quiet, height: 1.5))],
+                children: [Text(a, style: x.bodyMedium!.copyWith(color: t.quiet))],
               ),
             ),
         ]),
       Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20),
+        padding: const EdgeInsets.symmetric(horizontal: s16),
         child: Text('You are using the server at ${App.i.engine.server.host}.', style: x.bodySmall),
       ),
     ]);

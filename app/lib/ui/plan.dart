@@ -18,14 +18,14 @@ class DayTile extends StatelessWidget {
     final t = Tone.of(context), x = Theme.of(context).textTheme, d = DateTime.fromMillisecondsSinceEpoch(ts);
     return ExcludeSemantics(
       child: Container(
-        width: 50, clipBehavior: Clip.antiAlias, //
-        decoration: BoxDecoration(color: t.raised, borderRadius: BorderRadius.circular(13), border: Border.all(color: t.line)),
+        width: s48, clipBehavior: Clip.antiAlias, //
+        decoration: BoxDecoration(color: t.raised, borderRadius: BorderRadius.circular(r12), border: Border.all(color: t.line)),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Container(
-            width: double.infinity, padding: const EdgeInsets.symmetric(vertical: 3), color: over ? t.fill : t.stop, alignment: Alignment.center, //
-            child: Text(monthName(d.month), textScaler: TextScaler.noScaling, style: x.labelSmall!.copyWith(fontSize: 11, fontWeight: FontWeight.w600, color: over ? t.quiet : Colors.white)),
+            width: double.infinity, padding: const EdgeInsets.symmetric(vertical: s2), color: over ? t.fill : t.stop, alignment: Alignment.center, //
+            child: Text(monthName(d.month), textScaler: TextScaler.noScaling, style: x.labelSmall!.copyWith(fontWeight: FontWeight.w600, color: over ? t.quiet : Colors.white)),
           ),
-          Padding(padding: const EdgeInsets.fromLTRB(0, 4, 0, 5), child: Text('${d.day}', textScaler: TextScaler.noScaling, style: x.titleLarge!.copyWith(fontSize: 21, height: 1.15, color: over ? t.quiet : t.ink))),
+          Padding(padding: const EdgeInsets.symmetric(vertical: s4), child: Text('${d.day}', textScaler: TextScaler.noScaling, style: x.titleLarge!.copyWith(color: over ? t.quiet : t.ink))),
         ]),
       ),
     );
@@ -59,39 +59,39 @@ class PlanCard extends StatelessWidget {
     }
 
     return Container(
-      width: width, padding: const EdgeInsets.all(14), //
-      decoration: BoxDecoration(color: t.raised, borderRadius: BorderRadius.circular(18), border: Border.all(color: t.line)),
+      width: width, padding: const EdgeInsets.all(s16), //
+      decoration: BoxDecoration(color: t.raised, borderRadius: BorderRadius.circular(r20), border: Border.all(color: t.line)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           DayTile(m.planned, over: over),
-          const SizedBox(width: 13),
+          const SizedBox(width: s12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(m.text, style: x.titleMedium),
-              const SizedBox(height: 3),
+              const SizedBox(height: s4),
               Text('${whichDay(m.planned)} at ${clock(m.planned)}', style: x.bodySmall!.copyWith(color: t.ink)),
               if (m.place.isNotEmpty) Text(m.place, style: x.bodySmall),
-              const SizedBox(height: 2),
+              const SizedBox(height: s2),
               Text(over ? 'It is over' : left <= 0 ? 'Happening now' : 'In ${untilWords(left)}', style: x.labelSmall),
             ]),
           ),
         ]),
-        const SizedBox(height: 14),
+        const SizedBox(height: s16),
         Row(children: [
           for (final (i, (icon, label)) in const [(LucideIcons.check, 'Going'), (LucideIcons.circleQuestionMark, 'Maybe'), (LucideIcons.x, 'No')].indexed) ...[
-            if (i > 0) const SizedBox(width: 6),
+            if (i > 0) const SizedBox(width: s8),
             Expanded(child: _Say(icon, label, on: ours == i, onTap: canAnswer && !over ? () => answer(i) : null)),
           ],
         ]),
-        const SizedBox(height: 8),
+        const SizedBox(height: s8),
         InkWell(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(r8),
           onTap: m.votes.isEmpty ? null : onWho,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Container(
+            constraints: BoxConstraints(minHeight: control(context)), padding: const EdgeInsets.symmetric(vertical: s8), //
             child: Row(children: [
-              for (final u in coming.take(5)) Padding(padding: const EdgeInsets.only(right: 3), child: Avatar(u == e.uid ? e.name : names[u] ?? '', id: u, size: 22)),
-              if (coming.isNotEmpty) const SizedBox(width: 5),
+              for (final u in coming.take(5)) Padding(padding: const EdgeInsets.only(right: s4), child: Avatar(u == e.uid ? e.name : names[u] ?? '', id: u, size: 24)),
+              if (coming.isNotEmpty) const SizedBox(width: s4),
               Expanded(child: Text([coming.isEmpty ? 'Nobody yet' : '${coming.length} going', if (maybe > 0) '$maybe maybe'].join(', '), style: x.labelSmall)),
             ]),
           ),
@@ -118,9 +118,9 @@ class _Say extends StatelessWidget {
           color: on ? t.main : t.fill, shape: const StadiumBorder(), clipBehavior: Clip.antiAlias, //
           child: InkWell(
             onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 9),
-              child: FittedBox(fit: BoxFit.scaleDown, child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(icon, size: 14, color: front), const SizedBox(width: 5), Text(label, style: x.labelMedium!.copyWith(color: front))])),
+            child: Container(
+              constraints: BoxConstraints(minHeight: control(context)), alignment: Alignment.center, padding: const EdgeInsets.all(s8), //
+              child: FittedBox(fit: BoxFit.scaleDown, child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(icon, size: i16, color: front), const SizedBox(width: s4), Text(label, style: x.labelMedium!.copyWith(color: front))])),
             ),
           ),
         ),
@@ -187,30 +187,30 @@ class _NewPlanState extends State<NewPlan> {
   @override
   Widget build(BuildContext context) {
     final x = Theme.of(context).textTheme, t = Tone.of(context), ts = _at.millisecondsSinceEpoch;
-    const more = Icon(LucideIcons.chevronRight, size: 17);
+    const more = Icon(LucideIcons.chevronRight, size: i16);
     return Panel(title: 'New plan', children: [
       Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 18),
+        padding: const EdgeInsets.fromLTRB(s16, 0, s16, s16),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text('What', style: x.labelLarge),
-          const SizedBox(height: 8),
+          const SizedBox(height: s8),
           TextField(controller: _what, autofocus: true, maxLength: 300, textInputAction: TextInputAction.next, textCapitalization: TextCapitalization.sentences, decoration: const InputDecoration(hintText: 'Dinner at ours', counterText: '')),
-          const SizedBox(height: 18),
+          const SizedBox(height: s16),
           Text('Where, if you like', style: x.labelLarge),
-          const SizedBox(height: 8),
+          const SizedBox(height: s8),
           TextField(controller: _where, maxLength: 100, textInputAction: TextInputAction.done, textCapitalization: TextCapitalization.sentences, decoration: const InputDecoration(hintText: 'A place or an address', counterText: '')),
         ]),
       ),
       Group(title: 'When', children: [
-        ListTile(leading: const Icon(LucideIcons.calendarDays, size: 18), title: Text(whichDay(ts)), trailing: more, onTap: _pickDay),
-        ListTile(leading: const Icon(LucideIcons.clock, size: 18), title: Text(clock(ts)), trailing: more, onTap: _pickTime),
+        ListTile(leading: const Icon(LucideIcons.calendarDays, size: i20), title: Text(whichDay(ts)), trailing: more, onTap: _pickDay),
+        ListTile(leading: const Icon(LucideIcons.clock, size: i20), title: Text(clock(ts)), trailing: more, onTap: _pickTime),
       ]),
       Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
+        padding: const EdgeInsets.symmetric(horizontal: s16),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          if (_late) Padding(padding: const EdgeInsets.only(bottom: 10), child: Text('That time has passed. Pick a later one.', style: x.bodySmall!.copyWith(color: t.danger))),
+          if (_late) Padding(padding: const EdgeInsets.only(bottom: s8), child: Text('That time has passed. Pick a later one.', style: x.bodySmall!.copyWith(color: t.danger))),
           FilledButton(onPressed: _busy || _late || _what.text.trim().isEmpty ? null : _send, child: Text(_busy ? 'Sending…' : 'Send plan')),
-          const SizedBox(height: 10),
+          const SizedBox(height: s8),
           Text('Whoever says “Going” is reminded an hour before, and so are you.', textAlign: TextAlign.center, style: x.bodySmall),
         ]),
       ),

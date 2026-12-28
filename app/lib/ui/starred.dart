@@ -26,19 +26,19 @@ class Starred extends StatelessWidget {
           if (all.isEmpty) {
             return Center(
               child: Padding(
-                padding: const EdgeInsets.all(32),
+                padding: const EdgeInsets.all(s32),
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  Icon(LucideIcons.star, size: 24, color: t.quiet),
-                  const SizedBox(height: 12),
+                  Icon(LucideIcons.star, size: i24, color: t.quiet),
+                  const SizedBox(height: s12),
                   Text('Nothing starred yet', style: x.titleMedium),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: s4),
                   Text('Hold a message, or right-click it, and choose “Star” to find it here later.', textAlign: TextAlign.center, style: x.bodySmall),
                 ]),
               ),
             );
           }
           return ListView.separated(
-            itemCount: all.length, separatorBuilder: (_, _) => const Divider(), padding: room + const EdgeInsets.only(bottom: 24), //
+            itemCount: all.length, separatorBuilder: (_, _) => const Divider(), padding: room + const EdgeInsets.only(bottom: s24), //
             itemBuilder: (c, i) {
               final m = all[i], who = names[m.sender] ?? '', chat = chats[m.chat];
               // Two buttons, one on the other, so each can be reached by itself.
@@ -48,10 +48,10 @@ class Starred extends StatelessWidget {
                   child: InkWell(
                     onTap: () => openChat(c, m.chat, at: m.id),
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 12, 52, 12),
+                      padding: const EdgeInsets.fromLTRB(s16, s12, s48, s12),
                       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Avatar(m.sender == App.i.engine.uid ? App.i.engine.name : who, id: m.sender, size: 32),
-                        const SizedBox(width: 12),
+                        const SizedBox(width: s12),
                         Expanded(
                           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                             Row(children: [
@@ -59,9 +59,9 @@ class Starred extends StatelessWidget {
                               if (within == null && chat != null && (chat.isGroup || m.sender == App.i.engine.uid))
                                 Flexible(child: Text('  in ${chat.title}', maxLines: 1, overflow: TextOverflow.ellipsis, style: x.labelSmall)),
                             ]),
-                            const SizedBox(height: 4),
+                            const SizedBox(height: s4),
                             Text(m.summary, maxLines: 4, overflow: TextOverflow.ellipsis, style: x.bodyMedium),
-                            const SizedBox(height: 5),
+                            const SizedBox(height: s4),
                             Text('${dayLabel(m.ts)}, ${clock(m.ts)}', style: x.labelSmall),
                           ]),
                         ),
@@ -69,7 +69,7 @@ class Starred extends StatelessWidget {
                     ),
                   ),
                 ),
-                Positioned(top: 12, right: 8, child: Semantics(container: true, child: Tool('Remove star', LucideIcons.starOff, () => attempt(c, () => App.i.engine.setStarred([m.id], false)), size: 36))),
+                Positioned(top: 12, right: 8, child: Semantics(container: true, child: Tool('Remove star', LucideIcons.starOff, () => attempt(c, () => App.i.engine.setStarred([m.id], false))))),
               ]);
             },
           );

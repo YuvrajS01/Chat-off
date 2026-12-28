@@ -10,7 +10,7 @@ import 'theme.dart';
 ///
 /// Turns solid when glass is off, or for people who need stronger contrast.
 class Glass extends StatelessWidget {
-  const Glass({super.key, this.radius = 22, this.focused = false, required this.child});
+  const Glass({super.key, this.radius = full, this.focused = false, required this.child});
   final double radius;
 
   /// Whether what is inside is being written in.
@@ -131,8 +131,9 @@ PreferredSizeWidget glassBar(List<Widget> pieces, {PreferredSizeWidget? below}) 
         bottom: false,
         child: Column(children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-            child: SizedBox(height: 44, child: DefaultTextStyle(style: Theme.of(c).textTheme.titleMedium!, child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: pieces))),
+            padding: EdgeInsets.symmetric(horizontal: margin(c), vertical: s8),
+            // Titles stop growing where the bar does; what is read does not.
+            child: SizedBox(height: reach, child: MediaQuery.withClampedTextScaling(maxScaleFactor: 1.2, child: DefaultTextStyle(style: Theme.of(c).textTheme.titleMedium!, child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: pieces)))),
           ),
           ?below,
         ]),

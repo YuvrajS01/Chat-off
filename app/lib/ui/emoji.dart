@@ -48,33 +48,33 @@ class _PickerState extends State<_Picker> {
 
   @override
   Widget build(BuildContext context) {
-    final t = Tone.of(context), x = Theme.of(context).textTheme, wide = isWide(context), found = findEmoji(_find);
+    final t = Tone.of(context), x = Theme.of(context).textTheme, wide = isDense(context), found = findEmoji(_find);
     Widget grid(Iterable<String> all) => GridView.extent(
-      maxCrossAxisExtent: wide ? 42 : 50, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), //
+      maxCrossAxisExtent: wide ? s40 : 52, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), //
       children: [
         for (final s in all)
           InkWell(
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(r8),
             onTap: () => Navigator.pop(context, s),
-            child: Center(child: Text(s, textScaler: TextScaler.noScaling, style: TextStyle(fontSize: wide ? 22 : 27, height: 1.2))),
+            child: Center(child: Text(s, textScaler: TextScaler.noScaling, style: TextStyle(fontSize: i24, height: 1.2))),
           ),
       ],
     );
-    Widget head(String s) => Padding(padding: const EdgeInsets.fromLTRB(6, 10, 6, 6), child: Text(s, style: x.labelSmall!.copyWith(fontWeight: FontWeight.w500)));
+    Widget head(String s) => Padding(padding: const EdgeInsets.all(s8), child: Text(s, style: x.labelSmall!.copyWith(fontWeight: FontWeight.w500)));
     return SizedBox(
-      height: wide ? 396 : 440,
+      height: wide ? 400 : 440,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(10, 10, 10, 2),
+          padding: const EdgeInsets.fromLTRB(s8, s8, s8, s4),
           child: TextField(
             controller: _field, autofocus: wide, onChanged: (v) => setState(() => _find = v.trim()), //
             onSubmitted: (_) => found.isEmpty ? null : Navigator.pop(context, found.first),
-            decoration: const InputDecoration(hintText: 'Find an emoji', isDense: true, prefixIcon: Icon(LucideIcons.search, size: 16)),
+            decoration: findBox(context, 'Find an emoji'),
           ),
         ),
         Expanded(
-          child: ListView(key: ValueKey((_at, _find)), padding: const EdgeInsets.fromLTRB(8, 0, 8, 8), children: _find.isNotEmpty ? [
-            if (found.isEmpty) Padding(padding: const EdgeInsets.all(20), child: Text('No emoji for “$_find”', textAlign: TextAlign.center, style: x.bodySmall)) else ...[const SizedBox(height: 8), grid(found)],
+          child: ListView(key: ValueKey((_at, _find)), padding: const EdgeInsets.fromLTRB(s8, 0, s8, s8), children: _find.isNotEmpty ? [
+            if (found.isEmpty) Padding(padding: const EdgeInsets.all(s16), child: Text('No emoji for “$_find”', textAlign: TextAlign.center, style: x.bodySmall)) else ...[const SizedBox(height: s8), grid(found)],
           ] : [
             if (_at == 0 && widget.recent.isNotEmpty) ...[head('Recent'), grid(widget.recent)],
             head(_sets[_at].$2),
@@ -83,7 +83,7 @@ class _PickerState extends State<_Picker> {
         ),
         const Divider(),
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+          padding: const EdgeInsets.symmetric(horizontal: s8, vertical: s4),
           child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
             for (final (i, s) in _sets.indexed)
               IconButton(
@@ -92,8 +92,8 @@ class _PickerState extends State<_Picker> {
                   _find = '';
                   _field.clear();
                 }), //
-                icon: Icon(s.$1, size: 18, color: i == _at ? t.ink : t.quiet),
-                style: IconButton.styleFrom(fixedSize: const Size.square(40), backgroundColor: i == _at ? t.fill : null, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
+                icon: Icon(s.$1, size: i20, color: i == _at ? t.ink : t.quiet),
+                style: IconButton.styleFrom(fixedSize: Size.square(control(context)), backgroundColor: i == _at ? t.fill : null, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(r8))),
               ),
           ]),
         ),

@@ -15,7 +15,7 @@ import 'guess.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-BoxDecoration _card(Tone t) => BoxDecoration(color: t.raised, borderRadius: BorderRadius.circular(14), border: Border.all(color: t.line));
+BoxDecoration _card(Tone t) => BoxDecoration(color: t.raised, borderRadius: BorderRadius.circular(r20), border: Border.all(color: t.line));
 
 /// Something to play, picked from small pictures. True once it was sent.
 Future<bool> openPlay(BuildContext c, Chat chat) async {
@@ -52,10 +52,10 @@ Future<String?> _pickRival(BuildContext c, GroupState g) => popover<String>(
   c, width: 280, //
   (c) => ConstrainedBox(
     constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(c).height * .6),
-    child: ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(0, 4, 0, 12), children: [
-      Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 8), child: Text('Play against', style: Theme.of(c).textTheme.labelLarge)),
+    child: ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(0, s4, 0, s12), children: [
+      Padding(padding: const EdgeInsets.fromLTRB(s16, s8, s16, s8), child: Text('Play against', style: Theme.of(c).textTheme.labelLarge)),
       for (final m in g.members)
-        if (m.uid != App.i.engine.uid) ListTile(leading: Avatar(m.name, id: m.uid, size: 34), title: Text(m.name), onTap: () => Navigator.pop(c, m.uid)),
+        if (m.uid != App.i.engine.uid) ListTile(leading: Avatar(m.name, id: m.uid, size: 36), title: Text(m.name), onTap: () => Navigator.pop(c, m.uid)),
     ]),
   ),
 );
@@ -70,29 +70,29 @@ class _Shelf extends StatelessWidget {
       if (games) (Game.tic, 'Tic-tac-toe', _toy(_MiniPainter(Game.tic, t))),
       if (games) (Game.four, 'Four in a row', _toy(_MiniPainter(Game.four, t))),
       if (games) (_Extra.word, 'Guess my word', _toy(const _LetterPainter())),
-      if (games) (_Extra.hands, 'Rock, paper, scissors', const Center(child: Text('✌️', textScaler: TextScaler.noScaling, style: TextStyle(fontSize: 31, height: 1.2)))),
+      if (games) (_Extra.hands, 'Rock, paper, scissors', const Center(child: Text('✌️', textScaler: TextScaler.noScaling, style: TextStyle(fontSize: i32, height: 1.2)))),
       (Luck.coin, 'Flip a coin', _toy(const _CoinPainter(0))), (Luck.dice, 'Roll dice', _toy(_DiePainter(4, t))), //
       (Luck.pick, 'Pick one', _toy(_MiniPainter(null, t))), (Luck.ball, 'Ask the ball', _toy(const _BallPainter(0))),
     ];
     return Padding(
-      padding: EdgeInsets.fromLTRB(12, isWide(context) ? 10 : 4, 12, 14),
+      padding: const EdgeInsets.fromLTRB(s16, s8, s16, s16),
       child: LayoutBuilder(builder: (c, k) {
         final w = (k.maxWidth - 8) / 2;
-        return Wrap(spacing: 8, runSpacing: 8, children: [
+        return Wrap(spacing: s8, runSpacing: s8, children: [
           for (final (v, label, toy) in all)
             SizedBox(
               width: w,
               child: Semantics(
                 button: true, label: label, excludeSemantics: true, onTap: () => Navigator.pop(c, v), //
                 child: Squish(to: .95, child: Material(
-                  color: t.fill.withValues(alpha: .6), borderRadius: BorderRadius.circular(18), clipBehavior: Clip.antiAlias, //
+                  color: t.fill.withValues(alpha: .6), borderRadius: BorderRadius.circular(r20), clipBehavior: Clip.antiAlias, //
                   child: InkWell(
                     onTap: () => Navigator.pop(c, v),
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 12, 8, 12),
+                      padding: const EdgeInsets.fromLTRB(s12, s12, s8, s12),
                       child: Row(children: [
-                        Spring(on: true, first: true, from: .5, child: SizedBox.square(dimension: 38, child: toy)), const SizedBox(width: 11), //
-                        Expanded(child: Text(label, maxLines: 2, style: x.labelMedium!.copyWith(height: 1.25))),
+                        Spring(on: true, first: true, from: .5, child: SizedBox.square(dimension: s40, child: toy)), const SizedBox(width: s12), //
+                        Expanded(child: Text(label, maxLines: 2, style: x.labelMedium)),
                       ]),
                     ),
                   ),
@@ -168,7 +168,7 @@ class _GameCardState extends State<GameCard> {
       return _Land(
         key: ValueKey('p$at'), on: at == _new, fall: g.drop ? (at ~/ g.cols + 1) * (side + gap) : 0, //
         child: Container(
-          width: side, height: side, padding: EdgeInsets.all(won ? 2.5 : 2), //
+          width: side, height: side, padding: const EdgeInsets.all(s2), //
           decoration: BoxDecoration(shape: BoxShape.circle, color: t.raised, border: Border.all(color: won ? t.signal : (who == me ? t.ink : t.line), width: won ? 3 : 1.6)),
           child: FittedBox(child: Avatar(who == me ? e.name : widget.names[who] ?? '', id: who, size: 40)),
         ),
@@ -177,8 +177,8 @@ class _GameCardState extends State<GameCard> {
 
     Widget cell(int at) => Container(
       width: side, height: side, alignment: Alignment.center, //
-      decoration: g.drop ? BoxDecoration(shape: BoxShape.circle, color: t.raised) : BoxDecoration(color: t.fill, borderRadius: BorderRadius.circular(10)),
-      child: b.cells[at] == null ? null : g.drop ? piece(at) : Padding(padding: const EdgeInsets.all(6), child: FittedBox(child: piece(at))),
+      decoration: g.drop ? BoxDecoration(shape: BoxShape.circle, color: t.raised) : BoxDecoration(color: t.fill, borderRadius: BorderRadius.circular(r12)),
+      child: b.cells[at] == null ? null : g.drop ? piece(at) : Padding(padding: const EdgeInsets.all(s8), child: FittedBox(child: piece(at))),
     );
     String held(int at) => b.cells[at] == null ? 'empty' : _who(players[b.cells[at]!]);
 
@@ -192,8 +192,8 @@ class _GameCardState extends State<GameCard> {
 
     final board = g.drop
         ? Container(
-            padding: const EdgeInsets.all(6), //
-            decoration: BoxDecoration(color: t.fill, borderRadius: BorderRadius.circular(12)),
+            padding: const EdgeInsets.all(s8), //
+            decoration: BoxDecoration(color: t.fill, borderRadius: BorderRadius.circular(r12)),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
               for (var i = 0; i < g.cols; i++) ...[
                 if (i > 0) SizedBox(width: gap),
@@ -215,26 +215,26 @@ class _GameCardState extends State<GameCard> {
           ]);
 
     return Container(
-      width: widget.width, padding: const EdgeInsets.all(14), decoration: _card(t), //
+      width: widget.width, padding: const EdgeInsets.all(s16), decoration: _card(t), //
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         Row(children: [
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(g.label, style: x.titleMedium), const SizedBox(height: 3), //
+              Text(g.label, style: x.titleMedium), const SizedBox(height: s4), //
               Semantics(liveRegion: true, child: Text(state, style: x.labelSmall!.copyWith(color: m.turn == me || m.winner == me ? t.signal : t.quiet, fontWeight: FontWeight.w500))),
             ]),
           ),
           for (final u in players)
             AnimatedOpacity(
               opacity: b.over ? (m.winner == null || m.winner == u ? 1 : .4) : (m.turn == u ? 1 : .4), duration: const Duration(milliseconds: 180), //
-              child: Padding(padding: const EdgeInsets.only(left: 6), child: Spring(on: m.winner == u || m.turn == u, from: .75, child: Avatar(u == me ? e.name : widget.names[u] ?? '', id: u, size: 28))),
+              child: Padding(padding: const EdgeInsets.only(left: s8), child: Spring(on: m.winner == u || m.turn == u, from: .75, child: Avatar(u == me ? e.name : widget.names[u] ?? '', id: u, size: 28))),
             ),
         ]),
-        const SizedBox(height: 14),
+        const SizedBox(height: s16),
         board,
         if (b.over && inIt && widget.canPlay)
           Padding(
-            padding: const EdgeInsets.only(top: 14),
+            padding: const EdgeInsets.only(top: s16),
             child: SizedBox(width: double.infinity, child: OutlinedButton(onPressed: () => attempt(context, () => e.startGame(m.chat, g, other)), child: const Text('Play again'))),
           ),
       ]),
@@ -318,15 +318,15 @@ class _LuckCardState extends State<LuckCard> with SingleTickerProviderStateMixin
     return Semantics(
       container: true, label: '${m.summary}. ${m.outcome}', //
       child: Container(
-        width: widget.width, padding: const EdgeInsets.fromLTRB(14, 14, 14, 14), decoration: _card(t), //
+        width: widget.width, padding: const EdgeInsets.all(s16), decoration: _card(t), //
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           ExcludeSemantics(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
-              if (m.text.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: 14), child: Text(m.text, textAlign: TextAlign.center, style: x.titleMedium)),
+              if (m.text.isNotEmpty) Padding(padding: const EdgeInsets.only(bottom: s16), child: Text(m.text, textAlign: TextAlign.center, style: x.titleMedium)),
               RepaintBoundary(child: AnimatedBuilder(animation: _a, builder: (_, _) => _toy(l, m, t, x))),
               if (l != Luck.pick)
                 Padding(
-                  padding: const EdgeInsets.only(top: 12),
+                  padding: const EdgeInsets.only(top: s12),
                   child: FadeTransition(
                     opacity: CurvedAnimation(parent: _a, curve: const Interval(.8, 1)),
                     child: Text(l == Luck.dice ? '${m.rolled[0] + m.rolled[1] + 2}' : m.outcome, textAlign: TextAlign.center, style: x.titleLarge),
@@ -336,7 +336,7 @@ class _LuckCardState extends State<LuckCard> with SingleTickerProviderStateMixin
           ),
           if (widget.onAgain != null)
             Padding(
-              padding: const EdgeInsets.only(top: 12),
+              padding: const EdgeInsets.only(top: s12),
               child: SizedBox(width: double.infinity, child: OutlinedButton(onPressed: widget.onAgain, child: Text(switch (l) { Luck.coin => 'Flip again', Luck.dice => 'Roll again', Luck.pick => 'Pick again', Luck.ball => 'Ask something else' }))),
             ),
         ]),
@@ -363,7 +363,7 @@ class _LuckCardState extends State<LuckCard> with SingleTickerProviderStateMixin
           child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
             for (final (i, n) in m.rolled.indexed)
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 9),
+                padding: const EdgeInsets.symmetric(horizontal: s8),
                 child: Transform.translate(
                   offset: Offset((i == 0 ? -1 : 1) * 50 * (1 - out), -18 * (sin(v * pi * 3) * (1 - v)).abs()),
                   child: Transform.rotate(
@@ -384,11 +384,11 @@ class _LuckCardState extends State<LuckCard> with SingleTickerProviderStateMixin
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           for (final (i, s) in m.choices.indexed)
             Container(
-              margin: EdgeInsets.only(top: i > 0 ? 4 : 0), padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9), //
-              decoration: BoxDecoration(color: i != at ? t.fill.withValues(alpha: .5) : (done ? t.main : t.signal.withValues(alpha: .22)), borderRadius: BorderRadius.circular(9)),
+              margin: EdgeInsets.only(top: i > 0 ? s4 : 0), padding: const EdgeInsets.symmetric(horizontal: s12, vertical: s8), //
+              decoration: BoxDecoration(color: i != at ? t.fill.withValues(alpha: .5) : (done ? t.main : t.signal.withValues(alpha: .22)), borderRadius: BorderRadius.circular(r8)),
               child: Row(children: [
                 Expanded(child: Text(s, style: x.bodyMedium!.copyWith(color: done ? (i == at ? t.onMain : t.quiet) : t.ink, fontWeight: i == at && done ? FontWeight.w600 : null))),
-                if (i == at && done) Icon(LucideIcons.check, size: 16, color: t.onMain),
+                if (i == at && done) Icon(LucideIcons.check, size: i16, color: t.onMain),
               ]),
             ),
         ]);

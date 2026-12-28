@@ -37,25 +37,25 @@ class CostsCard extends StatelessWidget {
         InkWell(
           onTap: () => go(context, CostsPage(m.id, canChange: canChange)),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 13, 14, 12),
+            padding: const EdgeInsets.fromLTRB(s16, s16, s16, s12),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Row(children: [
                 const Patch(LucideIcons.receiptText, 166),
-                const SizedBox(width: 11),
+                const SizedBox(width: s12),
                 Expanded(child: Text(m.text, style: x.titleMedium)),
               ]),
-              const SizedBox(height: 12),
+              const SizedBox(height: s12),
               Text(all.isEmpty ? 'Nothing paid yet' : me < 0 ? '${money(total, m.unit)} so far' : _standing(stand[me], m.unit), style: x.titleLarge),
-              const SizedBox(height: 2),
+              const SizedBox(height: s2),
               Text(all.isEmpty ? 'Write down what someone paid, and see who owes whom.' : '${spent.length} ${spent.length == 1 ? 'cost' : 'costs'}, ${money(total, m.unit)} in all', style: x.bodySmall),
               if (all.isNotEmpty) ...[
-                const SizedBox(height: 10),
+                const SizedBox(height: s8),
                 for (final c in all.reversed.take(3))
                   Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 3),
+                    padding: const EdgeInsets.symmetric(vertical: s4),
                     child: Row(children: [
-                      Avatar(_who(m, names, c.payer), id: people[c.payer].uid, size: 18),
-                      const SizedBox(width: 8),
+                      Avatar(_who(m, names, c.payer), id: people[c.payer].uid, size: 20),
+                      const SizedBox(width: s8),
                       Expanded(child: Text(c.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: x.bodyMedium)),
                       Text(money(c.cents, m.unit), style: x.labelMedium!.copyWith(fontFeatures: const [FontFeature.tabularFigures()])),
                     ]),
@@ -66,10 +66,7 @@ class CostsCard extends StatelessWidget {
         ),
         if (canChange) ...[
           const Divider(),
-          InkWell(
-            onTap: () => go(context, AddCost(m, names)),
-            child: SizedBox(height: 42, child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(LucideIcons.plus, size: 15, color: t.ink), const SizedBox(width: 7), Text('Add a cost', style: x.labelMedium)])),
-          ),
+          Foot(onTap: () => go(context, AddCost(m, names)), children: [Icon(LucideIcons.plus, size: i16, color: t.ink), const SizedBox(width: s8), Expanded(child: Text('Add a cost', style: x.labelMedium))]),
         ],
       ]),
     );
@@ -92,7 +89,7 @@ class CostsPage extends StatelessWidget {
     builder: (c, d) {
       final (m, names) = d;
       final x = Theme.of(c).textTheme, t = Tone.of(c), e = App.i.engine;
-      if (m == null || m.kind != 'costs') return Panel(title: 'Costs', children: [Padding(padding: const EdgeInsets.all(20), child: Text('This is gone.', style: x.bodyMedium))]);
+      if (m == null || m.kind != 'costs') return Panel(title: 'Costs', children: [Padding(padding: const EdgeInsets.all(s16), child: Text('This is gone.', style: x.bodyMedium))]);
       final people = m.sharing, stand = balances(m.costs, people.length), steps = settle(stand);
       const figures = [FontFeature.tabularFigures()];
       Future<void> paid(int from, int to, int cents) async {
@@ -102,7 +99,7 @@ class CostsPage extends StatelessWidget {
       }
 
       return Panel(title: m.text, children: [
-        if (canChange) Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 20), child: FilledButton.icon(onPressed: () => go(c, AddCost(m, names)), icon: const Icon(LucideIcons.plus, size: 17), label: const Text('Add a cost'))),
+        if (canChange) Padding(padding: const EdgeInsets.fromLTRB(s16, 0, s16, s24), child: FilledButton.icon(onPressed: () => go(c, AddCost(m, names)), icon: const Icon(LucideIcons.plus, size: i16), label: const Text('Add a cost'))),
         Group(children: [
           for (final (i, p) in people.indexed)
             if (stand[i] != 0 || people.length <= 6 || p.uid == e.uid)
@@ -118,7 +115,7 @@ class CostsPage extends StatelessWidget {
           Group(title: 'To get even', note: 'Tacitly only keeps count. Pay each other however you like, then write it down here.', children: [
             for (final s in steps)
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 10, 8),
+                padding: const EdgeInsets.fromLTRB(s16, s8, s12, s8),
                 child: Row(children: [
                   Expanded(
                     child: Text.rich(TextSpan(children: [
@@ -134,10 +131,10 @@ class CostsPage extends StatelessWidget {
           Group(title: 'Written down', children: [
             for (final k in m.costs.reversed)
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 9, 4, 9),
+                padding: const EdgeInsets.fromLTRB(s16, s8, s4, s8),
                 child: Row(children: [
                   Avatar(_who(m, names, k.payer) == 'You' ? e.name : _who(m, names, k.payer), id: people[k.payer].uid, size: 30),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: s12),
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(k.label, style: x.bodyLarge),
@@ -152,14 +149,14 @@ class CostsPage extends StatelessWidget {
                       ),
                     ]),
                   ),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: s8),
                   Text(money(k.cents, m.unit), style: x.labelLarge!.copyWith(fontFeatures: figures)),
                   if (canChange)
                     Tool('Take ${k.label} off', LucideIcons.x, () async {
                       if (await confirm(c, title: 'Take off “${k.label}”?', body: 'It no longer counts, for anyone.', action: 'Take off') && c.mounted) await attempt(c, () => e.changeList(m.id, set: {k.id: 2}));
                     }, size: 38, color: t.quiet)
                   else
-                    const SizedBox(width: 12),
+                    const SizedBox(width: s12),
                 ]),
               ),
           ]),
@@ -207,7 +204,7 @@ class _AddCostState extends State<AddCost> {
   @override
   Widget build(BuildContext context) {
     final x = Theme.of(context).textTheme, t = Tone.of(context), m = widget.m, cents = centsOf(_much.text);
-    Widget people(bool Function(int) on, void Function(int) tap) => Wrap(spacing: 8, runSpacing: 8, children: [
+    Widget people(bool Function(int) on, void Function(int) tap) => Wrap(spacing: s8, children: [
       for (var i = 0; i < m.sharing.length; i++)
         Pill(_who(m, widget.names, i), on: on(i), onTap: () {
           feel();
@@ -223,29 +220,29 @@ class _AddCostState extends State<AddCost> {
         : 'About ${money((cents / _for.length).round(), m.unit)} each';
     return Panel(title: 'Add a cost', children: [
       Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
+        padding: const EdgeInsets.symmetric(horizontal: s16),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text('What for', style: x.labelLarge),
-          const SizedBox(height: 8),
+          const SizedBox(height: s8),
           TextField(controller: _what, autofocus: true, maxLength: 100, textInputAction: TextInputAction.next, textCapitalization: TextCapitalization.sentences, decoration: const InputDecoration(hintText: 'Fuel', counterText: '')),
-          const SizedBox(height: 18),
+          const SizedBox(height: s16),
           Text('How much', style: x.labelLarge),
-          const SizedBox(height: 8),
+          const SizedBox(height: s8),
           TextField(
             controller: _much, keyboardType: const TextInputType.numberWithOptions(decimal: true), maxLength: 14, style: x.headlineSmall, //
             decoration: InputDecoration(hintText: '0', counterText: '', prefixText: '${m.unit} '),
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: s16),
           Text('Who paid', style: x.labelLarge),
-          const SizedBox(height: 8),
+          const SizedBox(height: s8),
           people((i) => i == _payer, (i) => _payer = i),
-          const SizedBox(height: 18),
+          const SizedBox(height: s16),
           Text('Shared by', style: x.labelLarge),
-          const SizedBox(height: 8),
+          const SizedBox(height: s8),
           people(_for.contains, (i) => _for.contains(i) ? _for.remove(i) : _for.add(i)),
-          const SizedBox(height: 14),
+          const SizedBox(height: s16),
           Text(note, style: x.bodySmall!.copyWith(color: note.startsWith('About') ? null : t.danger)),
-          const SizedBox(height: 14),
+          const SizedBox(height: s16),
           FilledButton(onPressed: _busy || cents == null || _for.isEmpty || _what.text.trim().isEmpty ? null : () => _add(cents), child: const Text('Add')),
         ]),
       ),
@@ -300,21 +297,21 @@ class _NewCostsState extends State<NewCosts> {
     const usual = ['€', r'$', '£', '₹', '¥'];
     return Panel(title: 'Share costs', children: [
       Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
+        padding: const EdgeInsets.symmetric(horizontal: s16),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text('For a trip, a flat or a dinner. Everyone writes down what they paid, and it shows who owes whom.', style: x.bodyMedium),
-          const SizedBox(height: 18),
+          const SizedBox(height: s16),
           TextField(controller: _title, autofocus: true, maxLength: 300, textCapitalization: TextCapitalization.sentences, decoration: const InputDecoration(hintText: 'Weekend at the lake', counterText: '')),
-          const SizedBox(height: 18),
+          const SizedBox(height: s16),
           Text('Currency', style: x.labelLarge),
-          const SizedBox(height: 8),
-          Wrap(spacing: 8, runSpacing: 8, children: [
+          const SizedBox(height: s8),
+          Wrap(spacing: s8, children: [
             for (final u in usual) Pill(u, on: u == _unit, onTap: () => setState(() => _unit = u)),
             Pill(usual.contains(_unit) ? 'Other' : _unit, on: !usual.contains(_unit), onTap: _other),
           ]),
-          const SizedBox(height: 22),
+          const SizedBox(height: s24),
           FilledButton(onPressed: _busy || _title.text.trim().isEmpty ? null : _send, child: Text(_busy ? 'Sending…' : 'Start')),
-          const SizedBox(height: 10),
+          const SizedBox(height: s8),
           Text('Everyone who is in the chat now takes part.', textAlign: TextAlign.center, style: x.bodySmall),
         ]),
       ),

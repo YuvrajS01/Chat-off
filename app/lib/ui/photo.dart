@@ -96,10 +96,10 @@ Future<void> viewPhoto(BuildContext c, String id, String name) async {
       onTap: () => Navigator.pop(c),
       child: Center(
         child: Padding(
-          padding: const EdgeInsets.all(24),
+          padding: const EdgeInsets.all(s24),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 400, maxHeight: 400),
-            child: ClipRRect(borderRadius: BorderRadius.circular(20), child: AspectRatio(aspectRatio: 1, child: Image.memory(data, fit: BoxFit.cover, cacheWidth: 640, filterQuality: FilterQuality.medium, semanticLabel: name.isEmpty ? 'Photo' : 'Photo of $name'))),
+            child: ClipRRect(borderRadius: BorderRadius.circular(r20), child: AspectRatio(aspectRatio: 1, child: Image.memory(data, fit: BoxFit.cover, cacheWidth: 640, filterQuality: FilterQuality.medium, semanticLabel: name.isEmpty ? 'Photo' : 'Photo of $name'))),
           ),
         ),
       ),
@@ -183,10 +183,10 @@ class _CropState extends State<_Crop> {
               }),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+              padding: const EdgeInsets.fromLTRB(s16, s12, s16, s24),
               child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                 SizedBox(width: 140, child: OutlinedButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel'))),
-                const SizedBox(width: 10),
+                const SizedBox(width: s8),
                 SizedBox(width: 140, child: FilledButton(onPressed: _busy ? null : _use, child: Text(_busy ? 'Saving…' : 'Use photo'))),
               ]),
             ),

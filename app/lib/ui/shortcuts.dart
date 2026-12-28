@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart' hide Shortcuts;
 
 import 'widgets.dart';
+import 'theme.dart';
 
 bool get _mac => defaultTargetPlatform == TargetPlatform.macOS || defaultTargetPlatform == TargetPlatform.iOS;
 
@@ -18,10 +19,10 @@ class Shortcuts extends StatelessWidget {
     final ctrl = _mac ? '⌘' : 'Ctrl', alt = _mac ? '⌥' : 'Alt';
     Widget row(String what, List<String> keys) => MergeSemantics(
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+        padding: const EdgeInsets.symmetric(horizontal: s16, vertical: s12),
         child: Row(children: [
           Expanded(child: Text(what, style: Theme.of(context).textTheme.bodyMedium)),
-          Semantics(label: keys.join(' '), child: Row(mainAxisSize: MainAxisSize.min, children: [for (final k in keys) Padding(padding: const EdgeInsets.only(left: 5), child: Keycap(k))])),
+          Semantics(label: keys.join(' '), child: Row(mainAxisSize: MainAxisSize.min, children: [for (final k in keys) Padding(padding: const EdgeInsets.only(left: s4), child: Keycap(k))])),
         ]),
       ),
     );

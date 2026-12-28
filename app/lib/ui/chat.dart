@@ -145,9 +145,9 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
     void done() => mounted ? setState(() => _picked = null) : null;
     final texts = [for (final m in all) if (m.text.isNotEmpty) m], mixed = {for (final m in texts) m.sender}.length > 1;
     final star = all.any((m) => !m.starred);
-    return glassBar([Expanded(child: Glass(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: Row(children: [
+    return glassBar([Expanded(child: Glass(child: Padding(padding: const EdgeInsets.symmetric(horizontal: s4), child: Row(children: [
         Tool('Cancel', LucideIcons.x, done, color: t.ink),
-        const SizedBox(width: 8),
+        const SizedBox(width: s8),
         Expanded(child: Semantics(liveRegion: true, child: Text('${all.length} selected', maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(c).textTheme.titleMedium))),
         if (texts.isNotEmpty)
           Tool('Copy', LucideIcons.copy, () {
@@ -189,9 +189,9 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
         behavior: HitTestBehavior.opaque, onTap: () => _toggle(all), //
         child: Row(children: [
           AnimatedContainer(
-            duration: const Duration(milliseconds: 120), width: 22, height: 22, margin: const EdgeInsets.only(right: 12), //
+            duration: const Duration(milliseconds: 120), width: s24, height: s24, margin: const EdgeInsets.only(right: s12), //
             decoration: BoxDecoration(color: on ? t.main : t.paper, shape: BoxShape.circle, border: Border.all(color: on ? t.main : t.quiet.withValues(alpha: .6), width: 1.4)),
-            child: on ? Icon(LucideIcons.check, size: 14, color: t.onMain) : null,
+            child: on ? Icon(LucideIcons.check, size: i16, color: t.onMain) : null,
           ),
           Expanded(child: IgnorePointer(child: child)),
         ]),
@@ -414,6 +414,17 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
     });
   }
 
+  // When the window grows, as a tablet is turned or a phone unfolded, the chat
+  // moves beside the list. What was typed is kept as a draft.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (widget.pane || !isWide(context) || HomeState.current == null || !(ModalRoute.of(context)?.isCurrent ?? false)) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && isWide(context) && _editing == null && _reply == null && !_ComposerState.recording) openChat(context, widget.id);
+    });
+  }
+
   void _read() {
     if (!_ready || !_seen || !mounted) return;
     final s = WidgetsBinding.instance.lifecycleState;
@@ -472,7 +483,7 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
             : chat.peer!.about;
         final pinned = top != null && top.chat == chat.id && top.kind != 'deleted' ? top : null;
         // As tall as its one line of text, which people can make larger.
-        final pin = pinned == null ? 0.0 : max(42.0, MediaQuery.textScalerOf(c).scale(14) * 1.4 + 20) + 6;
+        final pin = pinned == null ? 0.0 : max(reach, MediaQuery.textScalerOf(c).scale(20) + s24) + s8;
         final list = SliverList.builder(
           itemCount: msgs.length,
           // Keeps a playing voice message going when a new one arrives.
@@ -485,19 +496,19 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
           extendBody: true, extendBodyBehindAppBar: true, resizeToAvoidBottomInset: false,
           appBar: _picked != null ? _choosing(c, chat, every, names) : glassBar([
             if (!widget.pane && Navigator.canPop(c)) ...[
-              Glass(child: Tool('Back', LucideIcons.arrowLeft, () => Navigator.maybePop(c), size: 44, color: t.ink)),
-              const SizedBox(width: 8),
+              Glass(child: Tool('Back', LucideIcons.arrowLeft, () => Navigator.maybePop(c), size: reach, color: t.ink)),
+              const SizedBox(width: s8),
             ],
-            Expanded(child: Align(alignment: Alignment.centerLeft, heightFactor: 1, child: SizedBox(height: 44, child: Glass(child: Semantics(container: true, button: true, child: InkWell(
+            Expanded(child: Align(alignment: Alignment.centerLeft, heightFactor: 1, child: SizedBox(height: reach, child: Glass(child: Semantics(container: true, button: true, child: InkWell(
               onTap: () => widget.pane && (HomeState.current?.toggleInfo() ?? false) ? null : go(c, Details(widget.id, first: chat)),
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(6, 0, 16, 0),
+                padding: const EdgeInsets.fromLTRB(s4, 0, s16, 0),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  FaceHero(chat, size: 32, on: !widget.pane),
-                  const SizedBox(width: 9),
+                  FaceHero(chat, size: reach - s8, on: !widget.pane),
+                  const SizedBox(width: s8),
                   Flexible(
                     child: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                      Text(chat.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: x.titleMedium!.copyWith(height: 1.2)),
+                      Text(chat.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: x.labelLarge!.copyWith(fontWeight: FontWeight.w600)),
                       Typing(chat.id, builder: (_, who) {
                         if (who.isNotEmpty) return Text('${typingText(who, names, group: chat.isGroup)}…', maxLines: 1, overflow: TextOverflow.ellipsis, style: x.labelSmall!.copyWith(color: t.signal));
                         final sub = App.i.engine.closeBy.contains(chat.id) ? 'Near you' : usual;
@@ -510,19 +521,19 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
                 ]),
               ),
             )))))),
-            const SizedBox(width: 8),
-            Glass(child: Padding(padding: const EdgeInsets.symmetric(horizontal: 3), child: Row(mainAxisSize: MainAxisSize.min, children: [
+            const SizedBox(width: s8),
+            toolGroup(c, [
               if (canCall) ...[
-                Tool('Voice call', LucideIcons.phone, () => ring(c, chat.id, video: false), size: 38, color: t.ink),
-                Tool('Video call', LucideIcons.video, () => ring(c, chat.id, video: true), size: 38, color: t.ink),
+                Tool('Voice call', LucideIcons.phone, () => ring(c, chat.id, video: false), color: t.ink),
+                Tool('Video call', LucideIcons.video, () => ring(c, chat.id, video: true), color: t.ink),
               ],
-              if (wide && msgs.isNotEmpty) Tool('Search this chat', LucideIcons.search, () => openCommands(c, within: chat), size: 38, color: t.ink),
-              Tool('More', LucideIcons.ellipsisVertical, () => _more(c, chat, msgs), size: 38, color: t.ink),
-            ]))),
+              if (wide && msgs.isNotEmpty) Tool('Search this chat', LucideIcons.search, () => openCommands(c, within: chat), color: t.ink),
+              Tool('More', LucideIcons.ellipsisVertical, () => _more(c, chat, msgs), color: t.ink),
+            ]),
           ]),
           bottomNavigationBar: _AboveKeys(child: Column(mainAxisSize: MainAxisSize.min, children: [
             _TypingLine(chat, names, margin: _margin(c)),
-            Padding(padding: EdgeInsets.symmetric(horizontal: _margin(c) - 16), child: _resting(_bottom(c, chat, t, x))),
+            Padding(padding: EdgeInsets.symmetric(horizontal: _margin(c) - s16), child: _resting(_bottom(c, chat, t, x))),
           ])),
           body: SafeArea(
             top: false, bottom: false,
@@ -540,12 +551,12 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
                   EdgeFade(height: p.bottom + 6, bottom: true),
                   if (pinned != null)
                     Positioned(
-                      top: p.top, left: _margin(c) - 6, right: _margin(c) - 6, height: pin - 6, //
+                      top: p.top, left: _margin(c), right: _margin(c), height: pin - s8, //
                       child: _OnTop(pinned, onTap: () => _jump(pinned.id), onRemove: _writable(chat) ? () => attempt(c, () => App.i.engine.keepOnTop(chat.id, null)) : null),
                     ),
-                  Positioned(top: p.top + pin + 6, left: 0, right: 0, child: Center(child: _DayPill(_day, _pickDay))),
+                  Positioned(top: p.top + pin + s8, left: 0, right: 0, child: Center(child: _DayPill(_day, _pickDay))),
                   Positioned(
-                    right: _margin(c), bottom: p.bottom + 6, //
+                    right: _margin(c), bottom: p.bottom + s8, //
                     child: _ToLatest(
                       shown: _away != null,
                       count: _away == null ? 0 : msgs.where((m) => m.ts > _away! && m.sender != App.i.engine.uid && m.kind != 'info').length,
@@ -579,10 +590,10 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
       header: !some
           ? null
           : (c) => Padding(
-              padding: EdgeInsets.fromLTRB(isWide(c) ? 6 : 16, isWide(c) ? 2 : 0, isWide(c) ? 6 : 16, isWide(c) ? 6 : 14),
+              padding: EdgeInsets.fromLTRB(isDense(c) ? s8 : s16, isDense(c) ? s2 : 0, isDense(c) ? s8 : s16, isDense(c) ? s8 : s16),
               child: Row(children: [
                 for (final (i, (icon, label, v)) in const [(LucideIcons.search, 'Search', 'search'), (LucideIcons.images, 'Media', 'media'), (LucideIcons.star, 'Starred', 'star'), (LucideIcons.calendar, 'Day', 'day')].indexed) ...[
-                  if (i > 0) SizedBox(width: isWide(c) ? 4 : 8),
+                  if (i > 0) SizedBox(width: isDense(c) ? s4 : s8),
                   Expanded(child: Quick(icon, label, () => Navigator.pop(c, v))),
                 ],
               ]),
@@ -613,7 +624,7 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
       case 'save':
         await saveText(c, chat);
       case 'info':
-        await go(c, Details(chat.id, first: chat));
+        if (!widget.pane || !(HomeState.current?.toggleInfo() ?? false)) await go(c, Details(chat.id, first: chat));
     }
   }
 
@@ -644,27 +655,28 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
     );
   }
 
-  static double _margin(BuildContext c) => isWide(c) ? ((Pane.of(c) - 760) / 2).clamp(20, 2000) : 16;
+  /// Lines stay short enough to read, however wide the window.
+  static double _margin(BuildContext c) => max(margin(c), (Pane.of(c) - chatWidth) / 2);
 
   static bool _writable(Chat k) => k.group?.has(App.i.engine.uid) ?? (k.isNotes || k.peer?.state == 'contact' || k.peer?.state == 'out');
 
   Widget _bottom(BuildContext c, Chat chat, Tone t, TextTheme x) {
     Widget note(String s) => Container(
-      width: double.infinity, margin: const EdgeInsets.all(12), padding: const EdgeInsets.all(14), //
-      decoration: BoxDecoration(color: t.fill, borderRadius: BorderRadius.circular(12)),
+      width: double.infinity, margin: const EdgeInsets.fromLTRB(s16, s8, s16, s8), padding: const EdgeInsets.all(s16), //
+      decoration: BoxDecoration(color: t.fill, borderRadius: BorderRadius.circular(r20)),
       child: Text(s, textAlign: TextAlign.center, style: x.bodyMedium!.copyWith(color: t.quiet)),
     );
     if (chat.group != null && !chat.group!.has(App.i.engine.uid)) return note('You are no longer in this group.');
     if (chat.peer?.state == 'blocked') return note('You blocked this person.');
     if (chat.peer?.state == 'in' || chat.peer?.state == 'known') {
       return Container(
-        margin: const EdgeInsets.all(12),
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(color: t.raised, borderRadius: BorderRadius.circular(14), border: Border.all(color: t.line)),
+        margin: const EdgeInsets.fromLTRB(s16, s8, s16, s8),
+        padding: const EdgeInsets.all(s16),
+        decoration: BoxDecoration(color: t.raised, borderRadius: BorderRadius.circular(r20), border: Border.all(color: t.line)),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text('${chat.title} wants to chat. They will not know you have seen this until you accept.', textAlign: TextAlign.center, style: x.bodyMedium),
-          Namesake(chat.peer!, padding: const EdgeInsets.only(top: 14)),
-          const SizedBox(height: 14),
+          Namesake(chat.peer!, padding: const EdgeInsets.only(top: s16)),
+          const SizedBox(height: s16),
           Row(children: [
             Expanded(
               child: OutlinedButton(
@@ -676,7 +688,7 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
                 child: const Text('Block'),
               ),
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: s8),
             Expanded(child: FilledButton(onPressed: () => attempt(c, () => App.i.engine.accept(chat.id)), child: const Text('Accept'))),
           ]),
         ]),
@@ -718,7 +730,7 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
         AnimatedContainer(
           key: holds(_target) ? _targetKey : null,
           duration: const Duration(milliseconds: 260),
-          decoration: BoxDecoration(color: Tone.of(c).signal.withValues(alpha: holds(_lit) ? .13 : 0), borderRadius: BorderRadius.circular(12)),
+          decoration: BoxDecoration(color: Tone.of(c).signal.withValues(alpha: holds(_lit) ? .13 : 0), borderRadius: BorderRadius.circular(r12)),
           child: pickable(Bubble(
           m,
           photos: photos,
@@ -767,7 +779,7 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
       all.any((p) => !p.starred) ? const Pick(LucideIcons.star, 'Star', 'star') : const Pick(LucideIcons.starOff, 'Remove star', 'unstar'),
     ];
     // A thumb gets these as buttons, which keeps the list short.
-    final wide = isWide(c);
+    final wide = isDense(c);
     final pick = await pickOne<String>(
       c,
       [
@@ -789,42 +801,42 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
         ],
       ],
       header: (c) => Padding(
-        padding: EdgeInsets.fromLTRB(isWide(c) ? 6 : 16, isWide(c) ? 2 : 0, isWide(c) ? 6 : 16, isWide(c) ? 6 : 12),
+        padding: EdgeInsets.fromLTRB(isDense(c) ? s8 : s16, isDense(c) ? s2 : 0, isDense(c) ? s8 : s16, isDense(c) ? s8 : s12),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
           for (final r in const ['👍', '❤️', '😂', '😮', '😢', '🙏'])
             InkWell(
-              borderRadius: BorderRadius.circular(9),
+              borderRadius: BorderRadius.circular(r12),
               onTap: () => Navigator.pop(c, 'r$r'),
               child: Container(
-                width: isWide(c) ? 33 : 44, height: isWide(c) ? 36 : 48, alignment: Alignment.center, //
-                decoration: BoxDecoration(borderRadius: BorderRadius.circular(9), color: m.reacts[e.uid] == r ? Tone.of(c).fill : null),
-                child: Spring(on: true, first: true, from: .3, child: Text(r, style: TextStyle(fontSize: isWide(c) ? 19 : 25))),
+                width: isDense(c) ? s32 : reach, height: isDense(c) ? 36 : reach, alignment: Alignment.center, //
+                decoration: BoxDecoration(borderRadius: BorderRadius.circular(r12), color: m.reacts[e.uid] == r ? Tone.of(c).fill : null),
+                child: Spring(on: true, first: true, from: .3, child: Text(r, style: TextStyle(fontSize: isDense(c) ? i20 : i24))),
               ),
             ),
           IconButton(
             tooltip: 'More reactions', onPressed: () => Navigator.pop(c, 'more'), //
-            icon: Icon(LucideIcons.plus, size: isWide(c) ? 16 : 20, color: Tone.of(c).quiet),
-            style: IconButton.styleFrom(fixedSize: Size.square(isWide(c) ? 30 : 40), minimumSize: Size.zero, padding: EdgeInsets.zero, backgroundColor: Tone.of(c).fill, shape: const CircleBorder()),
+            icon: Icon(LucideIcons.plus, size: isDense(c) ? i16 : i20, color: Tone.of(c).quiet),
+            style: IconButton.styleFrom(fixedSize: Size.square(control(c)), minimumSize: Size.zero, padding: EdgeInsets.zero, backgroundColor: Tone.of(c).fill, shape: const CircleBorder()),
           ),
           ]),
           if (!wide) ...[
-            const SizedBox(height: 12),
+            const SizedBox(height: s12),
             Row(children: [
               for (final (i, p) in often.indexed) ...[
-                if (i > 0) const SizedBox(width: 8),
+                if (i > 0) const SizedBox(width: s8),
                 Expanded(
                   child: Semantics(
                     button: true, label: p.label, excludeSemantics: true, onTap: () => Navigator.pop(c, p.value), //
                     child: InkWell(
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: BorderRadius.circular(r12),
                       onTap: () => Navigator.pop(c, p.value),
                       child: Container(
-                        padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 4), //
-                        decoration: BoxDecoration(color: Tone.of(c).fill, borderRadius: BorderRadius.circular(16)),
+                        padding: const EdgeInsets.symmetric(vertical: s12, horizontal: s4), //
+                        decoration: BoxDecoration(color: Tone.of(c).fill, borderRadius: BorderRadius.circular(r12)),
                         child: Column(children: [
-                          Icon(p.icon, size: 19),
-                          const SizedBox(height: 6),
+                          Icon(p.icon, size: i20),
+                          const SizedBox(height: s4),
                           Text(switch (p.value) { 'copy' => 'Copy', 'fwd' => 'Forward', 'unstar' => 'Unstar', _ => p.label }, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(c).textTheme.labelMedium),
                         ]),
                       ),
@@ -955,15 +967,14 @@ class _DayPill extends StatelessWidget {
             : Semantics(
                 key: const ValueKey('day'), container: true, button: true, label: '${dayLabel(at)}, go to a day', excludeSemantics: true, onTap: () => onTap(at), //
                 child: Glass(
-                  radius: 16,
                   child: InkWell(
                     onTap: () => onTap(at),
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                      padding: const EdgeInsets.symmetric(horizontal: s12, vertical: s8),
                       child: Row(mainAxisSize: MainAxisSize.min, children: [
                         Text(dayLabel(at), style: Theme.of(c).textTheme.labelMedium),
-                        const SizedBox(width: 6),
-                        Icon(LucideIcons.calendar, size: 13, color: t.quiet),
+                        const SizedBox(width: s8),
+                        Icon(LucideIcons.calendar, size: i12, color: t.quiet),
                       ]),
                     ),
                   ),
@@ -1022,7 +1033,6 @@ class _OnTop extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Tone.of(context), x = Theme.of(context).textTheme;
     return Glass(
-      radius: 21,
       child: Row(children: [
         Expanded(
           child: Semantics(
@@ -1030,18 +1040,17 @@ class _OnTop extends StatelessWidget {
             child: InkWell(
               onTap: onTap,
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(15, 0, 8, 0),
+                padding: const EdgeInsets.fromLTRB(s16, 0, s8, 0),
                 child: Row(children: [
-                  Icon(LucideIcons.pin, size: 15, color: t.quiet),
-                  const SizedBox(width: 10),
-                  Expanded(child: Text(m.summary.replaceAll('\n', ' '), maxLines: 1, overflow: TextOverflow.ellipsis, style: x.bodyMedium!.copyWith(height: 1.4))),
+                  Icon(LucideIcons.pin, size: i16, color: t.quiet),
+                  const SizedBox(width: s8),
+                  Expanded(child: Text(m.summary.replaceAll('\n', ' '), maxLines: 1, overflow: TextOverflow.ellipsis, style: x.bodyMedium)),
                 ]),
               ),
             ),
           ),
         ),
-        if (onRemove != null) Tool('Unpin', LucideIcons.x, onRemove!, size: 32),
-        const SizedBox(width: 6),
+        if (onRemove != null) Tool('Unpin', LucideIcons.x, onRemove!) else const SizedBox(width: s8),
       ]),
     );
   }
@@ -1057,7 +1066,7 @@ class _Clear extends StatelessWidget {
   Widget build(BuildContext context) {
     final p = MediaQuery.paddingOf(context);
     // Long lines are hard to read, so wide windows get margins.
-    return SliverPadding(padding: EdgeInsets.fromLTRB(side, p.top + above + 12, side, p.bottom + 6), sliver: sliver);
+    return SliverPadding(padding: EdgeInsets.fromLTRB(side, p.top + above + s12, side, p.bottom + s8), sliver: sliver);
   }
 }
 
@@ -1085,9 +1094,9 @@ class _Line extends StatelessWidget {
     }
     final x = Theme.of(context).textTheme, t = Tone.of(context), missed = m.body['missed'] == 1;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 24),
+      padding: const EdgeInsets.symmetric(vertical: s8, horizontal: s24),
       child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-        if (m.kind == 'call') Padding(padding: const EdgeInsets.only(right: 7), child: Icon(missed ? LucideIcons.phoneMissed : (m.body['video'] == 1 ? LucideIcons.video : LucideIcons.phone), size: 13, color: missed && m.sender != App.i.engine.uid ? t.danger : t.quiet)),
+        if (m.kind == 'call') Padding(padding: const EdgeInsets.only(right: s8), child: Icon(missed ? LucideIcons.phoneMissed : (m.body['video'] == 1 ? LucideIcons.video : LucideIcons.phone), size: i12, color: missed && m.sender != App.i.engine.uid ? t.danger : t.quiet)),
         Flexible(child: Text(s, textAlign: TextAlign.center, style: x.labelSmall)),
       ]),
     );
@@ -1124,11 +1133,11 @@ class Bubble extends StatelessWidget {
   final VoidCallback? onAgain;
   final void Function(Msg) onPhotoMenu;
 
-  static const _gutter = 38.0;
+  static const _gutter = s40;
 
   @override
   Widget build(BuildContext context) {
-    final t = Tone.of(context), x = Theme.of(context).textTheme, wide = isWide(context);
+    final t = Tone.of(context), x = Theme.of(context).textTheme, wide = isDense(context);
     final fg = mine ? t.onMine : t.ink;
     final deleted = m.kind == 'deleted', poll = m.kind == 'poll', toy = m.board != null || m.luck != null || m.sealed || const {'ask', 'list', 'plan', 'face', 'costs', 'word', 'card', 'safe'}.contains(m.kind), card = poll || toy || m.kind == 'file' && !m.isVoice, faces = group && !mine;
     final large = m.kind == 'text' && !m.sealed && m.reply == null && m.text.trim().characters.length <= 3 && onlyEmoji(m.text);
@@ -1139,14 +1148,14 @@ class Bubble extends StatelessWidget {
     final said = poll || toy || m.once ? '' : photos.map((p) => p.text).where((s) => s.isNotEmpty).firstOrNull ?? m.text;
 
     // Messages sent in a row sit closer together at the sender's side.
-    const wideR = Radius.circular(18), near = Radius.circular(6);
+    const wideR = Radius.circular(r20), near = Radius.circular(r4);
     final corners = BorderRadius.only(topLeft: mine || first ? wideR : near, bottomLeft: mine || last ? wideR : near, topRight: !mine || first ? wideR : near, bottomRight: !mine || last ? wideR : near);
 
     Widget surface() => large
-        ? Builder(builder: (c) => GestureDetector(excludeFromSemantics: true, onTap: () => burst(c, m.text.trim().characters.first), child: Text(m.text, style: const TextStyle(fontSize: 38, height: 1.25))))
+        ? Builder(builder: (c) => GestureDetector(excludeFromSemantics: true, onTap: () => burst(c, m.text.trim().characters.first), child: Text(m.text, style: const TextStyle(fontSize: s40, height: 1.2))))
         : Container(
             constraints: BoxConstraints(minWidth: kinds.isEmpty ? 0 : 26 + 30.0 * kinds.length),
-            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+            padding: const EdgeInsets.symmetric(horizontal: s12, vertical: s8),
             decoration: BoxDecoration(
               color: deleted ? null : (mine ? t.mine : t.fill), borderRadius: corners, //
               border: deleted ? Border.all(color: t.line) : null,
@@ -1157,7 +1166,7 @@ class Bubble extends StatelessWidget {
               if (deleted)
                 Text(gone > 1 ? '$gone messages deleted' : 'Message deleted', style: x.bodyMedium!.copyWith(color: t.quiet))
               else if (said.isNotEmpty)
-                Words(said, named: m.mentions, us: mine ? null : t.signal, style: (wide ? x.bodyMedium! : x.bodyLarge!).copyWith(color: fg, height: 1.45)),
+                Words(said, named: m.mentions, us: mine ? null : t.signal, style: x.bodyLarge!.copyWith(color: fg)),
             ]),
           );
 
@@ -1170,13 +1179,13 @@ class Bubble extends StatelessWidget {
         child: Column(crossAxisAlignment: side, mainAxisSize: MainAxisSize.min, children: [
           if (m.forwarded)
             Padding(
-              padding: const EdgeInsets.fromLTRB(2, 0, 2, 4),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(LucideIcons.forward, size: 12, color: t.quiet), const SizedBox(width: 5), Text('Forwarded', style: x.labelSmall)]),
+              padding: const EdgeInsets.fromLTRB(s2, 0, s2, s4),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(LucideIcons.forward, size: i12, color: t.quiet), const SizedBox(width: s4), Text('Forwarded', style: x.labelSmall)]),
             ),
           if (m.opens > 0 && !m.sealed)
             Padding(
-              padding: const EdgeInsets.fromLTRB(2, 0, 2, 4),
-              child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(LucideIcons.hourglass, size: 12, color: t.quiet), const SizedBox(width: 5), Text('Time capsule', style: x.labelSmall)]),
+              padding: const EdgeInsets.fromLTRB(s2, 0, s2, s4),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(LucideIcons.hourglass, size: i12, color: t.quiet), const SizedBox(width: s4), Text('Time capsule', style: x.labelSmall)]),
             ),
           if (poll)
             PollCard(m, width: most.clamp(0, 340), names: names, onVoters: onReacts, canVote: canVote)
@@ -1210,7 +1219,7 @@ class Bubble extends StatelessWidget {
             Album(photos, width: most.clamp(0, 340), onMenu: onPhotoMenu)
           else if (card)
             m.isImage ? Photo(m) : FileCard(m),
-          if (card && (said.isNotEmpty || quote != null)) const SizedBox(height: 4),
+          if (card && (said.isNotEmpty || quote != null)) const SizedBox(height: s4),
           if (!card || said.isNotEmpty || quote != null) surface(),
         ]),
       ),
@@ -1226,10 +1235,10 @@ class Bubble extends StatelessWidget {
     // Reactions sit on the lower edge, cut out with a ring of the page colour.
     // Built the same way without any, so a first one does not reset the message.
     body = Stack(children: [
-      Padding(padding: EdgeInsets.only(bottom: kinds.isEmpty ? 0 : 15), child: body),
+      Padding(padding: EdgeInsets.only(bottom: kinds.isEmpty ? 0 : s16), child: body),
       if (kinds.isNotEmpty)
         Positioned(
-          bottom: 0, left: mine ? null : 10, right: mine ? 10 : null, //
+          bottom: 0, left: mine ? null : s8, right: mine ? s8 : null, //
           child: Row(mainAxisSize: MainAxisSize.min, children: [for (final e in kinds) _Reaction(m, e, onReacts)]),
         ),
     ]);
@@ -1244,17 +1253,17 @@ class Bubble extends StatelessWidget {
         onReply();
         return false;
       },
-      background: Align(alignment: Alignment.centerLeft, child: Icon(LucideIcons.reply, size: 20, color: t.quiet)),
+      background: Align(alignment: Alignment.centerLeft, child: Icon(LucideIcons.reply, size: i20, color: t.quiet)),
       // One item per message, or a screen reader joins neighbours together. It
       // opens the menu with an ordinary press there: holding is not always possible.
       child: Semantics(container: true, button: true, onTap: onMenu, onLongPress: onMenu, onTapHint: 'open options', child: Container(
         width: double.infinity,
-        padding: EdgeInsets.only(top: first ? 14 : card && !deleted ? 8 : 3),
+        padding: EdgeInsets.only(top: first ? s16 : card && !deleted ? s8 : s4),
         child: Column(crossAxisAlignment: side, children: [
-          if (faces && first) Padding(padding: const EdgeInsets.fromLTRB(_gutter + 12, 0, 0, 5), child: Text(who, style: x.labelSmall!.copyWith(fontWeight: FontWeight.w500))),
+          if (faces && first) Padding(padding: const EdgeInsets.fromLTRB(_gutter + s12, 0, 0, s4), child: Text(who, style: x.labelSmall!.copyWith(fontWeight: FontWeight.w500))),
           if (faces)
             Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-              SizedBox(width: _gutter, child: last ? Align(alignment: Alignment.centerLeft, child: Avatar(who, id: m.sender, size: 30)) : null),
+              SizedBox(width: _gutter, child: last ? Align(alignment: Alignment.centerLeft, child: Avatar(who, id: m.sender, size: s32)) : null),
               Flexible(child: body),
             ])
           else
@@ -1263,25 +1272,25 @@ class Bubble extends StatelessWidget {
             Semantics(
               container: true, button: true, label: 'Sent with ${effects[fx]}. Play it again', excludeSemantics: true, onTap: onEffect, //
               child: InkWell(
-                borderRadius: BorderRadius.circular(6),
+                borderRadius: BorderRadius.circular(r8),
                 onTap: onEffect,
                 child: Padding(
-                  padding: EdgeInsets.fromLTRB(faces ? _gutter + 12 : 12, 6, 12, 1),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(LucideIcons.rotateCcw, size: 11, color: t.quiet), const SizedBox(width: 5), Text('Sent with ${effects[fx]}', style: x.labelSmall)]),
+                  padding: EdgeInsets.fromLTRB(faces ? _gutter + s12 : s12, s8, s12, s2),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [Icon(LucideIcons.rotateCcw, size: i12, color: t.quiet), const SizedBox(width: s4), Text('Sent with ${effects[fx]}', style: x.labelSmall)]),
                 ),
               ),
             ),
           if (last || showStatus || m.starred || m.remind > 0 || m.reminded)
             Padding(
-              padding: EdgeInsets.fromLTRB(faces ? _gutter + 12 : 12, 5, 12, 0),
+              padding: EdgeInsets.fromLTRB(faces ? _gutter + s12 : s12, s4, s12, 0),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                if (m.reminded) Padding(padding: const EdgeInsets.only(right: 5), child: Icon(LucideIcons.bellRing, size: 12, color: Theme.of(context).colorScheme.primary, semanticLabel: 'You wanted to be reminded of this')),
-                if (m.remind > 0) Padding(padding: const EdgeInsets.only(right: 5), child: Icon(LucideIcons.bell, size: 11, color: t.quiet, semanticLabel: 'Reminder at ${clock(m.remind)}')),
-                if (m.starred || photos.any((p) => p.starred)) Padding(padding: const EdgeInsets.only(right: 5), child: Icon(LucideIcons.star, size: 11, color: t.quiet, semanticLabel: 'Starred')),
-                if (m.quiet) Padding(padding: const EdgeInsets.only(right: 5), child: Icon(LucideIcons.bellOff, size: 11, color: t.quiet, semanticLabel: 'Sent quietly')),
-                if (m.nearby) Padding(padding: const EdgeInsets.only(right: 5), child: Icon(LucideIcons.bluetooth, size: 11, color: t.quiet, semanticLabel: mine ? 'Delivered nearby' : 'Came through phones nearby')),
+                if (m.reminded) Padding(padding: const EdgeInsets.only(right: s4), child: Icon(LucideIcons.bellRing, size: i12, color: Theme.of(context).colorScheme.primary, semanticLabel: 'You wanted to be reminded of this')),
+                if (m.remind > 0) Padding(padding: const EdgeInsets.only(right: s4), child: Icon(LucideIcons.bell, size: i12, color: t.quiet, semanticLabel: 'Reminder at ${clock(m.remind)}')),
+                if (m.starred || photos.any((p) => p.starred)) Padding(padding: const EdgeInsets.only(right: s4), child: Icon(LucideIcons.star, size: i12, color: t.quiet, semanticLabel: 'Starred')),
+                if (m.quiet) Padding(padding: const EdgeInsets.only(right: s4), child: Icon(LucideIcons.bellOff, size: i12, color: t.quiet, semanticLabel: 'Sent quietly')),
+                if (m.nearby) Padding(padding: const EdgeInsets.only(right: s4), child: Icon(LucideIcons.bluetooth, size: i12, color: t.quiet, semanticLabel: mine ? 'Delivered nearby' : 'Came through phones nearby')),
                 Text('${mine && !deleted ? travelled(m) : ''}${m.edited ? 'Edited ' : ''}${clock(m.ts)}', style: x.labelSmall),
-                if (mine && !deleted && !notes) Padding(padding: const EdgeInsets.only(left: 4), child: Tick(m.status)),
+                if (mine && !deleted && !notes) Padding(padding: const EdgeInsets.only(left: s4), child: Tick(m.status)),
               ]),
             ),
         ]),
@@ -1314,9 +1323,9 @@ class _Reaction extends StatelessWidget {
         onLongPress: onHold,
         onSecondaryTap: onHold,
         child: Container(
-          height: 26, padding: const EdgeInsets.symmetric(horizontal: 7), alignment: Alignment.center, //
-          decoration: BoxDecoration(color: ours ? Color.alphaBlend(t.signal.withValues(alpha: .2), t.paper) : t.fill, borderRadius: BorderRadius.circular(13), border: Border.all(color: t.paper, width: 2.5, strokeAlign: BorderSide.strokeAlignOutside)),
-          child: Spring(on: n, from: .6, child: Text(n == 1 ? emoji : '$emoji $n', style: x.labelMedium!.copyWith(height: 1.1))),
+          constraints: const BoxConstraints(minWidth: 28, minHeight: 28), padding: const EdgeInsets.symmetric(horizontal: s8, vertical: s4), //
+          decoration: BoxDecoration(color: ours ? Color.alphaBlend(t.signal.withValues(alpha: .2), t.paper) : t.fill, borderRadius: BorderRadius.circular(full), border: Border.all(color: t.paper, width: 2, strokeAlign: BorderSide.strokeAlignOutside)),
+          child: Spring(on: n, from: .6, child: Text(n == 1 ? emoji : '$emoji $n', style: x.labelMedium)),
         ),
       ),
     );
@@ -1334,10 +1343,10 @@ class _Marker extends StatelessWidget {
     return Semantics(
       container: true,
       child: Padding(
-        padding: const EdgeInsets.only(top: 22, bottom: 8),
+        padding: const EdgeInsets.only(top: s24, bottom: s8),
         child: Row(children: [
           line,
-          Padding(padding: const EdgeInsets.symmetric(horizontal: 12), child: Text(text, style: Theme.of(context).textTheme.labelSmall!.copyWith(color: color, fontWeight: FontWeight.w500))),
+          Padding(padding: const EdgeInsets.symmetric(horizontal: s12), child: Text(text, style: Theme.of(context).textTheme.labelSmall!.copyWith(color: color, fontWeight: FontWeight.w500))),
           line,
         ]),
       ),
@@ -1367,11 +1376,11 @@ class _HoverState extends State<_Hover> {
           opacity: _on ? 1 : 0,
           duration: const Duration(milliseconds: 90),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6),
+            padding: const EdgeInsets.symmetric(horizontal: s8),
             child: ExcludeFocus(
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Tool('Reply', LucideIcons.reply, widget.onReply, size: 30),
-                Tool('More', LucideIcons.ellipsis, widget.onMenu, size: 30),
+                Tool('Reply', LucideIcons.reply, widget.onReply),
+                Tool('More', LucideIcons.ellipsis, widget.onMenu),
               ]),
             ),
           ),
@@ -1398,12 +1407,12 @@ class _Quote extends StatelessWidget {
   Widget build(BuildContext context) {
     final x = Theme.of(context).textTheme;
     return Container(
-      margin: const EdgeInsets.only(top: 1, bottom: 7),
-      padding: const EdgeInsets.fromLTRB(10, 6, 10, 7),
-      decoration: BoxDecoration(color: fg.withValues(alpha: .09), borderRadius: BorderRadius.circular(8)),
+      margin: const EdgeInsets.only(top: s2, bottom: s8),
+      padding: const EdgeInsets.fromLTRB(s12, s8, s12, s8),
+      decoration: BoxDecoration(color: fg.withValues(alpha: .09), borderRadius: BorderRadius.circular(r8)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         if (of.$1.isNotEmpty) Text(of.$1, style: x.labelMedium!.copyWith(color: fg)),
-        if (of.$1.isNotEmpty) const SizedBox(height: 2),
+        if (of.$1.isNotEmpty) const SizedBox(height: s2),
         Text(of.$2, maxLines: 2, overflow: TextOverflow.ellipsis, style: x.bodySmall!.copyWith(color: fg.withValues(alpha: .8))),
       ]),
     );
@@ -1447,19 +1456,19 @@ class _SendPreviewState extends State<SendPreview> {
   Widget _one(BuildContext c, int i, {bool alone = false}) {
     final f = _all[i], t = Tone.of(c), x = Theme.of(c).textTheme;
     final row = Row(children: [
-      Container(width: 42, height: 42, decoration: BoxDecoration(color: t.fill, borderRadius: BorderRadius.circular(10)), child: Icon(LucideIcons.fileText, size: 19, color: t.quiet)),
-      const SizedBox(width: 12),
+      Container(width: s40, height: s40, decoration: BoxDecoration(color: t.fill, borderRadius: BorderRadius.circular(r12)), child: Icon(LucideIcons.fileText, size: i20, color: t.quiet)),
+      const SizedBox(width: s12),
       Expanded(
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
           Text(f.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: x.labelLarge),
-          const SizedBox(height: 3),
+          const SizedBox(height: s4),
           Text(fileSize(f.data.length), style: x.labelSmall),
         ]),
       ),
     ]);
-    if (!f.mime.startsWith('image/')) return Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: row);
+    if (!f.mime.startsWith('image/')) return Padding(padding: const EdgeInsets.symmetric(vertical: s8), child: row);
     final picture = ClipRRect(
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(r12),
       child: Image.memory(f.data, fit: alone ? BoxFit.contain : BoxFit.cover, cacheWidth: alone ? 1200 : 500, gaplessPlayback: true, semanticLabel: f.name, errorBuilder: (_, _, _) => row),
     );
     if (!_canEdit(f)) return picture;
@@ -1472,11 +1481,11 @@ class _SendPreviewState extends State<SendPreview> {
           Positioned(
             right: alone ? 10 : 6, bottom: alone ? 10 : 6, //
             child: Container(
-              padding: EdgeInsets.symmetric(horizontal: alone ? 14 : 8, vertical: alone ? 9 : 8), //
-              decoration: BoxDecoration(color: const Color(0xB3000000), borderRadius: BorderRadius.circular(20)),
+              padding: EdgeInsets.symmetric(horizontal: alone ? s16 : s8, vertical: alone ? s8 : s8), //
+              decoration: BoxDecoration(color: const Color(0xB3000000), borderRadius: BorderRadius.circular(r20)),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                Icon(LucideIcons.brush, size: alone ? 15 : 13, color: Colors.white),
-                if (alone) Padding(padding: const EdgeInsets.only(left: 7), child: Text('Edit', style: x.labelMedium!.copyWith(color: Colors.white))),
+                Icon(LucideIcons.brush, size: alone ? i16 : i12, color: Colors.white),
+                if (alone) Padding(padding: const EdgeInsets.only(left: s8), child: Text('Edit', style: x.labelMedium!.copyWith(color: Colors.white))),
               ]),
             ),
           ),
@@ -1496,27 +1505,27 @@ class _SendPreviewState extends State<SendPreview> {
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Expanded(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+              padding: const EdgeInsets.fromLTRB(s16, s4, s16, s12),
               child: all.length == 1
                   ? Center(child: _one(context, 0, alone: true))
                   : photos
-                  ? GridView.count(crossAxisCount: 3, mainAxisSpacing: 6, crossAxisSpacing: 6, children: [for (var i = 0; i < all.length; i++) _one(context, i)])
+                  ? GridView.count(crossAxisCount: 3, mainAxisSpacing: s4, crossAxisSpacing: s4, children: [for (var i = 0; i < all.length; i++) _one(context, i)])
                   : ListView(children: [for (var i = 0; i < all.length; i++) _one(context, i)]),
             ),
           ),
           if (photos && widget.once)
             Padding(
-              padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+              padding: const EdgeInsets.fromLTRB(s4, 0, s4, s8),
               child: SwitchListTile(
                 title: const Text('Open once'), subtitle: Text(_once ? 'Gone when they close it. They could still photograph the screen' : 'Let ${all.length == 1 ? 'it' : 'each'} be looked at one time only'), //
                 value: _once, onChanged: (v) => setState(() => _once = v),
               ),
             ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+            padding: const EdgeInsets.fromLTRB(s16, 0, s16, s24),
             child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
               Expanded(child: TextField(controller: _caption, autofocus: isWide(context), maxLength: 2000, minLines: 1, maxLines: 4, textInputAction: TextInputAction.send, onSubmitted: (_) => send(), textCapitalization: TextCapitalization.sentences, decoration: const InputDecoration(hintText: 'Add a caption', counterText: ''))),
-              const SizedBox(width: 10),
+              const SizedBox(width: s8),
               FilledButton(onPressed: send, child: const Text('Send')),
             ]),
           ),
@@ -1535,19 +1544,17 @@ class _TypingLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Typing(chat.id, builder: (c, who) {
     final t = Tone.of(c);
-    return AnimatedSize(
-      duration: MediaQuery.disableAnimationsOf(c) ? Duration.zero : const Duration(milliseconds: 140),
-      curve: Curves.easeOutCubic, alignment: Alignment.topCenter, //
+    return Resize(
       child: who.isEmpty
           ? const SizedBox(width: double.infinity)
           : Padding(
-              padding: EdgeInsets.fromLTRB(margin, 2, margin, 8),
+              padding: EdgeInsets.fromLTRB(margin, s2, margin, s8),
               child: Row(children: [
                 if (chat.isGroup)
-                  for (final u in who.take(3)) Padding(padding: const EdgeInsets.only(right: 4), child: Avatar(names[u] ?? '', id: u, size: 24)),
+                  for (final u in who.take(3)) Padding(padding: const EdgeInsets.only(right: s4), child: Avatar(names[u] ?? '', id: u, size: 24)),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10), //
-                  decoration: BoxDecoration(color: t.fill, borderRadius: BorderRadius.circular(14)),
+                  padding: const EdgeInsets.symmetric(horizontal: s12, vertical: s8), //
+                  decoration: BoxDecoration(color: t.fill, borderRadius: BorderRadius.circular(r12)),
                   child: Dots(color: t.quiet, size: 5),
                 ),
               ]),
@@ -1565,21 +1572,21 @@ class _Fresh extends StatelessWidget {
     final t = Tone.of(context), x = Theme.of(context).textTheme, waiting = chat.peer?.state == 'out';
     return Center(
       child: SingleChildScrollView(
-        padding: const EdgeInsets.all(32),
+        padding: const EdgeInsets.all(s32),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 320),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             Poke(builder: (_, s) => Avatar(chat.title, id: chat.id, size: 72, group: chat.isGroup, startled: s)),
-            const SizedBox(height: 16),
+            const SizedBox(height: s16),
             Text(chat.title, textAlign: TextAlign.center, style: x.titleLarge),
-            const SizedBox(height: 6),
+            const SizedBox(height: s4),
             Text(
               chat.isNotes ? 'Lists, links, photos: anything you want to keep. Only your own devices can read what you write here.' : waiting ? 'Waiting for them to accept. You can write now, and they will see it once they do.' : 'Messages and calls here are end-to-end encrypted. Only the people in this chat can read or hear them.',
               textAlign: TextAlign.center, style: x.bodySmall!.copyWith(color: t.quiet), //
             ),
             if (!chat.isNotes && _ChatScreenState._writable(chat))
               Padding(
-                padding: const EdgeInsets.only(top: 18),
+                padding: const EdgeInsets.only(top: s16),
                 child: OutlinedButton(onPressed: () => attempt(context, () => App.i.engine.sendText(chat.id, '👋')), child: const Text('Wave 👋')),
               ),
           ]),
@@ -1608,16 +1615,15 @@ class _ToLatest extends StatelessWidget {
             button: true, label: count == 0 ? 'Go to latest' : 'Go to latest, $count new', excludeSemantics: true, onTap: onTap, //
             child: Squish(
               child: Glass(
-                radius: 20,
                 child: InkWell(
                   onTap: onTap,
                   child: SizedBox(
-                    height: 40,
+                    height: reach,
                     child: Padding(
-                      padding: EdgeInsets.symmetric(horizontal: count == 0 ? 10 : 14),
+                      padding: EdgeInsets.symmetric(horizontal: count == 0 ? s12 : s16),
                       child: Row(mainAxisSize: MainAxisSize.min, children: [
-                        if (count > 0) ...[Text('$count new', style: x.labelMedium!.copyWith(color: t.signal)), const SizedBox(width: 7)],
-                        Icon(LucideIcons.arrowDown, size: 18, color: t.ink),
+                        if (count > 0) ...[Text('$count new', style: x.labelMedium!.copyWith(color: t.signal)), const SizedBox(width: s8)],
+                        Icon(LucideIcons.arrowDown, size: i20, color: t.ink),
                       ]),
                     ),
                   ),
@@ -1643,28 +1649,28 @@ class FileCard extends StatelessWidget {
     final t = Tone.of(context), x = Theme.of(context).textTheme, aired = m.body['aired'] == 1, up = m.body['up'] == 1 && !aired;
     return Material(
       color: t.raised,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: t.line)),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(r20), side: BorderSide(color: t.line)),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () => attempt(context, () async => FilePicker.saveFile(fileName: m.fileName, bytes: await App.i.engine.fetchFile(m))),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(8, 8, 14, 8),
+          padding: const EdgeInsets.fromLTRB(s8, s8, s16, s8),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             Container(
               width: 40, height: 40, //
-              decoration: BoxDecoration(color: t.fill, borderRadius: BorderRadius.circular(8)),
-              child: up ? const Padding(padding: EdgeInsets.all(12), child: CircularProgressIndicator(strokeWidth: 2)) : Icon(LucideIcons.fileText, size: 18, color: t.ink),
+              decoration: BoxDecoration(color: t.fill, borderRadius: BorderRadius.circular(r8)),
+              child: up ? const Padding(padding: EdgeInsets.all(s12), child: CircularProgressIndicator(strokeWidth: 2)) : Icon(LucideIcons.fileText, size: i20, color: t.ink),
             ),
-            const SizedBox(width: 11),
+            const SizedBox(width: s12),
             Flexible(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                 Text(m.fileName, maxLines: 1, overflow: TextOverflow.ellipsis, style: x.labelLarge),
-                const SizedBox(height: 4),
+                const SizedBox(height: s4),
                 Text('${fileSize(m.body['size'] as int? ?? 0)}${up ? ', uploading' : aired ? ', for phones nearby' : ''}${note == null ? '' : ', $note'}', style: x.labelSmall),
               ]),
             ),
-            const SizedBox(width: 16),
-            Icon(LucideIcons.download, size: 16, color: t.quiet),
+            const SizedBox(width: s16),
+            Icon(LucideIcons.download, size: i16, color: t.quiet),
           ]),
         ),
       ),
@@ -1752,29 +1758,29 @@ class _VoiceNoteState extends State<VoiceNote> {
     return Row(mainAxisSize: MainAxisSize.min, children: [
       IconButton(
         tooltip: _on ? 'Pause' : 'Play',
-        style: IconButton.styleFrom(fixedSize: const Size.square(36), minimumSize: const Size.square(36), padding: EdgeInsets.zero, backgroundColor: widget.color.withValues(alpha: .12)),
+        style: IconButton.styleFrom(fixedSize: Size.square(control(context)), minimumSize: Size.square(control(context)), padding: EdgeInsets.zero, backgroundColor: widget.color.withValues(alpha: .12)),
         onPressed: () => attempt(context, _toggle),
-        icon: Icon(_on ? LucideIcons.pause : LucideIcons.play, color: widget.color, size: 17),
+        icon: Icon(_on ? LucideIcons.pause : LucideIcons.play, color: widget.color, size: i16),
       ),
-      const SizedBox(width: 10),
+      const SizedBox(width: s8),
       GestureDetector(
         // Tap or drag to go to a point in the message.
         onTapUp: (d) => _seek(d.localPosition.dx / 132),
         onHorizontalDragUpdate: (d) => _seek(d.localPosition.dx / 132),
         child: CustomPaint(size: const Size(132, 24), painter: _Wave(bars, done, widget.color)),
       ),
-      const SizedBox(width: 10),
-      SizedBox(width: 34, child: Text(span(_on || _pos > Duration.zero ? _pos.inSeconds : total), style: style)),
+      const SizedBox(width: s8),
+      SizedBox(width: 36, child: Text(span(_on || _pos > Duration.zero ? _pos.inSeconds : total), style: style)),
       if (_on || _pos > Duration.zero)
         InkWell(
-          borderRadius: BorderRadius.circular(6),
+          borderRadius: BorderRadius.circular(r8),
           onTap: () {
             setState(() => _speed = switch (_speed) { 1.0 => 1.5, 1.5 => 2.0, _ => 1.0 });
             _p?.setSpeed(_speed);
           },
           child: Container(
-            width: 34, padding: const EdgeInsets.symmetric(vertical: 4), alignment: Alignment.center, //
-            decoration: BoxDecoration(color: widget.color.withValues(alpha: .12), borderRadius: BorderRadius.circular(6)),
+            width: 36, padding: const EdgeInsets.symmetric(vertical: s8), alignment: Alignment.center, //
+            decoration: BoxDecoration(color: widget.color.withValues(alpha: .12), borderRadius: BorderRadius.circular(r8)),
             child: Text('${_speed == _speed.roundToDouble() ? _speed.round() : _speed}×', semanticsLabel: 'Speed $_speed', style: style),
           ),
         ),
@@ -1795,7 +1801,7 @@ class _Wave extends CustomPainter {
       final v = bars.isEmpty ? 30 : bars[(i * bars.length ~/ n)];
       final h = 3 + (s.height - 3) * v.clamp(0, 100) / 100;
       c.drawRRect(
-        RRect.fromRectAndRadius(Rect.fromCenter(center: Offset((i + .5) * w, s.height / 2), width: 2, height: h), const Radius.circular(1)),
+        RRect.fromRectAndRadius(Rect.fromCenter(center: Offset((i + .5) * w, s.height / 2), width: 2, height: h), const Radius.circular(full)),
         Paint()..color = i / n < done ? color : color.withValues(alpha: .4),
       );
     }
@@ -1823,6 +1829,9 @@ class _ComposerState extends State<Composer> {
   final _rec = AudioRecorder();
   Timer? _tick;
   DateTime? _recStart;
+
+  /// Whether a voice message is being recorded, which must not be cut off.
+  static bool recording = false;
   final _wave = <int>[];
   String _mime = 'audio/mp4';
 
@@ -1861,6 +1870,7 @@ class _ComposerState extends State<Composer> {
 
   @override
   void dispose() {
+    if (_recStart != null) recording = false;
     _tick?.cancel();
     _files.cancel();
     _rec.dispose();
@@ -2022,7 +2032,7 @@ class _ComposerState extends State<Composer> {
           InkWell(
             onTap: i.onPressed,
             child: Container(
-              width: double.infinity, padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8), //
+              width: double.infinity, padding: const EdgeInsets.symmetric(horizontal: s16, vertical: s8), //
               child: Text(AdaptiveTextSelectionToolbar.getButtonLabel(c, i), style: Theme.of(c).textTheme.bodyMedium),
             ),
           ),
@@ -2222,6 +2232,7 @@ class _ComposerState extends State<Composer> {
       await _rec.start(RecordConfig(encoder: aac ? AudioEncoder.aacLc : AudioEncoder.opus, bitRate: 48000, sampleRate: 44100, numChannels: 1), path: await recordingPath());
       _wave.clear();
       _recStart = DateTime.now();
+      recording = true;
       _tick = Timer.periodic(const Duration(milliseconds: 120), (_) async {
         final a = await _rec.getAmplitude();
         _wave.add(((a.current + 50) * 2).clamp(0, 100).round());
@@ -2234,6 +2245,7 @@ class _ComposerState extends State<Composer> {
   Future<void> _stopRecording({required bool send}) async {
     _tick?.cancel();
     final secs = DateTime.now().difference(_recStart!).inMilliseconds / 1000;
+    recording = false;
     setState(() => _recStart = null);
     if (!send || secs < .6) return _rec.cancel();
     await attempt(context, () async {
@@ -2247,32 +2259,32 @@ class _ComposerState extends State<Composer> {
   }
 
   Widget _line(IconData icon, String s, bool on, VoidCallback tap, Tone t, TextTheme x) => InkWell(
-    borderRadius: BorderRadius.circular(9),
+    borderRadius: BorderRadius.circular(r8),
     canRequestFocus: false,
     onTap: tap,
     child: Container(
-      height: 42, padding: const EdgeInsets.symmetric(horizontal: 12), //
-      decoration: BoxDecoration(color: on && isWide(context) ? t.fill : null, borderRadius: BorderRadius.circular(9)),
+      constraints: BoxConstraints(minHeight: control(context)), padding: const EdgeInsets.symmetric(horizontal: s12), //
+      decoration: BoxDecoration(color: on && isWide(context) ? t.fill : null, borderRadius: BorderRadius.circular(full)),
       child: Row(children: [
-        Icon(icon, size: 16, color: t.quiet),
-        const SizedBox(width: 12),
+        Icon(icon, size: i16, color: t.quiet),
+        const SizedBox(width: s12),
         Expanded(child: Text(s.replaceAll('\n', ' '), maxLines: 1, overflow: TextOverflow.ellipsis, style: x.labelLarge)),
       ]),
     ),
   );
 
   Widget _person(({String uid, String name, String label}) p, bool on, Tone t, TextTheme x) => InkWell(
-    borderRadius: BorderRadius.circular(9),
+    borderRadius: BorderRadius.circular(r8),
     canRequestFocus: false,
     onTap: () => _name(p),
     child: Container(
-      height: 42, padding: const EdgeInsets.symmetric(horizontal: 8), //
-      decoration: BoxDecoration(color: on && isWide(context) ? t.fill : null, borderRadius: BorderRadius.circular(9)),
+      constraints: BoxConstraints(minHeight: control(context)), padding: const EdgeInsets.symmetric(horizontal: s8), //
+      decoration: BoxDecoration(color: on && isWide(context) ? t.fill : null, borderRadius: BorderRadius.circular(full)),
       child: Row(children: [
-        Avatar(p.label, id: p.uid, size: 26),
-        const SizedBox(width: 10),
+        Avatar(p.label, id: p.uid, size: 28),
+        const SizedBox(width: s8),
         Flexible(child: Text(p.label, maxLines: 1, overflow: TextOverflow.ellipsis, style: x.labelLarge)),
-        if (p.label != p.name) Flexible(child: Padding(padding: const EdgeInsets.only(left: 8), child: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: x.bodySmall))),
+        if (p.label != p.name) Flexible(child: Padding(padding: const EdgeInsets.only(left: s8), child: Text(p.name, maxLines: 1, overflow: TextOverflow.ellipsis, style: x.bodySmall))),
       ]),
     ),
   );
@@ -2283,14 +2295,12 @@ class _ComposerState extends State<Composer> {
     final ctx = widget.editing ?? widget.reply;
     final has = _text.text.trim().isNotEmpty;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
-      child: AnimatedSize(
-        duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 130),
-        curve: Curves.easeOutCubic,
-        alignment: Alignment.bottomCenter,
+      padding: const EdgeInsets.fromLTRB(s16, s4, s16, s8),
+      child: Resize(
+        from: Alignment.bottomCenter,
         child: ListenableBuilder(
           listenable: _focus,
-          builder: (_, child) => Glass(radius: 24, focused: _focus.hasFocus, child: Padding(padding: const EdgeInsets.all(4), child: child)),
+          builder: (_, child) => Glass(radius: r24, focused: _focus.hasFocus, child: Padding(padding: EdgeInsets.all(isDense(context) ? s4 : s2), child: child)),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             for (final (i, p) in _meant.indexed) _person(p, i == _chosen, t, x),
             if (_ready case final all? when _meant.isEmpty) ...[
@@ -2299,26 +2309,26 @@ class _ComposerState extends State<Composer> {
             ],
             if (ctx != null)
               Container(
-                margin: const EdgeInsets.only(bottom: 4),
-                padding: const EdgeInsets.only(left: 12),
-                decoration: BoxDecoration(color: t.fill, borderRadius: BorderRadius.circular(20)),
+                margin: const EdgeInsets.only(bottom: s4),
+                padding: const EdgeInsets.only(left: s12),
+                decoration: BoxDecoration(color: t.fill, borderRadius: BorderRadius.circular(r20)),
                 child: Row(children: [
-                  Icon(widget.editing != null ? LucideIcons.pencil : LucideIcons.reply, size: 15, color: t.quiet),
-                  const SizedBox(width: 10),
+                  Icon(widget.editing != null ? LucideIcons.pencil : LucideIcons.reply, size: i16, color: t.quiet),
+                  const SizedBox(width: s8),
                   Expanded(child: Text(ctx.summary, maxLines: 1, overflow: TextOverflow.ellipsis, style: x.bodySmall!.copyWith(color: t.ink))),
-                  Tool('Cancel', LucideIcons.x, widget.onClear, size: 36),
+                  Tool('Cancel', LucideIcons.x, widget.onClear),
                 ]),
               ),
             if (_recStart != null)
               Row(children: [
                 Tool('Discard recording', LucideIcons.trash2, () => _stopRecording(send: false)),
-                const SizedBox(width: 6),
+                const SizedBox(width: s8),
                 Container(width: 8, height: 8, decoration: BoxDecoration(color: t.stop, shape: BoxShape.circle)),
-                const SizedBox(width: 8),
+                const SizedBox(width: s8),
                 Text(span(DateTime.now().difference(_recStart!).inSeconds), semanticsLabel: 'Recording', style: x.labelLarge!.copyWith(fontFeatures: const [ui.FontFeature.tabularFigures()])),
-                const SizedBox(width: 14),
+                const SizedBox(width: s12),
                 Expanded(child: SizedBox(height: 24, child: CustomPaint(painter: _Wave(_wave.length < 30 ? [...List.filled(30 - _wave.length, 0), ..._wave] : _wave.sublist(_wave.length - 30), 1, t.ink)))),
-                const SizedBox(width: 14),
+                const SizedBox(width: s12),
                 Tool('Send voice message', LucideIcons.arrowUp, () => _stopRecording(send: true), solid: true),
               ])
             else
@@ -2332,16 +2342,16 @@ class _ComposerState extends State<Composer> {
                     maxLines: 6,
                     maxLength: 16000,
                     contextMenuBuilder: _textMenu,
-                    textCapitalization: TextCapitalization.sentences,
+                    textCapitalization: TextCapitalization.sentences, textAlignVertical: TextAlignVertical.center,
                     // The whole box is the field, so it carries no outline of its own.
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       hintText: 'Message', counterText: '', isDense: true, filled: false, border: InputBorder.none, enabledBorder: InputBorder.none, focusedBorder: InputBorder.none, //
-                      constraints: BoxConstraints(minHeight: 40), contentPadding: EdgeInsets.fromLTRB(6, 9, 6, 9),
+                      constraints: BoxConstraints(minHeight: control(context)), contentPadding: const EdgeInsets.all(s8),
                     ),
                   ),
                 ),
                 if (isWide(context)) Tool('Emoji', LucideIcons.smile, _emoji),
-                const SizedBox(width: 4),
+                const SizedBox(width: s4),
                 Spring(
                   on: has || widget.editing != null, from: .6, //
                   child: widget.editing != null
@@ -2373,8 +2383,8 @@ class _DropArea extends StatelessWidget {
             ? const SizedBox.shrink()
             : Positioned.fill(
                 child: Container(
-                  margin: const EdgeInsets.all(12) + MediaQuery.paddingOf(c), alignment: Alignment.center, //
-                  decoration: BoxDecoration(color: t.paper.withValues(alpha: .94), borderRadius: BorderRadius.circular(16), border: Border.all(color: t.signal, width: 1.5)),
+                  margin: const EdgeInsets.all(s16) + MediaQuery.paddingOf(c), alignment: Alignment.center, //
+                  decoration: BoxDecoration(color: t.paper.withValues(alpha: .94), borderRadius: BorderRadius.circular(r20), border: Border.all(color: t.signal, width: 2)),
                   child: Text('Drop to send', style: Theme.of(c).textTheme.titleLarge),
                 ),
               ),

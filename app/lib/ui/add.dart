@@ -49,10 +49,10 @@ class AddPerson extends StatelessWidget {
     Live(
       query: App.i.engine.invite,
       builder: (c, i) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20),
+        padding: const EdgeInsets.symmetric(horizontal: s16),
         child: Column(children: [
           QrCard(i.code),
-          const SizedBox(height: 18),
+          const SizedBox(height: s16),
           Text('If you are together, let them scan this from “Add someone” in Tacitly. If not, send them your link.', textAlign: TextAlign.center, style: Theme.of(c).textTheme.bodyMedium!.copyWith(color: Tone.of(c).quiet)),
           if (App.i.meshSupported)
             ValueListenableBuilder(
@@ -60,28 +60,27 @@ class AddPerson extends StatelessWidget {
               builder: (c, m, _) => m.on || App.i.engine.online
                   ? const SizedBox.shrink()
                   : Padding(
-                      padding: const EdgeInsets.only(top: 14),
+                      padding: const EdgeInsets.only(top: s16),
                       child: Notice(LucideIcons.bluetooth, 'No internet? Turn on Nearby mode on both phones first. Then scanning works without it.', children: [
-                        Padding(padding: const EdgeInsets.only(top: 10), child: OutlinedButton(onPressed: () => App.i.setMesh(true), child: const Text('Turn on Nearby mode'))),
+                        Padding(padding: const EdgeInsets.only(top: s8), child: OutlinedButton(onPressed: () => App.i.setMesh(true), child: const Text('Turn on Nearby mode'))),
                       ]),
                     ),
             ),
-          const SizedBox(height: 16),
-          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            FilledButton.icon(onPressed: () => copyText(c, i.link, 'Link copied'), icon: const Icon(LucideIcons.link, size: 16), label: const Text('Copy link')),
-            const SizedBox(width: 8),
-            OutlinedButton.icon(onPressed: () => SharePlus.instance.share(ShareParams(text: i.link)), icon: const Icon(LucideIcons.share, size: 16), label: const Text('Share')),
+          const SizedBox(height: s16),
+          Wrap(alignment: WrapAlignment.center, spacing: s8, runSpacing: s8, children: [
+            FilledButton.icon(onPressed: () => copyText(c, i.link, 'Link copied'), icon: const Icon(LucideIcons.link, size: i16), label: const Text('Copy link')),
+            OutlinedButton.icon(onPressed: () => SharePlus.instance.share(ShareParams(text: i.link)), icon: const Icon(LucideIcons.share, size: i16), label: const Text('Share')),
           ]),
         ]),
       ),
     ),
-    const SizedBox(height: 32),
+    const SizedBox(height: s32),
     Group(title: 'Have their code or link?', children: [
-      ListTile(leading: const Icon(LucideIcons.scanLine, size: 18), title: const Text('Scan their code'), trailing: const Icon(LucideIcons.chevronRight, size: 17), onTap: () => _scan(context)),
+      ListTile(leading: const Icon(LucideIcons.scanLine, size: i20), title: const Text('Scan their code'), trailing: const Icon(LucideIcons.chevronRight, size: i16), onTap: () => _scan(context)),
       ListTile(
-        leading: const Icon(LucideIcons.clipboard, size: 18),
+        leading: const Icon(LucideIcons.clipboard, size: i20),
         title: const Text('Paste a link'),
-        trailing: const Icon(LucideIcons.chevronRight, size: 17),
+        trailing: const Icon(LucideIcons.chevronRight, size: i16),
         onTap: () async {
           final s = await askText(context, title: 'Paste their link', action: 'Add', max: 2000, lines: 3);
           if (s != null && s.isNotEmpty && context.mounted) await _use(context, s);
@@ -113,10 +112,10 @@ class _ScannerState extends State<Scanner> {
           Navigator.pop(context, v);
         },
         errorBuilder: (_, _) => const Center(
-          child: Padding(padding: EdgeInsets.all(32), child: Text('Allow the camera to scan codes, or go back and paste a link.', textAlign: TextAlign.center, style: TextStyle(color: Colors.white))),
+          child: Padding(padding: EdgeInsets.all(s32), child: Text('Allow the camera to scan codes, or go back and paste a link.', textAlign: TextAlign.center, style: TextStyle(color: Colors.white))),
         ),
       ),
-      Padding(padding: const EdgeInsets.all(48), child: Text(widget.hint, style: const TextStyle(color: Colors.white, fontSize: 16))),
+      Padding(padding: const EdgeInsets.all(s48), child: Text(widget.hint, style: Theme.of(context).textTheme.bodyLarge!.copyWith(color: Colors.white))),
     ]),
   );
 }
@@ -135,12 +134,12 @@ class _NewGroupState extends State<NewGroup> {
   @override
   Widget build(BuildContext context) => Panel(title: 'New group', children: [
     Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+      padding: const EdgeInsets.fromLTRB(s16, 0, s16, s24),
       child: TextField(controller: _name, autofocus: true, maxLength: 40, onChanged: (_) => setState(() {}), decoration: const InputDecoration(hintText: 'Group name', counterText: '')),
     ),
     PeoplePicker(picked: _picked, onChanged: () => setState(() {})),
     Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      padding: const EdgeInsets.symmetric(horizontal: s16),
       child: FilledButton(
         onPressed: _busy || _name.text.trim().isEmpty || _picked.isEmpty
             ? null
@@ -171,7 +170,7 @@ class PeoplePicker extends StatelessWidget {
     builder: (c, all) {
       final people = [for (final p in all) if (!exclude.contains(p.uid)) p];
       if (people.isEmpty) {
-        return Padding(padding: const EdgeInsets.fromLTRB(20, 0, 20, 20), child: Text('Add someone first, then you can put them in a group.', style: Theme.of(c).textTheme.bodySmall));
+        return Padding(padding: const EdgeInsets.fromLTRB(s16, 0, s16, s24), child: Text('Add someone first, then you can put them in a group.', style: Theme.of(c).textTheme.bodySmall));
       }
       return Group(title: 'Members', children: [
         for (final p in people)

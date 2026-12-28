@@ -61,10 +61,10 @@ class _PhrasesPageState extends State<PhrasesPage> {
     final x = Theme.of(context).textTheme, t = Tone.of(context);
     return Panel(title: 'Quick phrases', children: [
       Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 18),
+        padding: const EdgeInsets.fromLTRB(s16, 0, s16, s16),
         child: Row(children: [
           Expanded(child: TextField(controller: _new, autofocus: isWide(context), maxLength: 500, minLines: 1, maxLines: 4, textCapitalization: TextCapitalization.sentences, textInputAction: TextInputAction.done, onSubmitted: (_) => _add(), decoration: const InputDecoration(hintText: 'I am on my way', counterText: ''))),
-          const SizedBox(width: 8),
+          const SizedBox(width: s8),
           ValueListenableBuilder(valueListenable: _new, builder: (_, v, _) => FilledButton(onPressed: v.text.trim().isEmpty ? null : _add, child: const Text('Add'))),
         ]),
       ),
@@ -72,12 +72,12 @@ class _PhrasesPageState extends State<PhrasesPage> {
         valueListenable: phrases,
         builder: (c, all, _) => all.isEmpty
             ? Padding(
-                padding: const EdgeInsets.fromLTRB(32, 24, 32, 20),
+                padding: const EdgeInsets.fromLTRB(s32, s24, s32, s24),
                 child: Column(children: [
                   const Patch(LucideIcons.messageSquareQuote, 140),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: s16),
                   Text('Things you write often', style: x.titleMedium),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: s4),
                   Text('Add an address, a greeting or a reply. Then type / in a chat and pick it.', textAlign: TextAlign.center, style: x.bodyMedium!.copyWith(color: t.quiet)),
                 ]),
               )
@@ -85,7 +85,7 @@ class _PhrasesPageState extends State<PhrasesPage> {
                 for (final (i, s) in all.indexed)
                   ListTile(
                     title: Text(s, maxLines: 3, overflow: TextOverflow.ellipsis),
-                    trailing: Tool('Remove “${s.length > 30 ? '${s.characters.take(30)}…' : s}”', LucideIcons.x, () => _keep([...all]..removeAt(i)), size: 38),
+                    trailing: Tool('Remove “${s.length > 30 ? '${s.characters.take(30)}…' : s}”', LucideIcons.x, () => _keep([...all]..removeAt(i))),
                     onTap: () async {
                       final n = await askText(c, title: 'Change phrase', initial: s, action: 'Save', max: 500, lines: 4);
                       if (n != null && n.isNotEmpty) await _keep([for (final (j, o) in all.indexed) j == i ? n : o]);

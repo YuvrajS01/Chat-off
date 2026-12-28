@@ -23,27 +23,20 @@ class PollCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Tone.of(context), x = Theme.of(context).textTheme, n = m.votes.length;
     return Container(
-      width: width, padding: const EdgeInsets.fromLTRB(14, 13, 14, 4), //
-      decoration: BoxDecoration(color: t.raised, borderRadius: BorderRadius.circular(14), border: Border.all(color: t.line)),
+      width: width, padding: const EdgeInsets.fromLTRB(s16, s16, s16, s4), //
+      decoration: BoxDecoration(color: t.raised, borderRadius: BorderRadius.circular(r20), border: Border.all(color: t.line)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
         Text(m.text, style: x.titleMedium),
-        const SizedBox(height: 3),
+        const SizedBox(height: s4),
         Text(m.manyChoices ? 'Choose any' : 'Choose one', style: x.labelSmall),
-        const SizedBox(height: 8),
+        const SizedBox(height: s8),
         for (final (i, s) in m.choices.indexed) _choice(context, i, s, n),
-        const SizedBox(height: 4),
+        const SizedBox(height: s4),
         const Divider(),
-        InkWell(
-          borderRadius: BorderRadius.circular(6),
-          onTap: n == 0 ? null : onVoters,
-          child: SizedBox(
-            height: 38,
-            child: Row(children: [
-              Expanded(child: Text(n == 0 ? 'No votes yet' : '$n ${n == 1 ? 'vote' : 'votes'}', style: x.labelSmall)),
-              if (n > 0) Text('See who voted', style: x.labelMedium!.copyWith(color: t.ink)),
-            ]),
-          ),
-        ),
+        Foot(inset: 0, onTap: n == 0 ? null : onVoters, children: [
+          Expanded(child: Text(n == 0 ? 'No votes yet' : '$n ${n == 1 ? 'vote' : 'votes'}', style: x.labelSmall)),
+          if (n > 0) Text('See who voted', style: x.labelMedium),
+        ]),
       ]),
     );
   }
@@ -60,28 +53,28 @@ class PollCard extends StatelessWidget {
     return Semantics(
       container: true, button: canVote, checked: ours, label: '$s, ${who.length} ${who.length == 1 ? 'vote' : 'votes'}', excludeSemantics: true, onTap: canVote ? vote : null, //
       child: InkWell(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(r8),
         onTap: canVote ? vote : null,
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
+          padding: const EdgeInsets.symmetric(vertical: s8),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             AnimatedContainer(
               duration: slow, width: 20, height: 20, //
-              decoration: BoxDecoration(color: ours ? t.main : null, borderRadius: BorderRadius.circular(square ? 6 : 10), border: Border.all(color: ours ? t.main : t.quiet.withValues(alpha: .6), width: 1.4)),
-              child: ours ? Icon(LucideIcons.check, size: 13, color: t.onMain) : null,
+              decoration: BoxDecoration(color: ours ? t.main : null, borderRadius: BorderRadius.circular(square ? r4 : full), border: Border.all(color: ours ? t.main : t.quiet.withValues(alpha: .6), width: 1.4)),
+              child: ours ? Icon(LucideIcons.check, size: i12, color: t.onMain) : null,
             ),
-            const SizedBox(width: 11),
+            const SizedBox(width: s12),
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Expanded(child: Text(s, style: x.bodyMedium!.copyWith(height: 1.43))),
-                  const SizedBox(width: 8),
-                  for (final u in who.take(3)) Padding(padding: const EdgeInsets.only(left: 2, top: 1), child: Avatar(u == me ? App.i.engine.name : names[u] ?? '', id: u, size: 18)),
-                  SizedBox(width: 24, child: Text('${who.length}', textAlign: TextAlign.right, style: x.labelMedium!.copyWith(height: 1.54, color: who.isEmpty ? t.quiet : t.ink, fontFeatures: const [FontFeature.tabularFigures()]))),
+                  Expanded(child: Text(s, style: x.bodyMedium)),
+                  const SizedBox(width: s8),
+                  for (final u in who.take(3)) Padding(padding: const EdgeInsets.only(left: s2), child: Avatar(u == me ? App.i.engine.name : names[u] ?? '', id: u, size: 20)),
+                  SizedBox(width: 24, child: Text('${who.length}', textAlign: TextAlign.right, style: x.labelMedium!.copyWith(height: 20 / 13, color: who.isEmpty ? t.quiet : t.ink, fontFeatures: const [FontFeature.tabularFigures()]))),
                 ]),
-                const SizedBox(height: 7),
+                const SizedBox(height: s8),
                 ClipRRect(
-                  borderRadius: BorderRadius.circular(2),
+                  borderRadius: BorderRadius.circular(full),
                   child: TweenAnimationBuilder(
                     tween: Tween<double>(end: n == 0 ? 0 : who.length / n), duration: slow, curve: Curves.easeOutCubic, //
                     builder: (_, v, _) => LinearProgressIndicator(value: v, minHeight: 4, color: ours ? t.main : t.quiet.withValues(alpha: .65), backgroundColor: t.fill),
@@ -150,17 +143,17 @@ class _NewPollState extends State<NewPoll> {
     InputDecoration look(String hint, [Widget? end]) => InputDecoration(hintText: hint, counterText: '', suffixIcon: end);
     return Panel(title: 'New poll', children: [
       Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
+        padding: const EdgeInsets.symmetric(horizontal: s16),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text('Question', style: x.labelLarge),
-          const SizedBox(height: 8),
+          const SizedBox(height: s8),
           TextField(controller: _ask, autofocus: true, maxLength: 300, minLines: 1, maxLines: 4, textInputAction: TextInputAction.next, textCapitalization: TextCapitalization.sentences, onSubmitted: (_) => _all.first.$2.requestFocus(), decoration: look('Ask something')),
-          const SizedBox(height: 22),
+          const SizedBox(height: s24),
           Text('Answers', style: x.labelLarge),
-          const SizedBox(height: 8),
+          const SizedBox(height: s8),
           for (final (i, (c, f)) in _all.indexed)
             Padding(
-              padding: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.only(bottom: s8),
               child: TextField(
                 controller: c, focusNode: f, maxLength: 100, textInputAction: TextInputAction.next, textCapitalization: TextCapitalization.sentences, //
                 onSubmitted: (_) => i + 1 < _all.length ? _all[i + 1].$2.requestFocus() : null,
@@ -170,11 +163,11 @@ class _NewPollState extends State<NewPoll> {
           if (_twice) Text('Two answers are the same.', style: x.bodySmall!.copyWith(color: t.danger)),
         ]),
       ),
-      const SizedBox(height: 16),
+      const SizedBox(height: s16),
       Group(children: [SwitchListTile(value: _many, onChanged: (v) => setState(() => _many = v), title: const Text('Allow more than one answer'))]),
-      Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: FilledButton(onPressed: ready ? _send : null, child: Text(_busy ? 'Sending…' : 'Send poll'))),
-      const SizedBox(height: 10),
-      Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: Text('Everyone in the chat can see who voted for what.', textAlign: TextAlign.center, style: x.bodySmall)),
+      Padding(padding: const EdgeInsets.symmetric(horizontal: s16), child: FilledButton(onPressed: ready ? _send : null, child: Text(_busy ? 'Sending…' : 'Send poll'))),
+      const SizedBox(height: s8),
+      Padding(padding: const EdgeInsets.symmetric(horizontal: s16), child: Text('Everyone in the chat can see who voted for what.', textAlign: TextAlign.center, style: x.bodySmall)),
     ]);
   }
 }

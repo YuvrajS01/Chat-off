@@ -25,19 +25,19 @@ class AskCard extends StatelessWidget {
     String who(String u) => names[u] ?? 'Someone who left';
     final said = others.length == 1 ? '${who(others.single)} has answered' : '${others.length} people have answered';
     return Container(
-      width: width, padding: const EdgeInsets.all(14), //
-      decoration: BoxDecoration(color: t.raised, borderRadius: BorderRadius.circular(18), border: Border.all(color: t.line)),
+      width: width, padding: const EdgeInsets.all(s16), //
+      decoration: BoxDecoration(color: t.raised, borderRadius: BorderRadius.circular(r20), border: Border.all(color: t.line)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
         Text(m.text, style: x.titleMedium),
-        const SizedBox(height: 4),
+        const SizedBox(height: s4),
         if (!ours) ...[
           Text(others.isEmpty ? 'Answer first, then read each other’s answers.' : '$said. Yours opens it.', style: x.bodySmall),
-          for (final u in others.take(3)) Padding(padding: const EdgeInsets.only(top: 12), child: _Said(u, who(u), null)),
-          const SizedBox(height: 14),
+          for (final u in others.take(3)) Padding(padding: const EdgeInsets.only(top: s12), child: _Said(u, who(u), null)),
+          const SizedBox(height: s16),
           SizedBox(width: double.infinity, child: FilledButton(onPressed: canAnswer ? () => popover<void>(context, (_) => _Answer(m), width: 380, padding: EdgeInsets.zero) : null, child: const Text('Answer'))),
         ] else ...[
-          for (final u in [e.uid, ...others]) Padding(padding: const EdgeInsets.only(top: 12), child: _Said(u, u == e.uid ? 'You' : who(u), m.given[u])),
-          if (others.isEmpty) Padding(padding: const EdgeInsets.only(top: 12), child: Text(group ? 'The others can read yours once they have answered.' : 'They can read yours once they have answered.', style: x.bodySmall)),
+          for (final u in [e.uid, ...others]) Padding(padding: const EdgeInsets.only(top: s12), child: _Said(u, u == e.uid ? 'You' : who(u), m.given[u])),
+          if (others.isEmpty) Padding(padding: const EdgeInsets.only(top: s12), child: Text(group ? 'The others can read yours once they have answered.' : 'They can read yours once they have answered.', style: x.bodySmall)),
         ],
       ]),
     );
@@ -58,19 +58,19 @@ class _Said extends StatelessWidget {
     final covered = Semantics(
       label: 'Covered',
       child: Row(key: const ValueKey('covered'), mainAxisSize: MainAxisSize.min, children: [
-        for (final w in const [46.0, 70.0, 28.0]) Container(width: w, height: 9, margin: const EdgeInsets.fromLTRB(0, 6, 6, 6), decoration: BoxDecoration(color: t.quiet.withValues(alpha: .28), borderRadius: BorderRadius.circular(5))),
+        for (final w in const [46.0, 70.0, 28.0]) Container(width: w, height: 9, margin: const EdgeInsets.fromLTRB(0, s8, s8, s8), decoration: BoxDecoration(color: t.quiet.withValues(alpha: .28), borderRadius: BorderRadius.circular(r4))),
       ]),
     );
     return MergeSemantics(
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Avatar(uid == me.uid ? me.name : name, id: uid, size: 28),
-        const SizedBox(width: 10),
+        const SizedBox(width: s8),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(name, style: x.labelSmall!.copyWith(fontWeight: FontWeight.w500)),
-            const SizedBox(height: 1),
-            AnimatedSize(
-              duration: still ? Duration.zero : const Duration(milliseconds: 260), curve: Curves.easeOutCubic, alignment: Alignment.topLeft, //
+            const SizedBox(height: s2),
+            Resize(
+              time: const Duration(milliseconds: 260), from: Alignment.topLeft, //
               child: AnimatedSwitcher(
                 duration: still ? Duration.zero : const Duration(milliseconds: 420),
                 layoutBuilder: (now, before) => Stack(children: [for (final w in before) Positioned(left: 0, top: 0, child: w), ?now]),
@@ -79,7 +79,7 @@ class _Said extends StatelessWidget {
                   animation: a, child: w, //
                   builder: (_, w) => Opacity(opacity: a.value, child: a.isCompleted ? w : ImageFiltered(imageFilter: ImageFilter.blur(sigmaX: 9 * (1 - a.value), sigmaY: 9 * (1 - a.value)), child: w)),
                 ),
-                child: text == null ? covered : Text(text!, key: const ValueKey('said'), style: x.bodyLarge!.copyWith(height: 1.4)),
+                child: text == null ? covered : Text(text!, key: const ValueKey('said'), style: x.bodyLarge),
               ),
             ),
           ]),
@@ -123,14 +123,14 @@ class _AnswerState extends State<_Answer> {
   Widget build(BuildContext context) {
     final x = Theme.of(context).textTheme;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+      padding: const EdgeInsets.fromLTRB(s16, s16, s16, s24),
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Text(widget.m.text, style: x.titleMedium),
-        const SizedBox(height: 14),
+        const SizedBox(height: s16),
         TextField(controller: _text, autofocus: true, maxLength: maxAnswer, minLines: 2, maxLines: 6, textCapitalization: TextCapitalization.sentences, decoration: const InputDecoration(hintText: 'Your answer', counterText: '')),
-        const SizedBox(height: 10),
+        const SizedBox(height: s8),
         Text('You cannot change it afterwards. Only people who have answered can read it.', style: x.bodySmall),
-        const SizedBox(height: 16),
+        const SizedBox(height: s16),
         FilledButton(onPressed: _busy || _text.text.trim().isEmpty ? null : _send, child: Text(_busy ? 'Sending…' : 'Send answer')),
       ]),
     );
@@ -207,14 +207,14 @@ class _NewAskState extends State<NewAsk> {
     final x = Theme.of(context).textTheme;
     return Panel(title: 'Answer first', children: [
       Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
+        padding: const EdgeInsets.symmetric(horizontal: s16),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text('Ask something. Nobody can read an answer before giving their own, and that includes you.', style: x.bodyMedium),
-          const SizedBox(height: 18),
+          const SizedBox(height: s16),
           TextField(controller: _ask, autofocus: true, maxLength: 300, minLines: 2, maxLines: 5, textCapitalization: TextCapitalization.sentences, decoration: const InputDecoration(hintText: 'Your question', counterText: '')),
-          const SizedBox(height: 8),
-          Align(alignment: Alignment.centerLeft, child: TextButton.icon(onPressed: _shuffle, icon: const Icon(LucideIcons.shuffle, size: 16), label: const Text('Suggest one'))),
-          const SizedBox(height: 14),
+          const SizedBox(height: s8),
+          Align(alignment: Alignment.centerLeft, child: TextButton.icon(onPressed: _shuffle, icon: const Icon(LucideIcons.shuffle, size: i16), label: const Text('Suggest one'))),
+          const SizedBox(height: s16),
           FilledButton(onPressed: _busy || _ask.text.trim().isEmpty ? null : _send, child: Text(_busy ? 'Sending…' : 'Send question')),
         ]),
       ),

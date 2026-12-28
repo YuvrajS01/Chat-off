@@ -13,7 +13,7 @@ import 'play.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-BoxDecoration _card(Tone t) => BoxDecoration(color: t.raised, borderRadius: BorderRadius.circular(18), border: Border.all(color: t.line));
+BoxDecoration _card(Tone t) => BoxDecoration(color: t.raised, borderRadius: BorderRadius.circular(r20), border: Border.all(color: t.line));
 
 /// How long until [ms] from now, in one or two words.
 String untilWords(int ms) {
@@ -55,10 +55,10 @@ Future<DateTime?> pickMoment(BuildContext c, String title, String note, {bool fa
     if (far) Pick(LucideIcons.cake, 'In a year', DateTime(n.year + 1, n.month, n.day, n.hour, n.minute)),
     Pick(LucideIcons.calendar, 'Pick a day and time', DateTime(0)),
   ], header: (c) => Padding(
-    padding: EdgeInsets.fromLTRB(isWide(c) ? 14 : 22, isWide(c) ? 6 : 0, 14, 10),
+    padding: EdgeInsets.fromLTRB(isDense(c) ? s16 : s24, isDense(c) ? s8 : 0, s16, s8),
     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(title, style: Theme.of(c).textTheme.labelLarge),
-      const SizedBox(height: 3),
+      const SizedBox(height: s4),
       Text(note, style: Theme.of(c).textTheme.bodySmall),
     ]),
   ));
@@ -118,27 +118,27 @@ class _CapsuleCardState extends State<CapsuleCard> {
     final t = Tone.of(context), x = Theme.of(context).textTheme, m = widget.m, left = _left, due = left <= 0;
     final whole = m.opens - m.ts, done = due || whole <= 0 ? 1.0 : (1 - left / whole).clamp(0.0, 1.0);
     return Container(
-      width: widget.width, padding: const EdgeInsets.all(14), decoration: _card(t), //
+      width: widget.width, padding: const EdgeInsets.all(s16), decoration: _card(t), //
       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         Row(children: [
           SizedBox.square(
             dimension: 46,
             child: CustomPaint(
               painter: _Ring(done, t.line, t.signal),
-              child: Spring(on: due, from: .5, child: Icon(due ? LucideIcons.gift : LucideIcons.lock, size: 19, color: due ? t.signal : t.quiet)),
+              child: Spring(on: due, from: .5, child: Icon(due ? LucideIcons.gift : LucideIcons.lock, size: i20, color: due ? t.signal : t.quiet)),
             ),
           ),
-          const SizedBox(width: 13),
+          const SizedBox(width: s12),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text('Time capsule', style: x.labelLarge),
-              const SizedBox(height: 3),
+              const SizedBox(height: s4),
               Text(due ? 'Ready to be opened' : 'Opens in ${untilWords(left)}', style: x.bodySmall),
               if (!due) Text('${_day(m.opens)}, ${clock(m.opens)}', style: x.labelSmall),
             ]),
           ),
         ]),
-        if (due) ...[const SizedBox(height: 12), FilledButton(onPressed: _open, child: const Text('Open it'))],
+        if (due) ...[const SizedBox(height: s12), FilledButton(onPressed: _open, child: const Text('Open it'))],
       ]),
     );
   }
@@ -176,25 +176,25 @@ class OnceCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Tone.of(context), x = Theme.of(context).textTheme, mine = m.sender == App.i.engine.uid, ready = !mine && !m.spent;
     final card = Container(
-      width: width, padding: const EdgeInsets.all(12), //
+      width: width, padding: const EdgeInsets.all(s16), //
       child: Row(children: [
         Container(
-          width: 42, height: 42, alignment: Alignment.center, //
+          width: s40, height: s40, alignment: Alignment.center, //
           decoration: BoxDecoration(shape: BoxShape.circle, color: ready ? t.main : t.fill),
-          child: m.spent ? Icon(LucideIcons.check, size: 18, color: t.quiet) : Text('1', style: x.titleMedium!.copyWith(color: ready ? t.onMain : t.quiet, height: 1)),
+          child: m.spent ? Icon(LucideIcons.check, size: i20, color: t.quiet) : Text('1', style: x.titleMedium!.copyWith(color: ready ? t.onMain : t.quiet, height: 1)),
         ),
-        const SizedBox(width: 12),
+        const SizedBox(width: s12),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(ready ? 'View photo' : 'Photo', style: x.labelLarge),
-            const SizedBox(height: 3),
+            const SizedBox(height: s4),
             Text(m.spent ? (mine && group ? 'Opened by everyone' : 'Opened') : (ready ? 'You can open it once' : (group ? 'Each person can open it once' : 'They can open it once')), style: x.bodySmall),
           ]),
         ),
       ]),
     );
     return Material(
-      color: t.raised, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: t.line)), clipBehavior: Clip.antiAlias, //
+      color: t.raised, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(r20), side: BorderSide(color: t.line)), clipBehavior: Clip.antiAlias, //
       child: ready ? InkWell(onTap: () => go(context, OnceView(m), full: true), child: card) : card,
     );
   }
@@ -250,13 +250,13 @@ class _OnceViewState extends State<OnceView> with WidgetsBindingObserver {
             child: FutureBuilder(
               future: _f,
               builder: (c, s) {
-                if (s.hasError) return Center(child: Padding(padding: const EdgeInsets.all(32), child: Text(explain(s.error!), textAlign: TextAlign.center, style: x.bodyMedium!.copyWith(color: Colors.white))));
+                if (s.hasError) return Center(child: Padding(padding: const EdgeInsets.all(s32), child: Text(explain(s.error!), textAlign: TextAlign.center, style: x.bodyMedium!.copyWith(color: Colors.white))));
                 if (!s.hasData) return const Center(child: SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)));
                 return InteractiveViewer(maxScale: 6, child: SizedBox.expand(child: Image.memory(s.data!, fit: BoxFit.contain, semanticLabel: 'Photo', errorBuilder: (_, _, _) => const Icon(LucideIcons.imageOff, color: Colors.white))));
               },
             ),
           ),
-          if (widget.m.text.isNotEmpty) SafeArea(top: false, child: Padding(padding: const EdgeInsets.all(20), child: Text(widget.m.text, textAlign: TextAlign.center, maxLines: 6, overflow: TextOverflow.ellipsis, style: x.bodyLarge!.copyWith(color: Colors.white)))),
+          if (widget.m.text.isNotEmpty) SafeArea(top: false, child: Padding(padding: const EdgeInsets.all(s16), child: Text(widget.m.text, textAlign: TextAlign.center, maxLines: 6, overflow: TextOverflow.ellipsis, style: x.bodyLarge!.copyWith(color: Colors.white)))),
         ]),
       );
     }),

@@ -49,12 +49,12 @@ class _HandsCardState extends State<HandsCard> {
     return Paper(
       width: widget.width,
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(s16),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
           Text(m.text, style: x.titleMedium),
-          const SizedBox(height: 3),
+          const SizedBox(height: s4),
           Semantics(liveRegion: true, child: Text(say, style: x.labelSmall!.copyWith(color: won.contains(me) ? t.signal : t.quiet, fontWeight: FontWeight.w500))),
-          const SizedBox(height: 14),
+          const SizedBox(height: s16),
           if (!ours)
             Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
               for (final (i, name) in hands.indexed)
@@ -64,13 +64,13 @@ class _HandsCardState extends State<HandsCard> {
                     message: name,
                     child: Squish(child: Material(
                       color: t.fill, shape: const CircleBorder(), clipBehavior: Clip.antiAlias, //
-                      child: InkWell(onTap: widget.canPlay ? () => _pick(i) : null, child: SizedBox.square(dimension: 68, child: Center(child: Text(_signs[i], textScaler: TextScaler.noScaling, style: const TextStyle(fontSize: 32, height: 1.2))))),
+                      child: InkWell(onTap: widget.canPlay ? () => _pick(i) : null, child: SizedBox.square(dimension: 68, child: Center(child: Text(_signs[i], textScaler: TextScaler.noScaling, style: const TextStyle(fontSize: i32, height: 1.2))))),
                     )),
                   ),
                 ),
             ])
           else ...[
-            Wrap(spacing: 10, runSpacing: 12, alignment: WrapAlignment.center, children: [
+            Wrap(spacing: s8, runSpacing: s12, alignment: WrapAlignment.center, children: [
               for (final u in [me, ...others])
                 Semantics(
                   container: true, label: '${who(u)}: ${m.hand(u) == null ? 'covered' : hands[m.hand(u)!]}', excludeSemantics: true, //
@@ -82,17 +82,17 @@ class _HandsCardState extends State<HandsCard> {
                         child: Container(
                           width: 68, height: 68, alignment: Alignment.center, //
                           decoration: BoxDecoration(color: t.fill, shape: BoxShape.circle, border: won.contains(u) ? Border.all(color: t.signal, width: 3) : null),
-                          child: Spring(on: m.hand(u) != null, from: .4, child: Text(m.hand(u) == null ? '?' : _signs[m.hand(u)!], textScaler: TextScaler.noScaling, style: TextStyle(fontSize: m.hand(u) == null ? 26 : 32, height: 1.2, color: t.quiet))),
+                          child: Spring(on: m.hand(u) != null, from: .4, child: Text(m.hand(u) == null ? '?' : _signs[m.hand(u)!], textScaler: TextScaler.noScaling, style: TextStyle(fontSize: m.hand(u) == null ? i24 : i32, height: 1.2, color: t.quiet))),
                         ),
                       ),
-                      const SizedBox(height: 6),
+                      const SizedBox(height: s4),
                       Text(who(u), maxLines: 1, overflow: TextOverflow.ellipsis, style: x.labelSmall),
                     ]),
                   ),
                 ),
             ]),
             if (open.length > 1 && widget.canPlay)
-              Padding(padding: const EdgeInsets.only(top: 14), child: OutlinedButton(onPressed: () => attempt(context, () => e.sendHands(m.chat)), child: const Text('Play again'))),
+              Padding(padding: const EdgeInsets.only(top: s16), child: OutlinedButton(onPressed: () => attempt(context, () => e.sendHands(m.chat)), child: const Text('Play again'))),
           ],
         ]),
       ),

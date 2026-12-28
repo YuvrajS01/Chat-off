@@ -17,7 +17,7 @@ const callGreen = Color(0xFF15803D);
 
 /// A round button of a call. Lit up while what it stands for is [on].
 class CallKey extends StatelessWidget {
-  const CallKey(this.icon, this.label, this.onTap, {super.key, this.on = false, this.bg, this.fg, this.named = false, this.size = 54, this.wide = false});
+  const CallKey(this.icon, this.label, this.onTap, {super.key, this.on = false, this.bg, this.fg, this.named = false, this.size = 56, this.wide = false});
   final IconData icon;
   final String label;
   final VoidCallback? onTap;
@@ -54,7 +54,7 @@ class CallKey extends StatelessWidget {
     return named
         ? Column(mainAxisSize: MainAxisSize.min, children: [
             button,
-            const SizedBox(height: 8),
+            const SizedBox(height: s8),
             ExcludeSemantics(child: Text(label, maxLines: 1, style: Theme.of(context).textTheme.labelMedium!.copyWith(color: Colors.white))),
           ])
         : button;
@@ -125,13 +125,13 @@ class _More extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = App.i.calls, x = Theme.of(context).textTheme, t = Tone.of(context);
     Widget row(IconData i, String title, String note, VoidCallback f, {bool? on}) => ListTile(
-      leading: Icon(i, size: 20), title: Text(title), subtitle: Text(note, style: x.bodySmall), //
+      leading: Icon(i, size: i20), title: Text(title), subtitle: Text(note, style: x.bodySmall), //
       trailing: on == null ? null : ExcludeSemantics(child: Switch(value: on, onChanged: (_) => f())), onTap: f,
     );
     return ListenableBuilder(listenable: c, builder: (_, _) => SingleChildScrollView(
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+          padding: const EdgeInsets.fromLTRB(s12, s8, s12, s8),
           child: Row(children: [
             for (final e in quick)
               Expanded(
@@ -139,12 +139,12 @@ class _More extends StatelessWidget {
                   child: Semantics(
                     button: true, label: 'Send $e to everyone', excludeSemantics: true, onTap: () => c.cheer(e), //
                     child: InkResponse(
-                      radius: 26,
+                      radius: r24,
                       onTap: () {
                         feel();
                         c.cheer(e); // Stays open, as one is rarely enough.
                       },
-                      child: Container(height: 48, alignment: Alignment.center, child: Text(e, style: const TextStyle(fontSize: 28, height: 1.1))),
+                      child: Container(height: 48, alignment: Alignment.center, child: Text(e, style: const TextStyle(fontSize: i24, height: 1.1))),
                     ),
                   ),
                 ),
@@ -158,8 +158,8 @@ class _More extends StatelessWidget {
               : row(LucideIcons.monitorUp, 'Share your screen', kIsWeb ? 'You choose what they see' : 'They never see your chats in Tacitly', () => then(c.share)),
         if (!kIsWeb && c.cameraOn) row(LucideIcons.volume2, 'Speaker', c.speaker ? 'Everyone nearby can hear them' : 'Only you can hear them', c.toggleSpeaker, on: c.speaker),
         if (onAdd != null) row(LucideIcons.userPlus, 'Add someone', 'Up to ${Calls.maxPeople} people can talk together', () => then(onAdd!)),
-        if (kIsWeb || onAdd == null) const SizedBox(height: 4),
-        const SizedBox(height: 6),
+        if (kIsWeb || onAdd == null) const SizedBox(height: s4),
+        const SizedBox(height: s4),
       ]),
     ));
   }
@@ -225,11 +225,11 @@ class _CheersState extends State<Cheers> with SingleTickerProviderStateMixin {
                   child: Semantics(
                     liveRegion: true, label: c.from.isEmpty ? null : '${c.from}: ${c.emoji}', excludeSemantics: true, //
                     child: Column(mainAxisSize: MainAxisSize.min, children: [
-                      Text(c.emoji, style: const TextStyle(fontSize: 42, height: 1.15)),
+                      Text(c.emoji, style: const TextStyle(fontSize: s40, height: 1.2)),
                       if (c.from.isNotEmpty)
                         Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3), decoration: BoxDecoration(color: Colors.black.withValues(alpha: .6), borderRadius: BorderRadius.circular(9)), //
-                          child: Text(c.from, style: const TextStyle(color: Colors.white, fontSize: 11, height: 1.2)),
+                          padding: const EdgeInsets.symmetric(horizontal: s8, vertical: s4), decoration: BoxDecoration(color: Colors.black.withValues(alpha: .6), borderRadius: BorderRadius.circular(r8)), //
+                          child: Text(c.from, style: Theme.of(context).textTheme.labelSmall!.copyWith(color: Colors.white)),
                         ),
                     ]),
                   ),
@@ -354,7 +354,7 @@ class _WaitingCardState extends State<_WaitingCard> {
     final w = widget.w, c = App.i.calls;
     return SafeArea(
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
+        padding: const EdgeInsets.fromLTRB(s12, s8, s12, 0),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 440),
           child: Theme(
@@ -363,12 +363,12 @@ class _WaitingCardState extends State<_WaitingCard> {
               final x = Theme.of(context).textTheme;
               return Material(
                 color: const Color(0xFF1E1E1E), elevation: 12, clipBehavior: Clip.antiAlias, //
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26), side: BorderSide(color: Colors.white.withValues(alpha: .14))),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(r24), side: BorderSide(color: Colors.white.withValues(alpha: .14))),
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 10, 10, 10),
+                  padding: const EdgeInsets.fromLTRB(s12, s8, s12, s8),
                   child: Row(children: [
-                    Avatar(_name, id: w.group ?? w.uid, size: 42, group: w.group != null),
-                    const SizedBox(width: 12),
+                    Avatar(_name, id: w.group ?? w.uid, size: 40, group: w.group != null),
+                    const SizedBox(width: s12),
                     Expanded(
                       child: Semantics(
                         container: true, liveRegion: true,
@@ -378,9 +378,9 @@ class _WaitingCardState extends State<_WaitingCard> {
                         ]),
                       ),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: s8),
                     _key(LucideIcons.phoneOff, 'Decline', Tone.night.stop, c.declineWaiting),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: s8),
                     _key(LucideIcons.phoneForwarded, 'End this call and answer', callGreen, App.i.answerWaiting),
                   ]),
                 ),
@@ -395,7 +395,7 @@ class _WaitingCardState extends State<_WaitingCard> {
   // There is no layer for tooltips up here.
   Widget _key(IconData i, String label, Color bg, VoidCallback f) => Squish(
     child: IconButton(
-      onPressed: f, icon: Icon(i, size: 20, semanticLabel: label), //
+      onPressed: f, icon: Icon(i, size: i20, semanticLabel: label), //
       style: IconButton.styleFrom(backgroundColor: bg, foregroundColor: Colors.white, fixedSize: const Size(50, 50)),
     ),
   );

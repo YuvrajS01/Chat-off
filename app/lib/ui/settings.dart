@@ -31,13 +31,13 @@ class _SettingsState extends State<Settings> {
 
   @override
   Widget build(BuildContext context) {
-    const more = Icon(LucideIcons.chevronRight, size: 17);
+    const more = Icon(LucideIcons.chevronRight, size: i16);
     return Panel(title: 'Settings', children: [
       Group(children: [
         Live(
           query: () async => e.name,
           builder: (c, name) => Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 10, 16),
+            padding: const EdgeInsets.fromLTRB(s16, s16, s12, s16),
             child: Row(children: [
               Semantics(
                 container: true, button: true, label: 'Change your photo', //
@@ -47,16 +47,16 @@ class _SettingsState extends State<Settings> {
                   child: Stack(clipBehavior: Clip.none, children: [Avatar(name, id: e.uid, size: 64), const Positioned(right: -4, bottom: -4, child: EditBadge(size: 26))]),
                 ),
               ),
-              const SizedBox(width: 18),
+              const SizedBox(width: s16),
               Expanded(
                 child: InkWell(
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(r8),
                   onTap: () => go(c, const AboutPage()),
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    padding: const EdgeInsets.symmetric(vertical: s8),
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(c).textTheme.titleLarge),
-                      const SizedBox(height: 3),
+                      const SizedBox(height: s4),
                       Text(e.about.now.isEmpty ? 'What are you up to?' : e.about.now, maxLines: 2, overflow: TextOverflow.ellipsis, style: Theme.of(c).textTheme.bodyMedium!.copyWith(color: e.about.now.isEmpty ? Tone.of(c).signal : Tone.of(c).quiet)),
                     ]),
                   ),
@@ -155,7 +155,7 @@ Future<void> askErase(BuildContext c) async {
 Widget _toggle(String key, IconData i, String title, String sub, {bool inverted = false, void Function(bool)? also, Future<bool> Function(bool)? may}) => Live(
   query: () async => (await App.i.engine.db.get(key) != null) != inverted,
   builder: (c, on) => SwitchListTile(
-    secondary: Icon(i, size: 18),
+    secondary: Icon(i, size: i20),
     title: Text(title),
     subtitle: Text(sub),
     value: on,
@@ -188,7 +188,7 @@ class PrivacyPage extends StatelessWidget {
         ]),
       Group(title: 'Your invite link', children: [
         ListTile(
-          leading: const Icon(LucideIcons.rotateCcw, size: 18),
+          leading: const Icon(LucideIcons.rotateCcw, size: i20),
           title: const Text('Make a new invite link'),
           subtitle: const Text('Do this if your link got around. Anyone using the old one will need your approval'),
           onTap: () async {
@@ -209,7 +209,7 @@ class NoticesPage extends StatelessWidget {
           Live(
             query: () async => mayNotify && await App.i.engine.db.get('notify') == '1',
             builder: (c, on) => SwitchListTile(
-              secondary: const Icon(LucideIcons.bellRing, size: 18), title: const Text('Notifications on this computer'), subtitle: const Text('Shown by your browser while this page is open. Nothing about them goes to anyone else'), //
+              secondary: const Icon(LucideIcons.bellRing, size: i20), title: const Text('Notifications on this computer'), subtitle: const Text('Shown by your browser while this page is open. Nothing about them goes to anyone else'), //
               value: on,
               onChanged: (v) async {
                 if (!await App.i.setNotices(v) && c.mounted) toast(c, 'Your browser does not allow it for this page. You can change that beside the address');
@@ -250,27 +250,27 @@ class _PhrasePageState extends State<PhrasePage> {
     final w = App.i.engine.recoveryPhrase.split(' '), x = Theme.of(context).textTheme, t = Tone.of(context);
     return Panel(title: 'Recovery phrase', children: [
       Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 20),
+        padding: const EdgeInsets.symmetric(horizontal: s16),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text('Write these twelve words on paper, in order, and keep them somewhere safe. If you lose this device, they are the only way to get your account back.\n\nNever share them. Anyone who has them can use your account.', style: x.bodyLarge),
-          const SizedBox(height: 20),
+          const SizedBox(height: s24),
           Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(color: t.raised, borderRadius: BorderRadius.circular(12), border: Border.all(color: t.line)),
+            padding: const EdgeInsets.all(s16),
+            decoration: BoxDecoration(color: t.raised, borderRadius: BorderRadius.circular(r20), border: Border.all(color: t.line)),
             child: Row(children: [
               for (var col = 0; col < 2; col++)
                 Expanded(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     for (var i = col * 6; i < col * 6 + 6; i++)
                       Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        padding: const EdgeInsets.symmetric(vertical: s8),
                         child: Row(children: [SizedBox(width: 26, child: Text('${i + 1}', style: x.bodySmall)), Flexible(child: Text(w[i], style: x.titleMedium))]),
                       ),
                   ]),
                 ),
             ]),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: s16),
           FilledButton(
             onPressed: () async {
               await App.i.engine.db.set('phrase_saved', '1');
@@ -281,7 +281,7 @@ class _PhrasePageState extends State<PhrasePage> {
             },
             child: const Text('I have written them down'),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: s8),
           OutlinedButton(
             onPressed: () async {
               if (!await copySecret(w.join(' '))) {
@@ -309,7 +309,7 @@ class _DevicesState extends State<Devices> {
   @override
   Widget build(BuildContext context) => Panel(title: 'Linked devices', children: [
     Padding(
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+      padding: const EdgeInsets.fromLTRB(s16, 0, s16, s24),
       child: Text('On your computer, open ${App.i.engine.server.host} in a browser and choose “Link with your phone”. Then scan the code it shows.', style: Theme.of(context).textTheme.bodyLarge),
     ),
     Live(
@@ -317,7 +317,7 @@ class _DevicesState extends State<Devices> {
       builder: (c, all) => Group(children: [
         for (final d in all)
           ListTile(
-            leading: Icon(d.current ? LucideIcons.smartphone : LucideIcons.laptop, size: 18),
+            leading: Icon(d.current ? LucideIcons.smartphone : LucideIcons.laptop, size: i20),
             title: Text(d.name),
             trailing: d.current
                 ? null
@@ -335,7 +335,7 @@ class _DevicesState extends State<Devices> {
       ]),
     ),
     Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      padding: const EdgeInsets.symmetric(horizontal: s16),
       child: FilledButton.icon(
         onPressed: _busy
             ? null
@@ -355,7 +355,7 @@ class _DevicesState extends State<Devices> {
                 setState(() => _busy = false);
                 if (ok) toast(context, 'Device linked');
               },
-        icon: const Icon(LucideIcons.scanLine, size: 17),
+        icon: const Icon(LucideIcons.scanLine, size: i16),
         label: Text(_busy ? 'Linking…' : 'Link a device'),
       ),
     ),

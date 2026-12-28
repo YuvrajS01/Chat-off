@@ -203,12 +203,12 @@ class ProfileTop extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Tone.of(context), tint = t.tint(id);
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      padding: const EdgeInsets.symmetric(horizontal: s16),
       child: Stack(alignment: Alignment.bottomCenter, children: [
         Positioned.fill(
           bottom: 48,
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(r16),
             child: RepaintBoundary(
               child: ColoredBox(
                 color: tint.back.withValues(alpha: t.dark ? .55 : .6),
@@ -218,8 +218,8 @@ class ProfileTop extends StatelessWidget {
           ),
         ),
         Container(
-          margin: const EdgeInsets.only(top: 64), padding: const EdgeInsets.all(4), //
-          decoration: BoxDecoration(color: t.paper, borderRadius: BorderRadius.circular(group ? 29 : 60)),
+          margin: const EdgeInsets.only(top: s64), padding: const EdgeInsets.all(s4), //
+          decoration: BoxDecoration(color: t.paper, borderRadius: BorderRadius.circular(group ? s32 : s64)),
           child: child,
         ),
       ]),
@@ -235,10 +235,10 @@ class Appearance extends StatelessWidget {
     builder: (c, _) {
       final a = App.i, x = Theme.of(c).textTheme, accent = a.accent.value, at = App.textSizes.indexOf(a.textSize.value);
       return Panel(title: 'Appearance', children: [
-        const Padding(padding: EdgeInsets.fromLTRB(16, 0, 16, 24), child: ExcludeSemantics(child: _Preview())),
+        const Padding(padding: EdgeInsets.fromLTRB(s16, 0, s16, s24), child: ExcludeSemantics(child: _Preview())),
         Group(title: 'Theme', children: [
           Padding(
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.all(s16),
             child: _Choice(
               const [(ThemeMode.system, LucideIcons.monitor, 'Device'), (ThemeMode.light, LucideIcons.sun, 'Light'), (ThemeMode.dark, LucideIcons.moon, 'Dark')],
               now: a.themeMode.value, onPick: (v) => v == a.themeMode.value ? null : Reveal.change(() => a.setThemeMode(v)), //
@@ -246,14 +246,14 @@ class Appearance extends StatelessWidget {
           ),
           _Colours(accent, a.setAccent),
           SwitchListTile(
-            secondary: const Icon(LucideIcons.layers2, size: 18), title: const Text('Glass'), //
+            secondary: const Icon(LucideIcons.layers2, size: i20), title: const Text('Glass'), //
             subtitle: Text(a.contrast.value ? 'Off while high contrast is on' : 'The bars let what is behind them show softly through. Turn it off if scrolling feels slow.'),
             value: a.glass.value && !a.contrast.value, onChanged: a.contrast.value ? null : a.setGlass,
           ),
         ]),
         Group(title: 'Text size', note: 'Added to the text size your device is set to.', children: [
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+            padding: const EdgeInsets.symmetric(horizontal: s16, vertical: s8),
             child: Row(children: [
               Text('A', textScaler: TextScaler.noScaling, style: x.labelMedium),
               Expanded(
@@ -270,17 +270,17 @@ class Appearance extends StatelessWidget {
                   ),
                 ),
               ),
-              Text('A', textScaler: TextScaler.noScaling, style: x.titleLarge!.copyWith(fontSize: 21)),
+              Text('A', textScaler: TextScaler.noScaling, style: x.titleLarge),
             ]),
           ),
         ]),
         Group(title: 'Easier to see', children: [
-          SwitchListTile(secondary: const Icon(LucideIcons.contrast, size: 18), title: const Text('High contrast'), subtitle: const Text('Darker text and clearer lines'), value: a.contrast.value, onChanged: (v) => Reveal.change(() => a.setContrast(v))),
-          SwitchListTile(secondary: const Icon(LucideIcons.wind, size: 18), title: const Text('Less motion'), subtitle: const Text('Leaves out animations'), value: a.still.value, onChanged: a.setStill),
+          SwitchListTile(secondary: const Icon(LucideIcons.contrast, size: i20), title: const Text('High contrast'), subtitle: const Text('Darker text and clearer lines'), value: a.contrast.value, onChanged: (v) => Reveal.change(() => a.setContrast(v))),
+          SwitchListTile(secondary: const Icon(LucideIcons.wind, size: i20), title: const Text('Less motion'), subtitle: const Text('Leaves out animations'), value: a.still.value, onChanged: a.setStill),
         ]),
         Group(title: 'People without a photo', children: [
           Padding(
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.all(s16),
             child: _Choice(const [(true, LucideIcons.smile, 'Faces'), (false, LucideIcons.type, 'Letters')], now: a.faces.value, onPick: a.setFaces),
           ),
         ]),
@@ -302,8 +302,8 @@ class _Colours extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Tone.of(context);
     return Padding(
-      padding: const EdgeInsets.all(12),
-      child: Wrap(spacing: 4, runSpacing: 4, alignment: WrapAlignment.spaceBetween, children: [
+      padding: const EdgeInsets.all(s8),
+      child: Wrap(alignment: WrapAlignment.spaceBetween, children: [
         for (final k in Accent.values)
           Semantics(
             button: true, selected: k == now, label: '${k.label} accent', excludeSemantics: true, onTap: () => k == now ? null : Reveal.change(() => onPick(k)), //
@@ -313,11 +313,11 @@ class _Colours extends StatelessWidget {
                 customBorder: const CircleBorder(),
                 onTap: () => k == now ? null : Reveal.change(() => onPick(k)),
                 child: Container(
-                  width: 40, height: 40, padding: const EdgeInsets.all(5), //
+                  width: reach, height: reach, padding: const EdgeInsets.all(s4), //
                   decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: k == now ? t.ink : Colors.transparent, width: 2)),
                   child: DecoratedBox(
                     decoration: BoxDecoration(shape: BoxShape.circle, color: k == Accent.neutral ? t.quiet : k.fill),
-                    child: k == now ? const Icon(LucideIcons.check, size: 15, color: Colors.white) : null,
+                    child: k == now ? const Icon(LucideIcons.check, size: i16, color: Colors.white) : null,
                   ),
                 ),
               ),
@@ -355,26 +355,26 @@ class _Backdrops extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Tone.of(context), x = Theme.of(context).textTheme;
     return Padding(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(s12),
       child: LayoutBuilder(builder: (c, k) {
         final n = k.maxWidth > 420 ? 4 : 3, w = (k.maxWidth - 8 * (n - 1)) / n;
-        return Wrap(spacing: 8, runSpacing: 10, children: [
+        return Wrap(spacing: s8, runSpacing: s8, children: [
           for (final b in [if (none) null, ...Backdrop.values])
             Semantics(
               button: true, selected: b == now, label: b?.label ?? 'Same as other chats', excludeSemantics: true, onTap: () => _pick(context, b), //
               child: InkWell(
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(r12),
                 onTap: () => _pick(context, b),
                 child: SizedBox(
                   width: w,
                   child: Column(children: [
                     Container(
                       height: 64, clipBehavior: Clip.antiAlias, alignment: Alignment.center, //
-                      decoration: BoxDecoration(color: t.paper, borderRadius: BorderRadius.circular(10)),
-                      foregroundDecoration: BoxDecoration(borderRadius: BorderRadius.circular(10), border: Border.all(color: b == now ? t.ink : t.line, width: b == now ? 2 : 1)),
-                      child: b == null ? Icon(LucideIcons.equal, size: 18, color: t.quiet) : b == Backdrop.photo ? (now == b ? Behind(chat, fade: false) : Icon(LucideIcons.imagePlus, size: 19, color: t.quiet)) : RepaintBoundary(child: CustomPaint(size: Size.infinite, painter: _Pattern(b, t.ink.withValues(alpha: b == Backdrop.dots ? .3 : b == Backdrop.grid ? .12 : .4), small: true))),
+                      decoration: BoxDecoration(color: t.paper, borderRadius: BorderRadius.circular(r12)),
+                      foregroundDecoration: BoxDecoration(borderRadius: BorderRadius.circular(r12), border: Border.all(color: b == now ? t.ink : t.line, width: b == now ? 2 : 1)),
+                      child: b == null ? Icon(LucideIcons.equal, size: i20, color: t.quiet) : b == Backdrop.photo ? (now == b ? Behind(chat, fade: false) : Icon(LucideIcons.imagePlus, size: i20, color: t.quiet)) : RepaintBoundary(child: CustomPaint(size: Size.infinite, painter: _Pattern(b, t.ink.withValues(alpha: b == Backdrop.dots ? .3 : b == Backdrop.grid ? .12 : .4), small: true))),
                     ),
-                    const SizedBox(height: 5),
+                    const SizedBox(height: s4),
                     Text(b?.label ?? 'Same', maxLines: 1, overflow: TextOverflow.ellipsis, style: x.labelSmall!.copyWith(color: b == now ? t.ink : t.quiet, fontWeight: b == now ? FontWeight.w600 : null)),
                   ]),
                 ),
@@ -418,7 +418,7 @@ class ChatLookPage extends StatelessWidget {
     builder: (c, all, _) {
       final now = all[chat] ?? const (accent: null, backdrop: null);
       return Panel(title: 'Look of this chat', children: [
-        Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 24), child: ExcludeSemantics(child: Looked(chat, child: _Preview(chat: chat)))),
+        Padding(padding: const EdgeInsets.fromLTRB(s16, 0, s16, s24), child: ExcludeSemantics(child: Looked(chat, child: _Preview(chat: chat)))),
         Group(title: 'Colour', children: [
           _Colours(now.accent, (a) => App.i.setLook(chat, (accent: a, backdrop: now.backdrop))),
         ]),
@@ -426,7 +426,7 @@ class ChatLookPage extends StatelessWidget {
           _Backdrops(chat, now.backdrop, (b) => App.i.setLook(chat, (accent: now.accent, backdrop: b)), none: true),
         ]),
         if (now.accent != null || now.backdrop != null)
-          Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: OutlinedButton(onPressed: () => Reveal.change(() => App.i.setLook(chat, const (accent: null, backdrop: null))), child: const Text('Same as other chats'))),
+          Padding(padding: const EdgeInsets.symmetric(horizontal: s16), child: OutlinedButton(onPressed: () => Reveal.change(() => App.i.setLook(chat, const (accent: null, backdrop: null))), child: const Text('Same as other chats'))),
       ]);
     },
   );
@@ -442,21 +442,21 @@ class _Choice<T> extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Tone.of(context), x = Theme.of(context).textTheme;
     return Container(
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(color: t.fill, borderRadius: BorderRadius.circular(22)),
+      decoration: BoxDecoration(color: t.fill, borderRadius: BorderRadius.circular(full)),
       child: Row(children: [
         for (final (v, icon, label) in all)
           Expanded(
             child: Semantics(
               button: true, selected: now == v, label: label, excludeSemantics: true, onTap: () => onPick(v), //
               child: InkWell(
-                borderRadius: BorderRadius.circular(19),
+                borderRadius: BorderRadius.circular(full),
                 onTap: () => onPick(v),
                 child: Container(
-                  constraints: const BoxConstraints(minHeight: 36), padding: const EdgeInsets.symmetric(vertical: 6), //
-                  decoration: now == v ? BoxDecoration(color: t.dark ? const Color(0xFF3A3A3A) : t.paper, borderRadius: BorderRadius.circular(19), boxShadow: const [BoxShadow(color: Color(0x1A000000), blurRadius: 3, offset: Offset(0, 1))]) : null,
+                  margin: const EdgeInsets.all(s4), constraints: BoxConstraints(minHeight: control(context) - s8), //
+                  decoration: now == v ? BoxDecoration(color: t.dark ? const Color(0xFF3A3A3A) : t.paper, borderRadius: BorderRadius.circular(full), boxShadow: const [BoxShadow(color: Color(0x1A000000), blurRadius: 3, offset: Offset(0, 1))]) : null,
                   child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                    if (icon != null) Padding(padding: const EdgeInsets.only(right: 7), child: Icon(icon, size: 16, color: now == v ? t.ink : t.quiet)),
+                    // The words need the room when text is large.
+                    if (icon != null && MediaQuery.textScalerOf(context).scale(1) < 1.4) Padding(padding: const EdgeInsets.only(right: s8), child: Icon(icon, size: i16, color: now == v ? t.ink : t.quiet)),
                     Flexible(child: Text(label, overflow: TextOverflow.ellipsis, style: x.labelMedium!.copyWith(color: now == v ? t.ink : t.quiet))),
                   ]),
                 ),
@@ -478,23 +478,23 @@ class _Preview extends StatelessWidget {
     Widget say(String s, {bool mine = false}) => Align(
       alignment: mine ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
-        margin: const EdgeInsets.only(top: 8), padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8), //
+        margin: const EdgeInsets.only(top: s8), padding: const EdgeInsets.symmetric(horizontal: s12, vertical: s8), //
         constraints: const BoxConstraints(maxWidth: 300),
-        decoration: BoxDecoration(color: mine ? t.mine : t.fill, borderRadius: BorderRadius.circular(18)),
-        child: Text(s, style: x.bodyLarge!.copyWith(color: mine ? t.onMine : t.ink, height: 1.45)),
+        decoration: BoxDecoration(color: mine ? t.mine : t.fill, borderRadius: BorderRadius.circular(r20)),
+        child: Text(s, style: x.bodyLarge!.copyWith(color: mine ? t.onMine : t.ink)),
       ),
     );
     return Container(
       clipBehavior: Clip.antiAlias, //
-      decoration: BoxDecoration(color: t.paper, borderRadius: BorderRadius.circular(12)),
-      foregroundDecoration: BoxDecoration(borderRadius: BorderRadius.circular(12), border: Border.all(color: t.line)),
+      decoration: BoxDecoration(color: t.paper, borderRadius: BorderRadius.circular(r20)),
+      foregroundDecoration: BoxDecoration(borderRadius: BorderRadius.circular(r20), border: Border.all(color: t.line)),
       child: ChatBackdrop(
         chat: chat,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 18),
+          padding: const EdgeInsets.fromLTRB(s16, s8, s16, s16),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             say('Did you find the tent?'), say('Yes, it was in the garage', mine: true), //
-            Row(crossAxisAlignment: CrossAxisAlignment.end, children: [const Avatar('Asha', size: 30), const SizedBox(width: 8), Flexible(child: say('Then we leave at nine'))]),
+            Row(crossAxisAlignment: CrossAxisAlignment.end, children: [const Avatar('Asha', size: 32), const SizedBox(width: s8), Flexible(child: say('Then we leave at nine'))]),
           ]),
         ),
       ),

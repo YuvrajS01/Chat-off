@@ -77,10 +77,10 @@ class _FolderPageState extends State<FolderPage> {
     final taken = const {'All', 'Unread', 'Groups'}.contains(name) || _all.any((f) => f.name == name && f.name != widget.name), full = !old && _all.length >= _most;
     return Panel(title: old ? 'Change folder' : 'New folder', children: [
       Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+        padding: const EdgeInsets.fromLTRB(s16, 0, s16, s24),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           TextField(controller: _name, autofocus: !old, maxLength: 20, textCapitalization: TextCapitalization.sentences, decoration: const InputDecoration(hintText: 'Family', counterText: '')),
-          if (taken || full) Padding(padding: const EdgeInsets.only(top: 8), child: Text(full ? 'There is room for $_most folders.' : 'That name is taken.', style: x.bodySmall!.copyWith(color: t.danger))),
+          if (taken || full) Padding(padding: const EdgeInsets.only(top: s8), child: Text(full ? 'There is room for $_most folders.' : 'That name is taken.', style: x.bodySmall!.copyWith(color: t.danger))),
         ]),
       ),
       Live(
@@ -88,18 +88,18 @@ class _FolderPageState extends State<FolderPage> {
         builder: (c, List<Chat> chats) => Group(title: 'Chats in it', note: 'Only this device knows about your folders.', children: [
           for (final k in chats)
             CheckboxListTile(
-              value: _in.contains(k.id), secondary: Avatar(k.title, id: k.id, size: 34, group: k.isGroup), title: Text(k.title, maxLines: 1, overflow: TextOverflow.ellipsis), //
+              value: _in.contains(k.id), secondary: Avatar(k.title, id: k.id, size: 36, group: k.isGroup), title: Text(k.title, maxLines: 1, overflow: TextOverflow.ellipsis), //
               onChanged: (v) => setState(() => v! ? _in.add(k.id) : _in.remove(k.id)),
             ),
         ]),
       ),
       Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
+        padding: const EdgeInsets.symmetric(horizontal: s16),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           FilledButton(onPressed: !_ready || name.isEmpty || taken || full || _in.isEmpty ? null : _done, child: Text(old ? 'Save' : 'Make folder')),
           if (old) ...[
-            const SizedBox(height: 8),
-            TextButton.icon(onPressed: !_ready ? null : () => _done(delete: true), icon: Icon(LucideIcons.trash2, size: 16, color: t.danger), label: Text('Delete folder', style: TextStyle(color: t.danger))),
+            const SizedBox(height: s8),
+            TextButton.icon(onPressed: !_ready ? null : () => _done(delete: true), icon: Icon(LucideIcons.trash2, size: i16, color: t.danger), label: Text('Delete folder', style: TextStyle(color: t.danger))),
             Text('The chats stay where they are.', textAlign: TextAlign.center, style: x.bodySmall),
           ],
         ]),

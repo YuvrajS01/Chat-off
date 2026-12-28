@@ -46,31 +46,22 @@ class _ListCardState extends State<ListCard> {
       width: width,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(14, 13, 14, 8),
+          padding: const EdgeInsets.fromLTRB(s16, s16, s16, s8),
           child: Row(children: [
             Expanded(child: Text(m.text, style: x.titleMedium)),
-            const SizedBox(width: 10),
+            const SizedBox(width: s8),
             Progress(done, all.length),
           ]),
         ),
         for (final i in shown) ItemRow(m, i, names: names, canChange: canChange),
-        if (all.isEmpty) Padding(padding: const EdgeInsets.fromLTRB(14, 0, 14, 8), child: Text('Nothing on it yet.', style: x.bodySmall)),
-        const SizedBox(height: 4),
+        if (all.isEmpty) Padding(padding: const EdgeInsets.fromLTRB(s16, 0, s16, s8), child: Text('Nothing on it yet.', style: x.bodySmall)),
+        const SizedBox(height: s4),
         const Divider(),
-        InkWell(
-          onTap: () => go(context, ListPage(m.id, canChange: canChange)),
-          child: SizedBox(
-            height: 42,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              child: Row(children: [
-                if (canChange) ...[Icon(LucideIcons.plus, size: 15, color: t.ink), const SizedBox(width: 7)],
-                Expanded(child: Text(canChange ? 'Add or change' : 'Open the list', style: x.labelMedium)),
-                if (all.length > shown.length) Text('${all.length - shown.length} more', style: x.labelSmall),
-              ]),
-            ),
-          ),
-        ),
+        Foot(onTap: () => go(context, ListPage(m.id, canChange: canChange)), children: [
+          if (canChange) ...[Icon(LucideIcons.plus, size: i16, color: t.ink), const SizedBox(width: s8)],
+          Expanded(child: Text(canChange ? 'Add or change' : 'Open the list', style: x.labelMedium)),
+          if (all.length > shown.length) Text('${all.length - shown.length} more', style: x.labelSmall),
+        ]),
       ]),
     );
   }
@@ -87,13 +78,13 @@ class Progress extends StatelessWidget {
       label: '$done of $all done', excludeSemantics: true, //
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         if (!full) Text('$done/$all', style: x.labelSmall),
-        const SizedBox(width: 7),
+        const SizedBox(width: s8),
         Spring(
           on: full,
           child: SizedBox.square(
             dimension: 20,
             child: full
-                ? DecoratedBox(decoration: BoxDecoration(color: t.main, shape: BoxShape.circle), child: Icon(LucideIcons.check, size: 13, color: t.onMain))
+                ? DecoratedBox(decoration: BoxDecoration(color: t.main, shape: BoxShape.circle), child: Icon(LucideIcons.check, size: i12, color: t.onMain))
                 : TweenAnimationBuilder(
                     tween: Tween<double>(end: all == 0 ? 0 : done / all), curve: Curves.easeOutCubic, //
                     duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 300),
@@ -134,22 +125,22 @@ class ItemRow extends StatelessWidget {
           child: InkWell(
             onTap: canChange ? tick : null,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+              padding: const EdgeInsets.symmetric(horizontal: s16, vertical: s12),
               child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 AnimatedContainer(
                   duration: slow, width: 20, height: 20, //
-                  decoration: BoxDecoration(color: i.done ? t.main : null, borderRadius: BorderRadius.circular(7), border: Border.all(color: i.done ? t.main : t.quiet.withValues(alpha: .6), width: 1.4)),
-                  child: i.done ? Icon(LucideIcons.check, size: 13, color: t.onMain) : null,
+                  decoration: BoxDecoration(color: i.done ? t.main : null, borderRadius: BorderRadius.circular(r4), border: Border.all(color: i.done ? t.main : t.quiet.withValues(alpha: .6), width: 1.4)),
+                  child: i.done ? Icon(LucideIcons.check, size: i12, color: t.onMain) : null,
                 ),
-                const SizedBox(width: 11),
-                Expanded(child: Text(i.text, style: x.bodyMedium!.copyWith(height: 1.43, color: i.done ? t.quiet : t.ink, decoration: i.done ? TextDecoration.lineThrough : null, decorationColor: t.quiet))),
-                if (i.done && m.chat != me) Padding(padding: const EdgeInsets.only(left: 8, top: 1), child: Avatar(i.by == me ? App.i.engine.name : names[i.by] ?? '', id: i.by, size: 18)),
+                const SizedBox(width: s12),
+                Expanded(child: Text(i.text, style: x.bodyMedium!.copyWith(color: i.done ? t.quiet : t.ink, decoration: i.done ? TextDecoration.lineThrough : null, decorationColor: t.quiet))),
+                if (i.done && m.chat != me) Padding(padding: const EdgeInsets.only(left: s8), child: Avatar(i.by == me ? App.i.engine.name : names[i.by] ?? '', id: i.by, size: 20)),
               ]),
             ),
           ),
         ),
       ),
-      if (onRemove != null) Padding(padding: const EdgeInsets.only(right: 4), child: Tool('Take ${i.text} off the list', LucideIcons.x, onRemove!, size: 38)),
+      if (onRemove != null) Padding(padding: const EdgeInsets.only(right: s4), child: Tool('Take ${i.text} off the list', LucideIcons.x, onRemove!)),
     ]);
   }
 }
@@ -199,13 +190,13 @@ class _ListPageState extends State<ListPage> {
     builder: (c, d) {
       final (m, names) = d;
       final x = Theme.of(c).textTheme;
-      if (m == null || m.kind != 'list') return Panel(title: 'List', children: [Padding(padding: const EdgeInsets.all(20), child: Text('This list is gone.', style: x.bodyMedium))]);
+      if (m == null || m.kind != 'list') return Panel(title: 'List', children: [Padding(padding: const EdgeInsets.all(s16), child: Text('This list is gone.', style: x.bodyMedium))]);
       final open = [for (final i in m.entries) if (!i.done) i], done = [for (final i in m.entries) if (i.done) i];
       Widget row(Entry i) => ItemRow(m, i, key: ValueKey(i.id), names: names, canChange: widget.canChange, onRemove: widget.canChange ? () => _set([i], 2) : null);
       return Panel(title: m.text, children: [
         if (widget.canChange)
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 18),
+            padding: const EdgeInsets.fromLTRB(s16, 0, s16, s16),
             child: Row(children: [
               Expanded(
                 child: TextField(
@@ -213,23 +204,23 @@ class _ListPageState extends State<ListPage> {
                   onSubmitted: (_) => _add(), decoration: const InputDecoration(hintText: 'Add something'),
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: s8),
               ValueListenableBuilder(valueListenable: _new, builder: (_, v, _) => FilledButton(onPressed: v.text.trim().isEmpty ? null : _add, child: const Text('Add'))),
             ]),
           ),
         if (open.isNotEmpty) Group(children: [for (final i in open) row(i)]),
         if (open.isEmpty)
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 14, 20, 30),
+            padding: const EdgeInsets.fromLTRB(s16, s16, s16, s32),
             child: Text(done.isEmpty ? 'Nothing on it yet.' : 'All done. Nice.', textAlign: TextAlign.center, style: x.titleMedium),
           ),
         if (done.isNotEmpty) Group(title: 'Done', children: [for (final i in done) row(i)]),
         if (done.isNotEmpty && widget.canChange)
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Wrap(spacing: 8, runSpacing: 8, alignment: WrapAlignment.center, children: [
-              OutlinedButton.icon(onPressed: () => _set(done, 0), icon: const Icon(LucideIcons.rotateCcw, size: 16), label: const Text('Untick all')),
-              OutlinedButton.icon(onPressed: () => _set(done, 2), icon: const Icon(LucideIcons.listX, size: 16), label: const Text('Take off what is done')),
+            padding: const EdgeInsets.symmetric(horizontal: s16),
+            child: Wrap(spacing: s8, runSpacing: s8, alignment: WrapAlignment.center, children: [
+              OutlinedButton.icon(onPressed: () => _set(done, 0), icon: const Icon(LucideIcons.rotateCcw, size: i16), label: const Text('Untick all')),
+              OutlinedButton.icon(onPressed: () => _set(done, 2), icon: const Icon(LucideIcons.listX, size: i16), label: const Text('Take off what is done')),
             ]),
           ),
       ]);
@@ -290,26 +281,26 @@ class _NewListState extends State<NewList> {
     final x = Theme.of(context).textTheme;
     return Panel(title: 'New list', children: [
       Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
+        padding: const EdgeInsets.symmetric(horizontal: s16),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Text('Name', style: x.labelLarge),
-          const SizedBox(height: 8),
+          const SizedBox(height: s8),
           TextField(controller: _title, autofocus: true, maxLength: 300, textInputAction: TextInputAction.next, textCapitalization: TextCapitalization.sentences, onSubmitted: (_) => _all.first.$2.requestFocus(), decoration: InputDecoration(hintText: widget.own ? 'To do' : 'Shopping', counterText: '')),
-          const SizedBox(height: 22),
+          const SizedBox(height: s24),
           Text('What is on it', style: x.labelLarge),
-          const SizedBox(height: 8),
+          const SizedBox(height: s8),
           for (final (i, (c, f)) in _all.indexed)
             Padding(
-              padding: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.only(bottom: s8),
               child: TextField(
                 controller: c, focusNode: f, maxLength: maxItem, textInputAction: TextInputAction.next, textCapitalization: TextCapitalization.sentences, //
                 onSubmitted: (_) => i + 1 < _all.length ? _all[i + 1].$2.requestFocus() : null,
                 decoration: InputDecoration(hintText: i == 0 ? 'First thing' : 'Another', counterText: ''),
               ),
             ),
-          const SizedBox(height: 14),
+          const SizedBox(height: s16),
           FilledButton(onPressed: _busy || _title.text.trim().isEmpty ? null : _send, child: Text(_busy ? 'Sending…' : widget.own ? 'Save list' : 'Send list')),
-          const SizedBox(height: 10),
+          const SizedBox(height: s8),
           Text(widget.own ? 'You can add more later.' : 'Everyone in the chat can tick things off and add more.', textAlign: TextAlign.center, style: x.bodySmall),
         ]),
       ),

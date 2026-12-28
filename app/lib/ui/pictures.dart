@@ -80,7 +80,7 @@ class _PhotoState extends State<Photo> {
         if (s.hasError) {
           return InkWell(
             onTap: () => setState(() => _f = _load(widget.m)),
-            child: ColoredBox(color: t.line, child: Center(child: Padding(padding: const EdgeInsets.all(12), child: Text(alone ? explain(s.error!) : 'Not available', textAlign: TextAlign.center, style: Theme.of(c).textTheme.bodySmall)))),
+            child: ColoredBox(color: t.line, child: Center(child: Padding(padding: const EdgeInsets.all(s12), child: Text(alone ? explain(s.error!) : 'Not available', textAlign: TextAlign.center, style: Theme.of(c).textTheme.bodySmall)))),
           );
         }
         if (!s.hasData) return ColoredBox(color: t.line);
@@ -91,7 +91,7 @@ class _PhotoState extends State<Photo> {
       },
     );
     if (widget.shape == PhotoShape.fill) return picture;
-    final w = (b['w'] as int? ?? 4).toDouble(), h = (b['h'] as int? ?? 3).toDouble(), round = BorderRadius.circular(alone ? 14 : 4);
+    final w = (b['w'] as int? ?? 4).toDouble(), h = (b['h'] as int? ?? 3).toDouble(), round = BorderRadius.circular(alone ? r20 : r4);
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(borderRadius: round),
@@ -120,7 +120,7 @@ class Album extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final t = Tone.of(context), more = photos.length - 6, round = BorderRadius.circular(14);
+    final t = Tone.of(context), more = photos.length - 6, round = BorderRadius.circular(r20);
     var next = 0;
     Widget one() {
       final i = next++, m = photos[i];
@@ -199,7 +199,7 @@ class _ViewerState extends State<_Viewer> {
     final m = widget.all[_i], n = widget.all.length, x = Theme.of(context).textTheme, wide = isWide(context);
     Widget turn(String tip, IconData icon, int by) => Positioned(
       left: by < 0 ? 16 : null, right: by > 0 ? 16 : null, top: 0, bottom: 0, //
-      child: Center(child: IconButton(tooltip: tip, onPressed: () => _turn(by), icon: Icon(icon, size: 20, color: Colors.white), style: IconButton.styleFrom(backgroundColor: const Color(0x99262626), fixedSize: const Size.square(42)))),
+      child: Center(child: IconButton(tooltip: tip, onPressed: () => _turn(by), icon: Icon(icon, size: i20, color: Colors.white), style: IconButton.styleFrom(backgroundColor: const Color(0x99262626), fixedSize: const Size.square(reach)))),
     );
     return Theme(
       data: buildTheme(Brightness.dark, App.i.accent.value),
@@ -216,14 +216,14 @@ class _ViewerState extends State<_Viewer> {
               id: m.sender,
               query: () async => m.sender == App.i.engine.uid ? 'You' : ((await App.i.engine.peer(m.sender))?.label ?? ''),
               builder: (_, who) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(who, overflow: TextOverflow.ellipsis, style: x.titleMedium!.copyWith(color: Colors.white, height: 1.25)),
+                Text(who, overflow: TextOverflow.ellipsis, style: x.titleMedium!.copyWith(color: Colors.white)),
                 Text('${dayLabel(m.ts)}, ${clock(m.ts)}', style: x.labelSmall!.copyWith(color: Tone.night.quiet)),
               ]),
             ),
             actions: [
-              if (n > 1) Padding(padding: const EdgeInsets.only(right: 8), child: Center(child: Text('${_i + 1} of $n', style: x.labelMedium!.copyWith(color: Tone.night.quiet)))),
+              if (n > 1) Padding(padding: const EdgeInsets.only(right: s8), child: Center(child: Text('${_i + 1} of $n', style: x.labelMedium!.copyWith(color: Tone.night.quiet)))),
               Tool('Save to device', LucideIcons.download, () => attempt(context, () async => FilePicker.saveFile(fileName: m.fileName, bytes: await _load(m))), color: Colors.white),
-              const SizedBox(width: 8),
+              const SizedBox(width: s8),
             ],
           ),
           body: Column(children: [
@@ -242,7 +242,7 @@ class _ViewerState extends State<_Viewer> {
                 if (wide && _i < n - 1) turn('Next', LucideIcons.chevronRight, 1),
               ]),
             ),
-            if (m.text.isNotEmpty) SafeArea(top: false, child: Padding(padding: const EdgeInsets.all(20), child: Text(m.text, textAlign: TextAlign.center, maxLines: 6, overflow: TextOverflow.ellipsis, style: x.bodyLarge!.copyWith(color: Colors.white)))),
+            if (m.text.isNotEmpty) SafeArea(top: false, child: Padding(padding: const EdgeInsets.all(s16), child: Text(m.text, textAlign: TextAlign.center, maxLines: 6, overflow: TextOverflow.ellipsis, style: x.bodyLarge!.copyWith(color: Colors.white)))),
           ]),
         )),
       ),
@@ -291,7 +291,7 @@ class _ZoomState extends State<_Zoom> {
   Widget build(BuildContext context) => FutureBuilder(
     future: _f,
     builder: (c, s) {
-      if (s.hasError) return Center(child: Padding(padding: const EdgeInsets.all(32), child: Text(explain(s.error!), textAlign: TextAlign.center, style: Theme.of(c).textTheme.bodyMedium!.copyWith(color: Colors.white))));
+      if (s.hasError) return Center(child: Padding(padding: const EdgeInsets.all(s32), child: Text(explain(s.error!), textAlign: TextAlign.center, style: Theme.of(c).textTheme.bodyMedium!.copyWith(color: Colors.white))));
       if (!s.hasData) return const Center(child: SizedBox.square(dimension: 22, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)));
       return GestureDetector(
         onDoubleTapDown: (d) => _tap = d.localPosition,

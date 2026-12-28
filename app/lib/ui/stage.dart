@@ -136,7 +136,7 @@ class Voice extends StatelessWidget {
 
 /// One person's picture, or their face while there is none to show.
 class Tile extends StatelessWidget {
-  const Tile(this.p, {super.key, this.name = '', this.label, this.radius = 18, this.zoom});
+  const Tile(this.p, {super.key, this.name = '', this.label, this.radius = r20, this.zoom});
 
   /// How far into the picture, and where.
   final Matrix4? zoom;
@@ -166,7 +166,7 @@ class Tile extends StatelessWidget {
                 color: Tone.night.raised,
                 child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                   Avatar(name, id: p.uid, size: face),
-                  if (note != null && !tiny) Padding(padding: const EdgeInsets.only(top: 12), child: Text(note, style: const TextStyle(color: Colors.white, fontSize: 13))),
+                  if (note != null && !tiny) Padding(padding: const EdgeInsets.only(top: s12), child: Text(note, style: Theme.of(context).textTheme.labelMedium!.copyWith(color: Colors.white))),
                 ]),
               ),
             if (label != null || !p.mic)
@@ -196,13 +196,13 @@ class _Tag extends StatelessWidget {
   final bool muted, screen;
   @override
   Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-    decoration: BoxDecoration(color: Colors.black.withValues(alpha: .55), borderRadius: BorderRadius.circular(11)),
+    padding: const EdgeInsets.symmetric(horizontal: s8, vertical: s4),
+    decoration: BoxDecoration(color: Colors.black.withValues(alpha: .55), borderRadius: BorderRadius.circular(r12)),
     child: Row(mainAxisSize: MainAxisSize.min, children: [
-      if (screen) const Padding(padding: EdgeInsets.only(right: 6), child: Icon(LucideIcons.monitorUp, size: 13, color: Colors.white)),
-      if (muted) const Icon(LucideIcons.micOff, size: 13, color: Colors.white),
-      if (muted && text.isNotEmpty) const SizedBox(width: 6),
-      if (text.isNotEmpty) Flexible(child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: Colors.white, fontSize: 12.5, height: 1.2))),
+      if (screen) const Padding(padding: EdgeInsets.only(right: s8), child: Icon(LucideIcons.monitorUp, size: i12, color: Colors.white)),
+      if (muted) const Icon(LucideIcons.micOff, size: i12, color: Colors.white),
+      if (muted && text.isNotEmpty) const SizedBox(width: s8),
+      if (text.isNotEmpty) Flexible(child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.labelSmall!.copyWith(color: Colors.white))),
     ]),
   );
 }
@@ -359,7 +359,7 @@ class _StageState extends State<Stage> {
               scale: held ? .94 : 1, duration: time, curve: Curves.easeOutBack, //
               child: Stack(fit: StackFit.expand, children: [
                 picture(u),
-                if (onto) DecoratedBox(decoration: BoxDecoration(borderRadius: BorderRadius.circular(18), border: Border.all(color: Colors.white, width: 3))),
+                if (onto) DecoratedBox(decoration: BoxDecoration(borderRadius: BorderRadius.circular(r20), border: Border.all(color: Colors.white, width: 3))),
                 if (_at.length > 1 && !widget.bare && box.width > 90)
                   Positioned(
                     // Never under the small picture.
@@ -385,7 +385,7 @@ class _StageState extends State<Stage> {
           key: key(corner), //
           child: Corner(
             room, onTap: two ? () => a.enlarge(corner == _me ? _me : null) : null, //
-            label: corner == _me ? 'Show your own picture large' : 'Show ${widget.name(corner)} large', child: picture(corner, radius: 14, small: true),
+            label: corner == _me ? 'Show your own picture large' : 'Show ${widget.name(corner)} large', child: picture(corner, radius: r12, small: true),
           ),
         ),
     ]);
@@ -404,7 +404,7 @@ class _Small extends StatelessWidget {
       onPressed: onTap, padding: EdgeInsets.zero, constraints: const BoxConstraints.tightFor(width: 48, height: 48), //
       icon: Container(
         width: 32, height: 32, decoration: BoxDecoration(color: Colors.black.withValues(alpha: .5), shape: BoxShape.circle), //
-        child: Icon(icon, size: 15, color: Colors.white, semanticLabel: label),
+        child: Icon(icon, size: i16, color: Colors.white, semanticLabel: label),
       ),
     ),
   );
@@ -412,7 +412,7 @@ class _Small extends StatelessWidget {
 
 /// Our own picture, or what we show instead of it.
 class SelfView extends StatelessWidget {
-  const SelfView({super.key, this.radius = 18, this.small = false});
+  const SelfView({super.key, this.radius = r20, this.small = false});
   final double radius;
   final bool small;
   @override
@@ -427,12 +427,12 @@ class SelfView extends StatelessWidget {
           // Never the screen itself, which would show itself for ever.
           Center(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Icon(LucideIcons.monitorUp, color: Colors.white, size: small ? 22 : 30, semanticLabel: 'You are sharing your screen'),
-              if (!small) const Padding(padding: EdgeInsets.fromLTRB(16, 12, 16, 14), child: ExcludeSemantics(child: Text('You are sharing your screen', textAlign: TextAlign.center, style: TextStyle(color: Colors.white, fontSize: 14)))),
-              if (small) const SizedBox(height: 8),
+              Icon(LucideIcons.monitorUp, color: Colors.white, size: small ? i24 : i32, semanticLabel: 'You are sharing your screen'),
+              if (!small) Padding(padding: EdgeInsets.fromLTRB(s16, s12, s16, s16), child: ExcludeSemantics(child: Text('You are sharing your screen', textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodyMedium!.copyWith(color: Colors.white)))),
+              if (small) const SizedBox(height: s8),
               FilledButton(
                 onPressed: c.stopSharing, //
-                style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.black, minimumSize: const Size(56, 34), padding: const EdgeInsets.symmetric(horizontal: 14)),
+                style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: Colors.black, minimumSize: const Size(s64, reach), padding: const EdgeInsets.symmetric(horizontal: s16)),
                 child: const Text('Stop'),
               ),
             ]),
@@ -440,7 +440,7 @@ class SelfView extends StatelessWidget {
         else if (c.cameraOn)
           ExcludeSemantics(child: RTCVideoView(c.local, mirror: c.front, objectFit: RTCVideoViewObjectFit.RTCVideoViewObjectFitCover))
         else
-          const Center(child: Icon(LucideIcons.videoOff, color: Colors.white, size: 22, semanticLabel: 'Your camera is off')),
+          const Center(child: Icon(LucideIcons.videoOff, color: Colors.white, size: i24, semanticLabel: 'Your camera is off')),
       ])),
     );
   }
@@ -485,7 +485,7 @@ class _CornerState extends State<Corner> {
           },
           child: DecoratedBox(
             position: DecorationPosition.foreground,
-            decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border.all(color: Colors.white.withValues(alpha: .28))),
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(r12), border: Border.all(color: Colors.white.withValues(alpha: .28))),
             child: widget.child,
           ),
         )),
@@ -538,7 +538,7 @@ class PipCall extends StatelessWidget {
     return Material(
       color: Colors.black,
       child: people.isEmpty
-          ? Center(child: Text(c.phase == CallPhase.idle ? 'Call ended' : 'Calling…', style: const TextStyle(color: Colors.white, fontSize: 13)))
+          ? Center(child: Text(c.phase == CallPhase.idle ? 'Call ended' : 'Calling…', style: Theme.of(context).textTheme.labelMedium!.copyWith(color: Colors.white)))
           : LayoutBuilder(builder: (_, k) {
               final at = places(k.biggest, people.length, gap: 2);
               return Stack(children: [for (final (i, p) in people.indexed) Positioned.fromRect(key: ObjectKey(p.video), rect: at[i], child: _Named(p))]);

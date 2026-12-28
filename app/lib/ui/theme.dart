@@ -2,6 +2,10 @@ import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'tokens.dart';
+
+export 'tokens.dart';
+
 /// The colour people pick for their own messages and for buttons. White is
 /// readable on every [fill], and each signal on its page, at 4.5:1 or better.
 enum Accent {
@@ -139,7 +143,12 @@ class _Ring extends OutlineInputBorder {
       : super.lerpFrom(a, t);
 }
 
-ThemeData buildTheme(Brightness b, Accent accent, {bool strong = false, bool clear = false}) {
+final _made = <Object, ThemeData>{};
+
+/// Kept once made, so a window being resized does not build the page again.
+ThemeData buildTheme(Brightness b, Accent accent, {bool strong = false, bool clear = false, bool dense = false}) => _made[(b, accent, strong, clear, dense)] ??= _theme(b, accent, strong, clear, dense);
+
+ThemeData _theme(Brightness b, Accent accent, bool strong, bool clear, bool dense) {
   final base = (b == Brightness.light ? Tone.light : Tone.night).tinted(accent), t = strong ? base.strong : clear ? base.clear : base;
   final scheme = ColorScheme(
     brightness: b, primary: t.main, onPrimary: t.onMain, secondary: t.signal, onSecondary: Colors.white, //
@@ -147,24 +156,27 @@ ThemeData buildTheme(Brightness b, Accent accent, {bool strong = false, bool cle
     outline: t.line, outlineVariant: t.line, surfaceContainerHighest: t.fill, surfaceContainerHigh: t.fill,
     surfaceContainer: t.raised, surfaceContainerLow: t.raised, surfaceTint: Colors.transparent,
   );
-  TextStyle s(double size, FontWeight w, {double h = 1.45, double ls = 0, Color? c}) =>
-      TextStyle(fontFamily: 'Geist', fontSize: size, fontWeight: w, height: h, letterSpacing: ls, color: c ?? t.ink);
+  // Apple's text styles, with line heights that keep to the grid of four.
+  TextStyle s(double size, double line, FontWeight w, {double ls = 0, Color? c}) =>
+      TextStyle(fontFamily: 'Geist', fontSize: size, fontWeight: w, height: line / size, letterSpacing: ls, color: c ?? t.ink);
   final text = TextTheme(
-    displaySmall: s(40, FontWeight.w600, h: 1.08, ls: -1.5),
-    headlineSmall: s(24, FontWeight.w600, h: 1.2, ls: -.6),
-    titleLarge: s(18, FontWeight.w600, h: 1.3, ls: -.3),
-    titleMedium: s(15, FontWeight.w600, h: 1.3, ls: -.15),
-    bodyLarge: s(15, FontWeight.w400, ls: -.05),
-    bodyMedium: s(14, FontWeight.w400),
-    bodySmall: s(13, FontWeight.w400, c: t.quiet),
-    labelLarge: s(14, FontWeight.w500, h: 1.2, ls: -.05),
-    labelMedium: s(13, FontWeight.w500, h: 1.2),
+    displayMedium: s(48, 56, FontWeight.w600, ls: -1.8),
+    displaySmall: s(34, 40, FontWeight.w600, ls: -1),
+    headlineSmall: dense ? s(20, 24, FontWeight.w600, ls: -.4) : s(28, 36, FontWeight.w600, ls: -.7),
+    titleLarge: s(20, 24, FontWeight.w600, ls: -.4),
+    titleMedium: dense ? s(15, 20, FontWeight.w600, ls: -.15) : s(17, 24, FontWeight.w600, ls: -.25),
+    bodyLarge: dense ? s(15, 20, FontWeight.w400) : s(17, 24, FontWeight.w400, ls: -.15),
+    bodyMedium: s(15, 20, FontWeight.w400),
+    bodySmall: s(13, 20, FontWeight.w400, c: t.quiet),
+    labelLarge: s(15, 20, FontWeight.w500),
+    labelMedium: s(13, 16, FontWeight.w500),
     // Figures of one width, so times line up and do not jump as they change.
-    labelSmall: s(12, FontWeight.w400, h: 1.2, c: t.quiet).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
+    labelSmall: s(12, 16, FontWeight.w400, c: t.quiet).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
   );
   RoundedRectangleBorder box(double r, {bool line = false}) => RoundedRectangleBorder(borderRadius: BorderRadius.circular(r), side: line ? BorderSide(color: t.line) : BorderSide.none);
-  OutlineInputBorder field(Color c) => OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: c));
-  const pad = EdgeInsets.symmetric(horizontal: 16);
+  OutlineInputBorder field(Color c) => OutlineInputBorder(borderRadius: BorderRadius.circular(r12), borderSide: BorderSide(color: c));
+  const pad = EdgeInsets.symmetric(horizontal: s16);
+  final least = dense ? 36.0 : reach;
   return ThemeData(
     visualDensity: VisualDensity.standard,
     useMaterial3: true, brightness: b, colorScheme: scheme, scaffoldBackgroundColor: t.paper, //
@@ -174,58 +186,58 @@ ThemeData buildTheme(Brightness b, Accent accent, {bool strong = false, bool cle
       TargetPlatform.android: PredictiveBackPageTransitionsBuilder(), //
       TargetPlatform.linux: _Fade(), TargetPlatform.macOS: _Fade(), TargetPlatform.windows: _Fade(),
     }),
-    actionIconTheme: ActionIconThemeData(backButtonIconBuilder: (_) => const Icon(LucideIcons.arrowLeft, size: 19)),
+    actionIconTheme: ActionIconThemeData(backButtonIconBuilder: (_) => const Icon(LucideIcons.arrowLeft, size: i20)),
     dividerTheme: DividerThemeData(color: t.line, thickness: 1, space: 1),
     tooltipTheme: TooltipThemeData(
       waitDuration: const Duration(milliseconds: 450),
-      decoration: BoxDecoration(color: t.ink, borderRadius: BorderRadius.circular(6)), textStyle: text.labelSmall!.copyWith(color: t.paper), //
+      decoration: BoxDecoration(color: t.ink, borderRadius: BorderRadius.circular(r8)), textStyle: text.labelSmall!.copyWith(color: t.paper), //
     ),
     floatingActionButtonTheme: FloatingActionButtonThemeData(backgroundColor: t.main, foregroundColor: t.onMain, elevation: 3, focusElevation: 3, hoverElevation: 4, highlightElevation: 1, shape: const CircleBorder()),
     appBarTheme: AppBarTheme(
-      backgroundColor: t.paper, foregroundColor: t.ink, elevation: 0, scrolledUnderElevation: 0, centerTitle: false, titleTextStyle: text.titleMedium, toolbarHeight: 56, //
+      backgroundColor: t.paper, foregroundColor: t.ink, elevation: 0, scrolledUnderElevation: 0, centerTitle: false, titleTextStyle: text.titleMedium, toolbarHeight: 60, //
       systemOverlayStyle: (t.dark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark).copyWith(statusBarColor: Colors.transparent, systemNavigationBarColor: t.paper),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
         backgroundColor: t.main, foregroundColor: t.onMain, disabledBackgroundColor: t.fill, disabledForegroundColor: t.quiet, //
-        minimumSize: const Size(64, 42), padding: pad, shape: const StadiumBorder(), textStyle: text.labelLarge,
+        minimumSize: Size(s64, least), padding: pad, shape: const StadiumBorder(), textStyle: text.labelLarge,
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
-      style: OutlinedButton.styleFrom(backgroundColor: t.raised, foregroundColor: t.ink, minimumSize: const Size(64, 42), padding: pad, shape: const StadiumBorder(), side: BorderSide(color: t.line), textStyle: text.labelLarge),
+      style: OutlinedButton.styleFrom(backgroundColor: t.raised, foregroundColor: t.ink, minimumSize: Size(s64, least), padding: pad, shape: const StadiumBorder(), side: BorderSide(color: t.line), textStyle: text.labelLarge),
     ),
-    textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: t.ink, minimumSize: const Size(48, 42), shape: const StadiumBorder(), textStyle: text.labelLarge)),
+    textButtonTheme: TextButtonThemeData(style: TextButton.styleFrom(foregroundColor: t.ink, minimumSize: Size(s48, least), shape: const StadiumBorder(), textStyle: text.labelLarge)),
     inputDecorationTheme: InputDecorationTheme(
-      filled: true, fillColor: t.raised, contentPadding: const EdgeInsets.symmetric(horizontal: 13, vertical: 12), isDense: true, //
-      hintStyle: TextStyle(color: t.quiet),
-      border: field(t.line), enabledBorder: field(t.line), focusedBorder: _Ring(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: t.signal), ring: t.signal.withValues(alpha: .25)),
+      filled: true, fillColor: t.raised, contentPadding: EdgeInsets.symmetric(horizontal: s16, vertical: dense ? s8 : s12), isDense: true, //
+      hintStyle: text.bodyLarge!.copyWith(color: t.quiet),
+      border: field(t.line), enabledBorder: field(t.line), focusedBorder: _Ring(borderRadius: BorderRadius.circular(r12), borderSide: BorderSide(color: t.signal), ring: t.signal.withValues(alpha: .25)),
     ),
-    bottomSheetTheme: BottomSheetThemeData(backgroundColor: t.raised, showDragHandle: true, dragHandleColor: t.line, constraints: const BoxConstraints(maxWidth: 480), shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28)))),
+    bottomSheetTheme: BottomSheetThemeData(backgroundColor: t.raised, showDragHandle: true, dragHandleColor: t.line, constraints: const BoxConstraints(maxWidth: 480), shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(r24)))),
     dialogTheme: DialogThemeData(
-      backgroundColor: t.raised, barrierColor: const Color(0x80000000), titleTextStyle: text.titleLarge, contentTextStyle: text.bodyMedium!.copyWith(color: t.quiet), constraints: const BoxConstraints(minWidth: 280, maxWidth: 440), shape: box(24, line: true), //
-      actionsPadding: const EdgeInsets.fromLTRB(20, 4, 20, 18),
+      backgroundColor: t.raised, barrierColor: const Color(0x80000000), titleTextStyle: text.titleLarge, contentTextStyle: text.bodyMedium!.copyWith(color: t.quiet), constraints: const BoxConstraints(minWidth: 280, maxWidth: 440), shape: box(r24, line: true), //
+      actionsPadding: const EdgeInsets.fromLTRB(s16, s4, s16, s16),
     ),
-    popupMenuTheme: PopupMenuThemeData(color: t.raised, elevation: 6, shape: box(16, line: true), textStyle: text.bodyMedium),
+    popupMenuTheme: PopupMenuThemeData(color: t.raised, elevation: 6, shape: box(r16, line: true), textStyle: text.bodyMedium),
     switchTheme: SwitchThemeData(
       thumbColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? t.onMain : (t.dark ? t.quiet : Colors.white)),
-      trackColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? t.main : (t.dark ? const Color(0xFF333333) : const Color(0xFFD4D4D4))),
+      trackColor: WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? t.main : (t.dark ? const Color(0xFF333333) : const Color(0xFF8F8F8F))),
       trackOutlineColor: const WidgetStatePropertyAll(Colors.transparent),
       thumbIcon: const WidgetStatePropertyAll(Icon(null)), // Keeps the knob one size.
       overlayColor: const WidgetStatePropertyAll(Colors.transparent),
     ),
     sliderTheme: SliderThemeData(
-      activeTrackColor: t.main, inactiveTrackColor: t.line, thumbColor: t.main, overlayColor: t.main.withValues(alpha: .12), trackHeight: 3, //
+      activeTrackColor: t.main, inactiveTrackColor: t.line, thumbColor: t.main, overlayColor: t.main.withValues(alpha: .12), trackHeight: s4, //
       activeTickMarkColor: t.onMain.withValues(alpha: .5), inactiveTickMarkColor: t.quiet.withValues(alpha: .6),
     ),
-    checkboxTheme: CheckboxThemeData(shape: box(5), side: BorderSide(color: t.quiet, width: 1.4)),
+    checkboxTheme: CheckboxThemeData(shape: box(r4), side: BorderSide(color: t.quiet, width: 1.4)),
     datePickerTheme: DatePickerThemeData(
       backgroundColor: t.raised, surfaceTintColor: Colors.transparent, elevation: 0, //
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: t.line)),
-      headerForegroundColor: t.ink, headerHeadlineStyle: const TextStyle(fontSize: 22, fontWeight: FontWeight.w600), headerHelpStyle: TextStyle(fontSize: 13, color: t.quiet),
-      weekdayStyle: TextStyle(fontSize: 12, color: t.quiet), dayStyle: const TextStyle(fontSize: 14), dividerColor: t.line, //
-      dayShape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(r12), side: BorderSide(color: t.line)),
+      headerForegroundColor: t.ink, headerHeadlineStyle: text.titleLarge, headerHelpStyle: text.bodySmall,
+      weekdayStyle: text.labelSmall, dayStyle: text.bodyMedium, dividerColor: t.line, //
+      dayShape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: BorderRadius.circular(r8))),
     ),
     textSelectionTheme: TextSelectionThemeData(cursorColor: t.signal, selectionColor: t.signal.withValues(alpha: .28), selectionHandleColor: t.signal),
-    listTileTheme: ListTileThemeData(contentPadding: const EdgeInsets.symmetric(horizontal: 16), minVerticalPadding: 11, titleTextStyle: text.bodyLarge!.copyWith(fontWeight: FontWeight.w500), subtitleTextStyle: text.bodySmall, iconColor: t.quiet, horizontalTitleGap: 14),
+    listTileTheme: ListTileThemeData(contentPadding: const EdgeInsets.symmetric(horizontal: s16), minVerticalPadding: 11, titleTextStyle: text.bodyLarge!.copyWith(fontWeight: FontWeight.w500), subtitleTextStyle: text.bodySmall, iconColor: t.quiet, horizontalTitleGap: 14),
   );
 }

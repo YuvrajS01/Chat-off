@@ -87,8 +87,8 @@ class _CallAsideState extends State<CallAside> {
                     onPanUpdate: (d) => setState(() => _at = Offset((_at.dx - d.delta.dx).clamp(8, q.size.width - 118), (_at.dy + d.delta.dy).clamp(8, q.size.height - 260))),
                     child: Container(
                       clipBehavior: Clip.antiAlias, //
-                      decoration: BoxDecoration(color: Colors.black, borderRadius: BorderRadius.circular(14), boxShadow: Tone.night.shadow),
-                      foregroundDecoration: BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border.all(color: Colors.white.withValues(alpha: .28))),
+                      decoration: BoxDecoration(color: Colors.black, borderRadius: BorderRadius.circular(r12), boxShadow: Tone.night.shadow),
+                      foregroundDecoration: BoxDecoration(borderRadius: BorderRadius.circular(r12), border: Border.all(color: Colors.white.withValues(alpha: .28))),
                       child: IgnorePointer(child: Tile(seen, key: ObjectKey(seen.video), name: _title, radius: 0)),
                     ),
                   ),
@@ -110,8 +110,8 @@ class _CallAsideState extends State<CallAside> {
     final x = Theme.of(context).textTheme, white = x.labelLarge!.copyWith(color: Colors.white);
     final time = c.startedAt == null ? (c.phase == CallPhase.calling ? 'Ringing…' : 'Connecting…') : span(DateTime.now().difference(c.startedAt!).inSeconds);
     Widget key(String label, IconData icon, VoidCallback f, {bool on = false}) => IconButton(
-      onPressed: f, icon: Icon(icon, size: 17, semanticLabel: label), //
-      style: IconButton.styleFrom(fixedSize: const Size(44, 36), minimumSize: Size.zero, padding: EdgeInsets.zero, foregroundColor: on ? Colors.black : Colors.white, backgroundColor: on ? Colors.white : null, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
+      onPressed: f, icon: Icon(icon, size: i16, semanticLabel: label), //
+      style: IconButton.styleFrom(fixedSize: const Size(44, 36), minimumSize: Size.zero, padding: EdgeInsets.zero, foregroundColor: on ? Colors.black : Colors.white, backgroundColor: on ? Colors.white : null, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(r8))),
     );
     return Material(
       color: callGreen,
@@ -128,11 +128,11 @@ class _CallAsideState extends State<CallAside> {
                   child: SizedBox(
                     height: _height,
                     child: Row(children: [
-                      const SizedBox(width: 16),
-                      Icon(c.sharing ? LucideIcons.monitorUp : (c.pictures ? LucideIcons.video : LucideIcons.phone), size: 15, color: Colors.white),
-                      const SizedBox(width: 10),
+                      const SizedBox(width: s16),
+                      Icon(c.sharing ? LucideIcons.monitorUp : (c.pictures ? LucideIcons.video : LucideIcons.phone), size: i16, color: Colors.white),
+                      const SizedBox(width: s8),
                       Flexible(child: Text(_title, maxLines: 1, overflow: TextOverflow.ellipsis, style: white)),
-                      const SizedBox(width: 10),
+                      const SizedBox(width: s8),
                       Text(time, style: white.copyWith(fontWeight: FontWeight.w400, fontFeatures: const [FontFeature.tabularFigures()])),
                     ]),
                   ),
@@ -142,7 +142,7 @@ class _CallAsideState extends State<CallAside> {
             if (c.sharing) key('Stop sharing your screen', LucideIcons.monitorOff, c.stopSharing, on: true),
             key(c.micOn ? 'Mute' : 'Unmute', c.micOn ? LucideIcons.mic : LucideIcons.micOff, c.toggleMic, on: !c.micOn),
             key('End call', LucideIcons.phoneOff, c.hangUp),
-            const SizedBox(width: 8),
+            const SizedBox(width: s8),
           ]),
         ),
       ),

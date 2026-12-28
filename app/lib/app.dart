@@ -45,6 +45,10 @@ typedef ChatLook = ({Accent? accent, Backdrop? backdrop});
 class App with WidgetsBindingObserver {
   App._(this.engine) : calls = Calls(engine);
 
+  /// Only what the pages read, without anything from the device.
+  @visibleForTesting
+  static App around(Engine e) => i = App._(e);
+
   static late App i;
 
   final Engine engine;
@@ -65,7 +69,7 @@ class App with WidgetsBindingObserver {
   }
 
   /// How much larger or smaller than usual all text is.
-  static const textSizes = [.85, .92, 1.0, 1.1, 1.2, 1.3];
+  static const textSizes = [.92, 1.0, 1.1, 1.2, 1.3, 1.5, 1.75, 2.0];
   final textSize = ValueNotifier(1.0);
   Future<void> setTextSize(double v) async {
     textSize.value = v;

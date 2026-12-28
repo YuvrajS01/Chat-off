@@ -34,8 +34,8 @@ class RingButtons extends StatelessWidget {
   final String chat, name;
   @override
   Widget build(BuildContext context) => Row(mainAxisSize: MainAxisSize.min, children: [
-    Tool('Voice call $name', LucideIcons.phone, () => ring(context, chat, video: false), size: 44, color: Tone.of(context).ink), //
-    Tool('Video call $name', LucideIcons.video, () => ring(context, chat, video: true), size: 44, color: Tone.of(context).ink),
+    Tool('Voice call $name', LucideIcons.phone, () => ring(context, chat, video: false), color: Tone.of(context).ink), //
+    Tool('Video call $name', LucideIcons.video, () => ring(context, chat, video: true), color: Tone.of(context).ink),
   ]);
 }
 
@@ -85,26 +85,26 @@ class _CallsPageState extends State<CallsPage> {
         return TabFrame(
           'Calls', wide: wide, //
           tools: [
-            if (log.isNotEmpty) Tool('More', LucideIcons.ellipsis, () => _more(c), size: wide ? 38 : 44, color: t.ink),
-            if (wide) Tool('New call', LucideIcons.phoneCall, () => go(c, const NewCall()), size: 38, color: t.ink),
+            if (log.isNotEmpty) Tool('More', LucideIcons.ellipsis, () => _more(c), color: t.ink),
+            if (wide) Tool('New call', LucideIcons.phoneCall, () => go(c, const NewCall()), color: t.ink),
           ],
           above: [
             if (log.isNotEmpty)
               Padding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                padding: EdgeInsets.fromLTRB(margin(c), 0, margin(c), s4),
                 child: Row(children: [
-                  Pill('All', on: !_missed, small: wide, onTap: () => setState(() => _missed = false)), const SizedBox(width: 6), //
-                  Pill('Missed', on: _missed, small: wide, onTap: () => setState(() => _missed = true)),
+                  Pill('All', on: !_missed, onTap: () => setState(() => _missed = false)), const SizedBox(width: s8), //
+                  Pill('Missed', on: _missed, onTap: () => setState(() => _missed = true)),
                 ]),
               ),
           ],
           empty: runs.isNotEmpty
               ? null
               : Column(mainAxisSize: MainAxisSize.min, children: [
-                  Pals(size: 84, emoji: _missed && log.isNotEmpty ? '🎉' : '📞'),
-                  const SizedBox(height: 20),
+                  Pals(size: 96, emoji: _missed && log.isNotEmpty ? '🎉' : '📞'),
+                  const SizedBox(height: s24),
                   Text(_missed && log.isNotEmpty ? 'No missed calls' : 'No calls yet', style: x.titleLarge),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: s4),
                   if (log.isEmpty) Text('Ring someone you have added. Calls are encrypted, and only your own devices remember them.', textAlign: TextAlign.center, style: x.bodyMedium!.copyWith(color: t.quiet)),
                 ]),
           list: runs.isEmpty ? null : SliverList.builder(itemCount: runs.length, itemBuilder: (c, i) => _Entry(runs[i], chats[runs[i].first.chat]!, wide: wide)),
@@ -124,27 +124,27 @@ class _Entry extends StatelessWidget {
     final t = Tone.of(context), x = Theme.of(context).textTheme, m = run.first, w = _what(m), video = m.body['video'] == 1;
     final secs = m.body['secs'] as int? ?? 0;
     return InkWell(
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(r12),
       onTap: () => go(context, CallDetails(chat.id)),
       child: Padding(
-        padding: EdgeInsets.fromLTRB(wide ? 10 : 12, wide ? 8 : 11, wide ? 2 : 4, wide ? 8 : 11),
+        padding: EdgeInsets.fromLTRB(s8, wide ? s8 : s12, 0, wide ? s8 : s12),
         child: Row(children: [
-          Avatar(chat.title, id: chat.id, size: wide ? 36 : 44, group: chat.isGroup),
-          SizedBox(width: wide ? 11 : 13),
+          Avatar(chat.title, id: chat.id, size: wide ? 36 : s48, group: chat.isGroup),
+          SizedBox(width: s12),
           Expanded(
             child: MergeSemantics(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('${chat.title}${run.length > 1 ? ' (${run.length})' : ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: (wide ? x.labelLarge! : x.titleMedium!).copyWith(height: 1.3, fontWeight: FontWeight.w500, color: w.missed ? t.danger : null)),
-                const SizedBox(height: 3),
+                Text('${chat.title}${run.length > 1 ? ' (${run.length})' : ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: x.titleMedium!.copyWith(fontWeight: FontWeight.w500, color: w.missed ? t.danger : null)),
+                const SizedBox(height: s2),
                 Row(children: [
-                  Icon(w.icon, size: 14, color: w.missed ? t.danger : t.quiet),
-                  const SizedBox(width: 6),
-                  Expanded(child: Text([w.text, if (secs > 0 && run.length == 1) span(secs), shortTime(m.ts)].join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis, style: x.bodySmall!.copyWith(height: 1.35))),
+                  Icon(w.icon, size: i16, color: w.missed ? t.danger : t.quiet),
+                  const SizedBox(width: s8),
+                  Expanded(child: Text([w.text, if (secs > 0 && run.length == 1) span(secs), shortTime(m.ts)].join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis, style: x.bodySmall)),
                 ]),
               ]),
             ),
           ),
-          if (canRing(chat)) Tool('${video ? 'Video call' : 'Call'} ${chat.title}', video ? LucideIcons.video : LucideIcons.phone, () => ring(context, chat.id, video: video), size: 44, color: t.ink),
+          if (canRing(chat)) Tool('${video ? 'Video call' : 'Call'} ${chat.title}', video ? LucideIcons.video : LucideIcons.phone, () => ring(context, chat.id, video: video), color: t.ink),
         ]),
       ),
     );
@@ -168,16 +168,16 @@ class CallDetails extends StatelessWidget {
       }
       return Panel(title: 'Calls', children: [
         ProfileTop(id, group: chat.isGroup, child: Avatar(chat.title, id: id, size: 96, group: chat.isGroup)),
-        const SizedBox(height: 14),
+        const SizedBox(height: s16),
         Text(chat.title, textAlign: TextAlign.center, style: x.headlineSmall),
-        const SizedBox(height: 20),
+        const SizedBox(height: s24),
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+          padding: const EdgeInsets.fromLTRB(s16, 0, s16, s24),
           child: Row(children: [
             Expanded(child: Quick(LucideIcons.messageCircle, 'Message', () => openChat(c, id))),
             if (canRing(chat)) ...[
-              const SizedBox(width: 8), Expanded(child: Quick(LucideIcons.phone, 'Call', () => ring(c, id, video: false))), //
-              const SizedBox(width: 8), Expanded(child: Quick(LucideIcons.video, 'Video', () => ring(c, id, video: true))),
+              const SizedBox(width: s8), Expanded(child: Quick(LucideIcons.phone, 'Call', () => ring(c, id, video: false))), //
+              const SizedBox(width: s8), Expanded(child: Quick(LucideIcons.video, 'Video', () => ring(c, id, video: true))),
             ],
           ]),
         ),
@@ -186,7 +186,7 @@ class CallDetails extends StatelessWidget {
           Group(title: e.key, children: [
             for (final m in e.value)
               ListTile(
-                leading: Icon(_what(m).icon, size: 18, color: _what(m).missed ? t.danger : t.quiet),
+                leading: Icon(_what(m).icon, size: i20, color: _what(m).missed ? t.danger : t.quiet),
                 title: Text('${_what(m).text}${m.body['video'] == 1 ? ' video call' : ' call'}'.replaceFirst('No answer video call', 'Video call, no answer').replaceFirst('No answer call', 'Call, no answer')),
                 subtitle: Text(clock(m.ts)),
                 trailing: (m.body['secs'] as int? ?? 0) == 0 ? null : Text(span(m.body['secs'] as int), style: x.bodyMedium!.copyWith(color: t.quiet)),
@@ -195,7 +195,7 @@ class CallDetails extends StatelessWidget {
         if (log.isNotEmpty)
           Group(children: [
             ListTile(
-              leading: Icon(LucideIcons.trash2, size: 18, color: t.danger), title: Text('Remove these calls', style: TextStyle(color: t.danger)), //
+              leading: Icon(LucideIcons.trash2, size: i20, color: t.danger), title: Text('Remove these calls', style: TextStyle(color: t.danger)), //
               onTap: () async {
                 if (await confirm(c, title: 'Remove these calls?', body: 'Only from this device.', action: 'Remove') && c.mounted) await attempt(c, () => App.i.engine.forgetCalls(id));
               },
@@ -222,8 +222,8 @@ class NewCall extends StatelessWidget {
               Group(title: title, children: [
                 for (final k in some)
                   ListTile(
-                    contentPadding: const EdgeInsets.only(left: 16, right: 6),
-                    leading: Avatar(k.title, id: k.id, size: 38, group: k.isGroup), title: Text(k.title, maxLines: 1, overflow: TextOverflow.ellipsis), //
+                    contentPadding: const EdgeInsets.only(left: s16, right: s8),
+                    leading: Avatar(k.title, id: k.id, size: 36, group: k.isGroup), title: Text(k.title, maxLines: 1, overflow: TextOverflow.ellipsis), //
                     subtitle: k.isGroup ? Text('${k.group!.members.length} members') : (k.peer!.about.isEmpty ? null : Text(k.peer!.about, maxLines: 1, overflow: TextOverflow.ellipsis)),
                     trailing: RingButtons(k.id, k.title),
                   ),

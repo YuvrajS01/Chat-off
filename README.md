@@ -345,7 +345,7 @@ the server its certificate, as the [setup steps](deploy/README.md) explain.
 | `app/` | The Flutter app for Android and the web |
 | `server/` | The server: one small Go program with SQLite |
 | `deploy/` | Docker Compose files, web server examples and [setup steps](deploy/README.md) |
-| `docs/` | [How the protocol works](docs/PROTOCOL.md), and the pictures on this page |
+| `docs/` | [How the protocol works](docs/PROTOCOL.md), [how the pages are laid out](docs/DESIGN.md), and the pictures on this page |
 | `site/` | The [website](https://yuvrajs01.github.io/tacitly/): plain HTML, CSS and JavaScript, with nothing to build |
 
 You need Flutter 3.50.4, Go 1.27, and for Android also Rust and the Android SDK with its NDK.

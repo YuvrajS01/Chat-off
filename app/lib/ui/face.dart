@@ -75,7 +75,7 @@ class _StickerCardState extends State<StickerCard> {
           feel();
           setState(() => _n++);
         },
-        child: Padding(padding: const EdgeInsets.all(4), child: Spring(on: _n, first: widget.fresh, from: .6, child: FaceSticker(face, color, mood, size: 128))),
+        child: Padding(padding: const EdgeInsets.all(s4), child: Spring(on: _n, first: widget.fresh, from: .6, child: FaceSticker(face, color, mood, size: 128))),
       ),
     );
   }
@@ -87,10 +87,10 @@ Future<bool> sendSticker(BuildContext c, String chat) async {
     final (face, color) = await ourFace();
     if (!c.mounted) return false;
     final pick = await popover<int>(c, width: 344, (c) => SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(12, 6, 12, 14),
+      padding: const EdgeInsets.fromLTRB(s12, s8, s12, s16),
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         LayoutBuilder(
-          builder: (c, k) => Wrap(runSpacing: 12, children: [
+          builder: (c, k) => Wrap(runSpacing: s12, children: [
             for (final (i, name) in moods.indexed)
               SizedBox(
                 width: (k.maxWidth / 4).floorToDouble(),
@@ -101,8 +101,8 @@ Future<bool> sendSticker(BuildContext c, String chat) async {
               ),
           ]),
         ),
-        const SizedBox(height: 14),
-        TextButton.icon(onPressed: () => Navigator.pop(c, -1), icon: const Icon(LucideIcons.pencil, size: 16), label: const Text('Change my face')),
+        const SizedBox(height: s16),
+        TextButton.icon(onPressed: () => Navigator.pop(c, -1), icon: const Icon(LucideIcons.pencil, size: i16), label: const Text('Change my face')),
       ]),
     ));
     if (pick == null || !c.mounted) return false;
@@ -192,21 +192,21 @@ class _FaceMakerState extends State<FaceMaker> {
       child: Tooltip(
         message: label,
         child: InkWell(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(r12),
           onTap: pick,
           child: Container(
-            width: 54, height: 54, padding: const EdgeInsets.all(4), //
-            decoration: BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border.all(color: on ? t.ink : Colors.transparent, width: 2)),
+            width: 54, height: 54, padding: const EdgeInsets.all(s4), //
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(r12), border: Border.all(color: on ? t.ink : Colors.transparent, width: 2)),
             child: child,
           ),
         ),
       ),
     );
-    Widget face(Face f) => DecoratedBox(decoration: BoxDecoration(color: back, borderRadius: BorderRadius.circular(9)), child: CustomPaint(size: Size.infinite, painter: FacePainter.of(f, front, back)));
+    Widget face(Face f) => DecoratedBox(decoration: BoxDecoration(color: back, borderRadius: BorderRadius.circular(r8)), child: CustomPaint(size: Size.infinite, painter: FacePainter.of(f, front, back)));
     Face like({int? eyes, int? mouth, Extra? extra}) => (eyes: eyes ?? _face.eyes, mouth: mouth ?? _face.mouth, blush: false, extra: extra ?? Extra.none, side: 0, tilt: 0);
     Widget row(String title, List<Widget> all) => Padding(
-      padding: const EdgeInsets.only(bottom: 18),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Semantics(header: true, child: Text(title, style: x.labelLarge)), const SizedBox(height: 6), Wrap(spacing: 2, runSpacing: 2, children: all)]),
+      padding: const EdgeInsets.only(bottom: s16),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Semantics(header: true, child: Text(title, style: x.labelLarge)), const SizedBox(height: s4), Wrap(spacing: s2, runSpacing: s2, children: all)]),
     );
     return Panel(title: widget.stickers ? 'Your face on stickers' : 'Make a face', children: [
       Center(
@@ -221,18 +221,18 @@ class _FaceMakerState extends State<FaceMaker> {
           ),
         ),
       ),
-      const SizedBox(height: 16),
-      Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-        OutlinedButton.icon(onPressed: _shuffle, icon: const Icon(LucideIcons.dices, size: 18), label: const Text('Surprise me')), const SizedBox(width: 10), //
+      const SizedBox(height: s16),
+      Wrap(alignment: WrapAlignment.center, spacing: s8, runSpacing: s8, children: [
+        OutlinedButton.icon(onPressed: _shuffle, icon: const Icon(LucideIcons.dices, size: i20), label: const Text('Surprise me')), //
         FilledButton(onPressed: _busy ? null : _use, child: const Text('Use this face')),
       ]),
-      const SizedBox(height: 26),
+      const SizedBox(height: s24),
       Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
+        padding: const EdgeInsets.symmetric(horizontal: s16),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           row('Colour', [
             for (final (i, (b, f, name)) in faceColors.indexed)
-              tile(name, i == _color, () => setState(() => _color = i), DecoratedBox(decoration: BoxDecoration(color: b, borderRadius: BorderRadius.circular(9)), child: Center(child: Container(width: 12, height: 12, decoration: BoxDecoration(color: f, shape: BoxShape.circle))))),
+              tile(name, i == _color, () => setState(() => _color = i), DecoratedBox(decoration: BoxDecoration(color: b, borderRadius: BorderRadius.circular(r8)), child: Center(child: Container(width: 12, height: 12, decoration: BoxDecoration(color: f, shape: BoxShape.circle))))),
           ]),
           row('Wearing', [for (final e in Extra.values) tile(e.label, e == _face.extra, () => _set(extra: e), face(like(extra: e)))]),
           row('Eyes', [for (var i = 0; i < eyeKinds; i++) tile('Eyes ${i + 1}', i == _face.eyes, () => _set(eyes: i), face(like(eyes: i)))]),

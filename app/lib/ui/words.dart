@@ -5,6 +5,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../app.dart';
 import '../core/marks.dart';
 import 'widgets.dart';
+import 'theme.dart';
 
 /// Message text: links open, and *bold*, _italic_, ~strike~ and `code` show as
 /// such. ||Hidden|| parts show once tapped. Very long messages are folded.
@@ -44,7 +45,7 @@ class _WordsState extends State<Words> {
   InlineSpan _make(Piece p) {
     final fg = widget.style.color!;
     TextSpan within(TextStyle s) => p.inner.isEmpty ? TextSpan(text: p.text, style: s) : TextSpan(style: s, children: [for (final q in p.inner) _make(q)]);
-    final mono = TextStyle(fontFamily: 'GeistMono', fontFamilyFallback: const ['Geist', 'monospace'], fontSize: widget.style.fontSize! - 1.5, letterSpacing: 0, backgroundColor: fg.withValues(alpha: .09));
+    final mono = TextStyle(fontFamily: 'GeistMono', fontFamilyFallback: const ['Geist', 'monospace'], fontSize: widget.style.fontSize! - 2, letterSpacing: 0, backgroundColor: fg.withValues(alpha: .09));
     switch (p.kind) {
       case Look.plain:
         return _names == null || !p.text.contains('@') ? TextSpan(text: p.text) : TextSpan(children: _withNames(p.text));
@@ -127,7 +128,7 @@ class _WordsState extends State<Words> {
               _build();
             }),
             child: Padding(
-              padding: const EdgeInsets.only(top: 6, bottom: 2),
+              padding: const EdgeInsets.only(top: s8, bottom: s2),
               child: Text(_open ? 'Show less' : 'Show more', style: widget.style.copyWith(fontWeight: FontWeight.w600)),
             ),
           ),

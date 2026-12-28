@@ -50,27 +50,27 @@ class WordCard extends StatelessWidget {
     return Paper(
       width: width,
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: const EdgeInsets.all(s16),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
           Text(mine ? 'Guess my word' : 'Guess the word', style: x.titleMedium),
-          const SizedBox(height: 3),
+          const SizedBox(height: s4),
           Semantics(liveRegion: true, child: Text(say, style: x.labelSmall!.copyWith(color: m.found(me) ? t.signal : t.quiet, fontWeight: FontWeight.w500))),
           if (players.isEmpty)
             // As many empty places as there are letters.
             Padding(
-              padding: const EdgeInsets.only(top: 14),
-              child: Row(children: [for (var i = 0; i < m.secret.length; i++) Container(width: 30, height: 30, margin: const EdgeInsets.only(right: 5), decoration: BoxDecoration(color: t.fill, borderRadius: BorderRadius.circular(8)))]),
+              padding: const EdgeInsets.only(top: s16),
+              child: Row(children: [for (var i = 0; i < m.secret.length; i++) Container(width: 30, height: 30, margin: const EdgeInsets.only(right: s4), decoration: BoxDecoration(color: t.fill, borderRadius: BorderRadius.circular(r8)))]),
             )
           else
             Padding(
-              padding: const EdgeInsets.only(top: 14),
-              child: Wrap(spacing: 18, runSpacing: 14, children: [
+              padding: const EdgeInsets.only(top: s16),
+              child: Wrap(spacing: s16, runSpacing: s16, children: [
                 for (final u in players)
                   Semantics(
                     container: true, label: '${u == me ? 'You' : names[u] ?? 'Someone'}: ${_went(m, u)}', excludeSemantics: true, //
                     child: Column(children: [
                       _Small(m, u),
-                      const SizedBox(height: 7),
+                      const SizedBox(height: s8),
                       Avatar(u == me ? e.name : names[u] ?? '', id: u, size: 24),
                     ]),
                   ),
@@ -78,13 +78,13 @@ class WordCard extends StatelessWidget {
             ),
           if (!mine || players.isNotEmpty)
             Padding(
-              padding: const EdgeInsets.only(top: 14),
+              padding: const EdgeInsets.only(top: s16),
               child: done || !canPlay
                   ? OutlinedButton(onPressed: () => go(context, GuessPage(m.id, names)), child: const Text('See the guesses'))
                   : FilledButton(onPressed: () => go(context, GuessPage(m.id, names)), child: Text(ours == 0 ? 'Guess' : 'Keep guessing')),
             )
           else
-            Padding(padding: const EdgeInsets.only(top: 12), child: Text('Nobody has tried yet.', style: x.bodySmall)),
+            Padding(padding: const EdgeInsets.only(top: s12), child: Text('Nobody has tried yet.', style: x.bodySmall)),
         ]),
       ),
     );
@@ -105,7 +105,7 @@ class _Small extends StatelessWidget {
           for (var i = 0; i < m.secret.length; i++)
             Builder(builder: (_) {
               final l = j < all.length ? _look(compare(all[j], m.secret)[i], t) : null;
-              return Container(width: 10, height: 10, margin: const EdgeInsets.all(1.5), decoration: BoxDecoration(color: l?.back ?? t.fill, borderRadius: BorderRadius.circular(10 * (l?.round ?? .26))));
+              return Container(width: 10, height: 10, margin: const EdgeInsets.all(s2), decoration: BoxDecoration(color: l?.back ?? t.fill, borderRadius: BorderRadius.circular(full * (l?.round ?? .26))));
             }),
         ]),
     ]);
@@ -134,7 +134,7 @@ class _Board extends StatelessWidget {
             child: Row(mainAxisSize: MainAxisSize.min, children: [
               for (var i = 0; i < n; i++)
                 Padding(
-                  padding: const EdgeInsets.all(3),
+                  padding: const EdgeInsets.all(s4),
                   child: Spring(on: hits != null ? 2 : i < word.length ? 1 : null, from: .8, child: _tile(t, i < word.length ? word[i] : '', hits?[i])),
                 ),
             ]),
@@ -219,7 +219,7 @@ class _GuessPageState extends State<GuessPage> {
     builder: (c, d) {
       final (m, inside) = d;
       final x = Theme.of(c).textTheme, t = Tone.of(c), me = App.i.engine.uid;
-      if (m == null || m.secret.isEmpty) return Panel(title: 'Guess the word', children: [Padding(padding: const EdgeInsets.all(20), child: Text('This word is gone.', style: x.bodyMedium))]);
+      if (m == null || m.secret.isEmpty) return Panel(title: 'Guess the word', children: [Padding(padding: const EdgeInsets.all(s16), child: Text('This word is gone.', style: x.bodyMedium))]);
       final ours = _ours(m), over = _done(m), done = over || !inside;
       final others = [for (final u in m.votes.keys) if (u != me && m.guesses(u).isNotEmpty) u];
       final best = <String, Hit>{};
@@ -236,31 +236,31 @@ class _GuessPageState extends State<GuessPage> {
             final side = min(52.0, (k.maxWidth - 32) / m.secret.length - 6);
             return Column(children: [
               if (m.sender != me) _Board(m, ours, side: side, typing: _typing),
-              const SizedBox(height: 14),
+              const SizedBox(height: s16),
               if (done)
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  padding: const EdgeInsets.symmetric(horizontal: s24),
                   child: Text(ours.lastOrNull == m.secret ? const ['Lucky!', 'Wow!', 'Brilliant!', 'Well done!', 'Got it!', 'Phew!'][ours.length - 1] : m.sender == me ? m.secret.toUpperCase() : over ? 'It was ${m.secret.toUpperCase()}' : 'You are no longer in this group.', textAlign: TextAlign.center, style: x.titleLarge),
                 )
               else ...[
                 _Keys(best, onKey: (s) => _put(m, s), onBack: _back, onTry: _typing.length == m.secret.length ? () => _try(m) : null),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
+                  padding: const EdgeInsets.fromLTRB(s24, s12, s24, 0),
                   child: Text('Green squares are right. Orange circles belong somewhere else in the word.', textAlign: TextAlign.center, style: x.bodySmall),
                 ),
               ],
             ]);
           }),
-          const SizedBox(height: 26),
+          const SizedBox(height: s24),
           if (others.isNotEmpty)
             Group(title: m.sender == me ? 'How they are doing' : 'The others', children: [
               for (final u in others)
                 Padding(
-                  padding: const EdgeInsets.all(14),
+                  padding: const EdgeInsets.all(s16),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                     Row(children: [
-                      Avatar(widget.names[u] ?? '', id: u, size: 34),
-                      const SizedBox(width: 12),
+                      Avatar(widget.names[u] ?? '', id: u, size: 36),
+                      const SizedBox(width: s12),
                       Expanded(
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                           Text(widget.names[u] ?? 'Someone who left', style: x.titleMedium),
@@ -270,12 +270,12 @@ class _GuessPageState extends State<GuessPage> {
                       // Their letters would give it away while we still guess.
                       if (!done) ExcludeSemantics(child: _Small(m, u)),
                     ]),
-                    if (done) Padding(padding: const EdgeInsets.only(top: 12), child: Align(alignment: Alignment.centerLeft, child: _Board(m, m.guesses(u), side: 30, rows: m.guesses(u).length))),
+                    if (done) Padding(padding: const EdgeInsets.only(top: s12), child: Align(alignment: Alignment.centerLeft, child: _Board(m, m.guesses(u), side: 30, rows: m.guesses(u).length))),
                   ]),
                 ),
             ])
           else if (m.sender == me)
-            Padding(padding: const EdgeInsets.all(20), child: Text('Nobody has tried yet.', textAlign: TextAlign.center, style: x.bodyMedium!.copyWith(color: t.quiet))),
+            Padding(padding: const EdgeInsets.all(s16), child: Text('Nobody has tried yet.', textAlign: TextAlign.center, style: x.bodyMedium!.copyWith(color: t.quiet))),
         ]),
       );
     },
@@ -295,32 +295,32 @@ class _Keys extends StatelessWidget {
     Widget key(String label, Widget child, VoidCallback? tap, {int flex = 2, Color? back}) => Expanded(
       flex: flex,
       child: Padding(
-        padding: const EdgeInsets.all(2.5),
+        padding: const EdgeInsets.all(s2),
         child: Semantics(
           button: true, enabled: tap != null, label: label, excludeSemantics: true, onTap: tap, //
           child: Squish(to: .9, child: Material(
-            color: back ?? t.fill, borderRadius: BorderRadius.circular(10), clipBehavior: Clip.antiAlias, //
-            child: InkWell(canRequestFocus: false, onTap: tap, child: SizedBox(height: 46, child: Center(child: child))),
+            color: back ?? t.fill, borderRadius: BorderRadius.circular(r12), clipBehavior: Clip.antiAlias, //
+            child: InkWell(canRequestFocus: false, onTap: tap, child: SizedBox(height: s48, child: Center(child: child))),
           )),
         ),
       ),
     );
     Widget letter(String s) {
       final h = known[s];
-      return key(h == null ? s : '$s, ${_spoken[h]}', Text(s.toUpperCase(), textScaler: TextScaler.noScaling, style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: h == null ? t.ink : h == Hit.no ? t.quiet.withValues(alpha: .7) : Colors.white)), () => onKey(s), back: h == null ? null : h == Hit.no ? t.fill.withValues(alpha: .35) : _look(h, t).back);
+      return key(h == null ? s : '$s, ${_spoken[h]}', Text(s.toUpperCase(), textScaler: TextScaler.noScaling, style: Theme.of(context).textTheme.titleMedium!.copyWith(color: h == null ? t.ink : h == Hit.no ? t.quiet.withValues(alpha: .7) : Colors.white)), () => onKey(s), back: h == null ? null : h == Hit.no ? t.fill.withValues(alpha: .35) : _look(h, t).back);
     }
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8),
+      padding: const EdgeInsets.symmetric(horizontal: s8),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 480),
         child: Column(children: [
           Row(children: [for (final s in 'qwertyuiop'.split('')) letter(s)]),
           Row(children: [const Spacer(), for (final s in 'asdfghjkl'.split('')) letter(s), const Spacer()]),
           Row(children: [
-            key('Delete', Icon(LucideIcons.delete, size: 19, color: t.ink), onBack, flex: 3),
+            key('Delete', Icon(LucideIcons.delete, size: i20, color: t.ink), onBack, flex: 3),
             for (final s in 'zxcvbnm'.split('')) letter(s),
-            key('Try it', Icon(LucideIcons.check, size: 20, color: onTry == null ? t.quiet : t.onMain), onTry, flex: 3, back: onTry == null ? null : t.main),
+            key('Try it', Icon(LucideIcons.check, size: i20, color: onTry == null ? t.quiet : t.onMain), onTry, flex: 3, back: onTry == null ? null : t.main),
           ]),
         ]),
       ),

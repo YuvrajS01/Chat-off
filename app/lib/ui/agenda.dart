@@ -37,12 +37,12 @@ class Agenda extends StatelessWidget {
       return Panel(title: 'Coming up', children: [
         if (up.soon.isEmpty && up.lists.isEmpty)
           Padding(
-            padding: const EdgeInsets.fromLTRB(32, 40, 32, 20),
+            padding: const EdgeInsets.fromLTRB(s32, s40, s32, s24),
             child: Column(children: [
               const Patch(LucideIcons.calendarHeart, 8),
-              const SizedBox(height: 14),
+              const SizedBox(height: s16),
               Text('Nothing planned', style: x.titleMedium),
-              const SizedBox(height: 6),
+              const SizedBox(height: s4),
               Text('Make a plan or a list with the plus in any chat, or hold a message and choose “Remind me”. It all comes together here.', textAlign: TextAlign.center, style: x.bodySmall),
             ]),
           ),
@@ -50,7 +50,7 @@ class Agenda extends StatelessWidget {
           Group(title: day, children: [
             for (final (:at, :m) in all)
               if (m.planned == at)
-                row(const Patch(LucideIcons.calendarHeart, 8), m.text, [clock(at), if (m.place.isNotEmpty) m.place, where(m)].join(', '), m, switch (m.votes[App.i.engine.uid]?.firstOrNull) { 0 => const Icon(LucideIcons.check, size: 17, semanticLabel: 'You are going'), 1 => Text('Maybe', style: x.labelSmall), _ => Text('Answer?', style: x.labelMedium!.copyWith(color: Tone.of(c).signal)) })
+                row(const Patch(LucideIcons.calendarHeart, 8), m.text, [clock(at), if (m.place.isNotEmpty) m.place, where(m)].join(', '), m, switch (m.votes[App.i.engine.uid]?.firstOrNull) { 0 => const Icon(LucideIcons.check, size: i16, semanticLabel: 'You are going'), 1 => Text('Maybe', style: x.labelSmall), _ => Text('Answer?', style: x.labelMedium!.copyWith(color: Tone.of(c).signal)) })
               else if (m.sealed)
                 row(const Patch(LucideIcons.hourglass, 258), 'Time capsule', 'Opens at ${clock(at)}, ${where(m)}', m)
               else
@@ -83,21 +83,21 @@ class NextUp extends StatelessWidget {
         if (m == null) return const SizedBox.shrink();
         final x = Theme.of(c).textTheme, t = Tone.of(c), left = m.planned - DateTime.now().millisecondsSinceEpoch;
         return Padding(
-          padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+          padding: EdgeInsets.fromLTRB(margin(c), 0, margin(c), s8),
           child: Material(
             color: t.raised, clipBehavior: Clip.antiAlias, //
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: t.line)),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(r20), side: BorderSide(color: t.line)),
             child: InkWell(
               onTap: () => all.length > 1 ? go(c, const Agenda()) : openChat(c, m.chat, at: m.id),
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(10, 10, 4, 10),
+                padding: const EdgeInsets.fromLTRB(s12, s8, s4, s8),
                 child: Row(children: [
                   DayTile(m.planned),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: s12),
                   Expanded(
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text(m.text, maxLines: 1, overflow: TextOverflow.ellipsis, style: x.titleMedium),
-                      const SizedBox(height: 2),
+                      const SizedBox(height: s2),
                       Text('${whichDay(m.planned)} at ${clock(m.planned)}', maxLines: 1, overflow: TextOverflow.ellipsis, style: x.bodySmall),
                       Text([left <= 0 ? 'Happening now' : 'In ${untilWords(left)}', if (all.length > 1) '${all.length - 1} more'].join(', '), maxLines: 1, overflow: TextOverflow.ellipsis, style: x.labelSmall!.copyWith(color: t.signal)),
                     ]),
@@ -105,7 +105,7 @@ class NextUp extends StatelessWidget {
                   Tool('Hide this', LucideIcons.x, () async {
                     await App.i.engine.db.set('hid_plan', m.id);
                     App.i.engine.refresh();
-                  }, size: 36, color: t.quiet),
+                  }, color: t.quiet),
                 ]),
               ),
             ),

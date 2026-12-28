@@ -11,6 +11,7 @@ import 'home.dart';
 import 'room.dart';
 import 'safe.dart';
 import 'widgets.dart';
+import 'theme.dart';
 
 /// Everything that works without internet.
 class Nearby extends StatelessWidget {
@@ -35,7 +36,7 @@ class Nearby extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final e = App.i.engine, more = const Icon(LucideIcons.chevronRight, size: 17);
+    final e = App.i.engine, more = const Icon(LucideIcons.chevronRight, size: i16);
     return Panel(title: 'Nearby', children: [
       ValueListenableBuilder(
         valueListenable: App.i.meshState,

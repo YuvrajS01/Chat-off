@@ -29,21 +29,21 @@ class MyCard extends StatelessWidget {
       return Semantics(
         button: true, label: about.isEmpty ? 'Say something about yourself' : 'Your about line: $about. Change it', excludeSemantics: true, onTap: () => go(c, const AboutPage()), //
         child: InkWell(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(r12),
           onTap: () => go(c, const AboutPage()),
           child: Padding(
-            padding: EdgeInsets.fromLTRB(wide ? 10 : 12, 10, wide ? 14 : 18, 10),
+            padding: EdgeInsets.fromLTRB(s8, wide ? s8 : s12, s12, wide ? s8 : s12),
             child: Row(children: [
-              Avatar(name, id: App.i.engine.uid, size: wide ? 36 : 44),
-              SizedBox(width: wide ? 11 : 13),
+              Avatar(name, id: App.i.engine.uid, size: wide ? 36 : s48),
+              SizedBox(width: s12),
               Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                  Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: wide ? x.labelLarge : x.titleMedium),
-                  const SizedBox(height: 2),
-                  Text(about.isEmpty ? 'What are you up to?' : about, maxLines: 1, overflow: TextOverflow.ellipsis, style: (wide ? x.bodySmall! : x.bodyMedium!).copyWith(color: about.isEmpty ? t.signal : t.quiet, height: 1.4)),
+                  Text(name, maxLines: 1, overflow: TextOverflow.ellipsis, style: x.titleMedium),
+                  const SizedBox(height: s2),
+                  Text(about.isEmpty ? 'What are you up to?' : about, maxLines: 1, overflow: TextOverflow.ellipsis, style: (wide ? x.bodySmall! : x.bodyMedium!).copyWith(color: about.isEmpty ? t.signal : t.quiet)),
                 ]),
               ),
-              Icon(LucideIcons.pencil, size: 16, color: t.quiet),
+              Icon(LucideIcons.pencil, size: i16, color: t.quiet),
             ]),
           ),
         ),
@@ -111,7 +111,7 @@ class _AboutPageState extends State<AboutPage> {
             child: InkWell(
               customBorder: const CircleBorder(),
               onTap: () => changePhoto(context, App.i.engine.uid),
-              child: Live(query: () async => App.i.engine.name, builder: (_, n) => Avatar(n, id: App.i.engine.uid, size: 88)),
+              child: Live(query: () async => App.i.engine.name, builder: (_, n) => Avatar(n, id: App.i.engine.uid, size: 96)),
             ),
           ),
           Positioned(
@@ -123,31 +123,31 @@ class _AboutPageState extends State<AboutPage> {
               child: _emoji.isEmpty
                   ? const SizedBox.shrink()
                   : Container(
-                      key: ValueKey(_emoji), width: 38, height: 38, alignment: Alignment.center, //
+                      key: ValueKey(_emoji), width: s40, height: s40, alignment: Alignment.center, //
                       decoration: BoxDecoration(color: t.raised, shape: BoxShape.circle, border: Border.all(color: t.line)),
-                      child: ExcludeSemantics(child: Text(_emoji, textScaler: TextScaler.noScaling, style: const TextStyle(fontSize: 20, height: 1.15))),
+                      child: ExcludeSemantics(child: Text(_emoji, textScaler: TextScaler.noScaling, style: const TextStyle(fontSize: i20, height: 1.15))),
                     ),
             ),
           ),
         ]),
       ),
-      const SizedBox(height: 22),
+      const SizedBox(height: s24),
       Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16),
+        padding: const EdgeInsets.symmetric(horizontal: s16),
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Row(children: [
-            Tooltip(
-              message: _emoji.isEmpty ? 'Choose an emoji' : 'Change the emoji',
+            MergeSemantics(child: Semantics(
+              label: _emoji.isEmpty ? 'Choose an emoji' : 'Change the emoji, now $_emoji',
               child: OutlinedButton(
-                style: OutlinedButton.styleFrom(minimumSize: const Size(46, 46), fixedSize: const Size(46, 46), padding: EdgeInsets.zero),
+                style: OutlinedButton.styleFrom(minimumSize: const Size.square(s48), fixedSize: const Size.square(s48), padding: EdgeInsets.zero),
                 onPressed: () async {
                   final s = await pickEmoji(context);
                   if (s != null && mounted) setState(() => _emoji = s);
                 },
-                child: _emoji.isEmpty ? Icon(LucideIcons.smilePlus, size: 19, color: t.quiet) : Text(_emoji, textScaler: TextScaler.noScaling, style: const TextStyle(fontSize: 20, height: 1.15)),
+                child: ExcludeSemantics(child: _emoji.isEmpty ? Icon(LucideIcons.smilePlus, size: i20, color: t.quiet) : Text(_emoji, textScaler: TextScaler.noScaling, style: const TextStyle(fontSize: i20, height: 1.15))),
               ),
-            ),
-            const SizedBox(width: 8),
+            )),
+            const SizedBox(width: s8),
             Expanded(
               child: TextField(
                 controller: _text, maxLength: maxAbout - 16, onChanged: (_) => setState(() {}), textCapitalization: TextCapitalization.sentences, //
@@ -156,10 +156,10 @@ class _AboutPageState extends State<AboutPage> {
               ),
             ),
           ]),
-          const SizedBox(height: 18),
+          const SizedBox(height: s16),
           Semantics(header: true, child: Text('Clear it after', style: x.labelLarge)),
-          const SizedBox(height: 9),
-          Wrap(spacing: 6, runSpacing: 6, children: [
+          const SizedBox(height: s8),
+          Wrap(spacing: s8, children: [
             if (had && _was.until > 0) Pill('At ${untilTime(_was.until)}', on: _time == _same, onTap: () => setState(() => _time = _same)),
             for (final (v, s) in [
               (null, 'Never'), (const Duration(hours: 1), '1 hour'), (const Duration(hours: 4), '4 hours'), //
@@ -170,17 +170,17 @@ class _AboutPageState extends State<AboutPage> {
                 _today = s == 'Today';
               })),
           ]),
-          const SizedBox(height: 18),
+          const SizedBox(height: s16),
           FilledButton(onPressed: _line.isEmpty || (_line == _was.now && _time == (_was.until > 0 ? _same : null)) ? null : () => _save(_line), child: const Text('Save')),
-          if (had) Padding(padding: const EdgeInsets.only(top: 6), child: TextButton(onPressed: () => _save(''), child: const Text('Clear it now'))),
-          const SizedBox(height: 26),
+          if (had) Padding(padding: const EdgeInsets.only(top: s8), child: TextButton(onPressed: () => _save(''), child: const Text('Clear it now'))),
+          const SizedBox(height: s24),
         ]),
       ),
       Group(title: 'Or choose one', note: 'Only people you have added see this. It is locked on its way, like your messages.', children: [
         for (final (e, s) in _ready)
           ListTile(
-            leading: ExcludeSemantics(child: Text(e, textScaler: TextScaler.noScaling, style: const TextStyle(fontSize: 20))), title: Text(s), //
-            trailing: _was.now == '$e $s' ? Icon(LucideIcons.check, size: 17, color: t.signal, semanticLabel: 'Now') : null, onTap: () => _save('$e $s'),
+            leading: ExcludeSemantics(child: Text(e, textScaler: TextScaler.noScaling, style: const TextStyle(fontSize: i20))), title: Text(s), //
+            trailing: _was.now == '$e $s' ? Icon(LucideIcons.check, size: i16, color: t.signal, semanticLabel: 'Now') : null, onTap: () => _save('$e $s'),
           ),
       ]),
     ]);

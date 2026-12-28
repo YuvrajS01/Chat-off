@@ -324,15 +324,15 @@ class _RetouchState extends State<Retouch> {
         child: Semantics(
           button: true, selected: on, enabled: tap != null, label: label, excludeSemantics: true, onTap: tap, //
           child: InkWell(
-            borderRadius: BorderRadius.circular(18),
+            borderRadius: BorderRadius.circular(r20),
             onTap: tap,
             child: AnimatedContainer(
               duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 140),
-              padding: const EdgeInsets.symmetric(vertical: 9), //
-              decoration: BoxDecoration(color: on ? Colors.white : Colors.transparent, borderRadius: BorderRadius.circular(18)),
+              padding: const EdgeInsets.symmetric(vertical: s8), //
+              decoration: BoxDecoration(color: on ? Colors.white : Colors.transparent, borderRadius: BorderRadius.circular(r20)),
               child: Column(mainAxisSize: MainAxisSize.min, children: [
-                Icon(icon, size: 19, color: color),
-                const SizedBox(height: 4),
+                Icon(icon, size: i20, color: color),
+                const SizedBox(height: s4),
                 Text(label, maxLines: 1, style: Theme.of(context).textTheme.labelSmall!.copyWith(color: color)),
               ]),
             ),
@@ -356,7 +356,7 @@ class _RetouchState extends State<Retouch> {
                 backgroundColor: Colors.black, foregroundColor: Colors.white, titleSpacing: 4, title: const Text('Edit photo'), //
                 actions: [
                   FilledButton(onPressed: _busy ? null : () => attempt(context, _done), child: Text(_busy ? 'Saving…' : 'Done')),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: s12),
                 ],
               ),
               body: SafeArea(
@@ -369,7 +369,7 @@ class _RetouchState extends State<Retouch> {
                         transformationController: _zoom, panEnabled: false, scaleEnabled: _mode != _Mode.crop, maxScale: 8, //
                         child: SizedBox.expand(
                           child: Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                            padding: const EdgeInsets.symmetric(horizontal: s16, vertical: s12),
                             child: FittedBox(
                               child: SizedBox(
                                 width: _all.width, height: _all.height, //
@@ -386,7 +386,7 @@ class _RetouchState extends State<Retouch> {
                     }),
                   ),
                   SizedBox(
-                    height: 58,
+                    height: s64,
                     child: Center(
                       child: _mode == _Mode.draw
                           ? Row(mainAxisSize: MainAxisSize.min, children: [
@@ -397,15 +397,15 @@ class _RetouchState extends State<Retouch> {
                                     customBorder: const CircleBorder(),
                                     onTap: () => setState(() => _ink = ink),
                                     child: Container(
-                                      width: 42, height: 42, alignment: Alignment.center, //
+                                      width: reach, height: reach, alignment: Alignment.center, //
                                       decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: ink == _ink ? Colors.white : Colors.transparent, width: 2)),
-                                      child: Container(width: 26, height: 26, decoration: BoxDecoration(color: ink, shape: BoxShape.circle, border: Border.all(color: Colors.white24))),
+                                      child: Container(width: s24, height: s24, decoration: BoxDecoration(color: ink, shape: BoxShape.circle, border: Border.all(color: Colors.white24))),
                                     ),
                                   ),
                                 ),
                             ])
                           : Padding(
-                              padding: const EdgeInsets.symmetric(horizontal: 24),
+                              padding: const EdgeInsets.symmetric(horizontal: s24),
                               child: Text(
                                 _mode == _Mode.hide ? 'Rub over faces, names or numbers. What was there is gone for good, not just blurred.' : 'Drag the corners. What you cut off is not sent.',
                                 textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodySmall!.copyWith(color: Colors.white70),
@@ -414,8 +414,8 @@ class _RetouchState extends State<Retouch> {
                     ),
                   ),
                   Container(
-                    constraints: const BoxConstraints(maxWidth: 440), margin: const EdgeInsets.fromLTRB(16, 4, 16, 16), padding: const EdgeInsets.all(5), //
-                    decoration: BoxDecoration(color: const Color(0xFF1F1F1F), borderRadius: BorderRadius.circular(23)),
+                    constraints: const BoxConstraints(maxWidth: 440), margin: const EdgeInsets.fromLTRB(s16, s4, s16, s16), padding: const EdgeInsets.all(s4), //
+                    decoration: BoxDecoration(color: const Color(0xFF1F1F1F), borderRadius: BorderRadius.circular(r24)),
                     child: Row(children: [
                       tool('Hide', LucideIcons.grid2x2, on: _mode == _Mode.hide, tap: () => _pick(_Mode.hide)),
                       tool('Draw', LucideIcons.pencil, on: _mode == _Mode.draw, tap: () => _pick(_Mode.draw)),

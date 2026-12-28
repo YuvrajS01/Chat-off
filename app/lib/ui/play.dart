@@ -34,7 +34,7 @@ class _Burst extends StatefulWidget {
 
 class _BurstState extends State<_Burst> with SingleTickerProviderStateMixin {
   late final _a = AnimationController(vsync: this, duration: const Duration(milliseconds: 900));
-  late final _text = TextPainter(text: TextSpan(text: widget.emoji, style: const TextStyle(fontSize: 24)), textDirection: TextDirection.ltr)..layout();
+  late final _text = TextPainter(text: TextSpan(text: widget.emoji, style: const TextStyle(fontSize: i24)), textDirection: TextDirection.ltr)..layout();
   late final _bits = () {
     final r = Random();
     return [for (var i = 0; i < 8; i++) (angle: -pi * (.15 + .7 * (i + r.nextDouble()) / 8), far: 55 + r.nextDouble() * 65, size: .55 + r.nextDouble() * .6, spin: r.nextDouble() - .5)];

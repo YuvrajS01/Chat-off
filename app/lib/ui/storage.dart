@@ -33,12 +33,12 @@ class Storage extends StatelessWidget {
         final t = Tone.of(c), x = Theme.of(c).textTheme, total = use.fold(0, (a, u) => a + u.bytes);
         if (use.isEmpty) {
           return Padding(
-            padding: const EdgeInsets.fromLTRB(32, 40, 32, 20),
+            padding: const EdgeInsets.fromLTRB(s32, s40, s32, s24),
             child: Column(children: [
               const Patch(LucideIcons.hardDrive, 190),
-              const SizedBox(height: 14),
+              const SizedBox(height: s16),
               Text('Nothing to tidy up', style: x.titleMedium),
-              const SizedBox(height: 6),
+              const SizedBox(height: s4),
               Text('Photos, voice messages and files you open are kept on this device. Once there are some, you can see here which chats take up the most room.', textAlign: TextAlign.center, style: x.bodyMedium!.copyWith(color: t.quiet)),
             ]),
           );
@@ -46,20 +46,20 @@ class Storage extends StatelessWidget {
         String title(String id) => chats[id]?.title ?? 'Blocked';
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 24),
+            padding: const EdgeInsets.fromLTRB(s16, s4, s16, s24),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(fileSize(total), style: x.displaySmall),
-              const SizedBox(height: 4),
+              const SizedBox(height: s4),
               Text('of photos, voice messages and files on this device', style: x.bodySmall),
               if (total > 0) ...[
-                const SizedBox(height: 18),
+                const SizedBox(height: s16),
                 ExcludeSemantics(
                   child: ClipRRect(
-                    borderRadius: BorderRadius.circular(6),
+                    borderRadius: BorderRadius.circular(r8),
                     child: SizedBox(
                       height: 12,
                       child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                        for (final (i, u) in use.take(8).indexed) ...[if (i > 0) const SizedBox(width: 2), Expanded(flex: (u.bytes * 1000 ~/ total).clamp(12, 1000), child: ColoredBox(color: t.tint(u.chat).front))],
+                        for (final (i, u) in use.take(8).indexed) ...[if (i > 0) const SizedBox(width: s2), Expanded(flex: (u.bytes * 1000 ~/ total).clamp(12, 1000), child: ColoredBox(color: t.tint(u.chat).front))],
                       ]),
                     ),
                   ),
@@ -74,13 +74,13 @@ class Storage extends StatelessWidget {
                   leading: Avatar(title(u.chat), id: u.chat, size: 36, group: isGroupChat(chats[u.chat])),
                   title: Text(title(u.chat), maxLines: 1, overflow: TextOverflow.ellipsis),
                   subtitle: Row(children: [
-                    ExcludeSemantics(child: Container(width: 8, height: 8, margin: const EdgeInsets.only(right: 7), decoration: BoxDecoration(color: t.tint(u.chat).front, shape: BoxShape.circle))),
+                    ExcludeSemantics(child: Container(width: 8, height: 8, margin: const EdgeInsets.only(right: s8), decoration: BoxDecoration(color: t.tint(u.chat).front, shape: BoxShape.circle))),
                     Flexible(child: Text('${fileSize(u.bytes)}, ${u.files} ${u.files == 1 ? 'file' : 'files'}', style: x.bodySmall)),
                   ]),
                   trailing: Tool('Free up space from ${title(u.chat)}', LucideIcons.trash2, () => _free(c, title(u.chat), [u.chat])),
                 ),
             ]),
-            Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: OutlinedButton(onPressed: () => _free(c, 'all chats', [for (final u in use) u.chat]), child: const Text('Free up everything'))),
+            Padding(padding: const EdgeInsets.symmetric(horizontal: s16), child: OutlinedButton(onPressed: () => _free(c, 'all chats', [for (final u in use) u.chat]), child: const Text('Free up everything'))),
           ],
         ]);
       },

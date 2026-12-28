@@ -195,7 +195,7 @@ class _CallScreenState extends State<CallScreen> {
             Expanded(
               child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                 Text(_with, maxLines: 1, overflow: TextOverflow.ellipsis, style: x.titleMedium),
-                const SizedBox(height: 2),
+                const SizedBox(height: s2),
                 Semantics(
                   liveRegion: _news != null, //
                   child: Text(_news ?? _state, maxLines: 1, overflow: TextOverflow.ellipsis, style: x.bodySmall!.copyWith(color: Colors.white70, fontFeatures: const [FontFeature.tabularFigures()])),
@@ -242,32 +242,32 @@ class _CallScreenState extends State<CallScreen> {
       SafeArea(
         child: Column(children: [
           const Spacer(flex: 2),
-          if (several) Padding(padding: const EdgeInsets.symmetric(horizontal: 20), child: Wrap(alignment: WrapAlignment.center, spacing: 14, runSpacing: 22, children: [for (final p in people) _seat(ctx, p)]))
+          if (several) Padding(padding: const EdgeInsets.symmetric(horizontal: s16), child: Wrap(alignment: WrapAlignment.center, spacing: s12, runSpacing: s24, children: [for (final p in people) _seat(ctx, p)]))
           else Voice(one ?? '', child: _Face(one == null ? _title : _name(one), id: one ?? c.chat ?? c.caller ?? '', group: _group, waiting: c.startedAt == null)),
-          const SizedBox(height: 52),
+          const SizedBox(height: s48),
           // Their names are under their faces already.
-          if (!several || _group) Padding(padding: const EdgeInsets.symmetric(horizontal: 24), child: Text(_with, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: x.headlineSmall)),
-          const SizedBox(height: 4),
+          if (!several || _group) Padding(padding: const EdgeInsets.symmetric(horizontal: s24), child: Text(_with, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: x.headlineSmall)),
+          const SizedBox(height: s4),
           Semantics(liveRegion: c.phase != CallPhase.active, child: Text(_state, style: x.bodyMedium!.copyWith(color: Tone.night.quiet, fontFeatures: const [FontFeature.tabularFigures()]))),
           if (_news case final news?)
-            Padding(padding: const EdgeInsets.fromLTRB(24, 10, 24, 0), child: Semantics(liveRegion: true, child: Text(news, textAlign: TextAlign.center, style: x.bodyMedium!.copyWith(color: Colors.white)))),
+            Padding(padding: const EdgeInsets.fromLTRB(s24, s8, s24, 0), child: Semantics(liveRegion: true, child: Text(news, textAlign: TextAlign.center, style: x.bodyMedium!.copyWith(color: Colors.white)))),
           if (!several && people.any((p) => !p.mic || p.met && !p.connected))
-            Padding(padding: const EdgeInsets.fromLTRB(24, 12, 24, 0), child: Text([for (final p in people) _line(p)].join('\n'), textAlign: TextAlign.center, style: x.bodySmall)),
+            Padding(padding: const EdgeInsets.fromLTRB(s24, s12, s24, 0), child: Text([for (final p in people) _line(p)].join('\n'), textAlign: TextAlign.center, style: x.bodySmall)),
           const Spacer(flex: 3),
           if (c.phase == CallPhase.ringing) ...[
-            Wrap(spacing: 10, runSpacing: 8, alignment: WrapAlignment.center, children: [
+            Wrap(spacing: s8, runSpacing: s8, alignment: WrapAlignment.center, children: [
               if (c.video) _soft(LucideIcons.videoOff, 'Answer without camera', () => c.accept(camera: false)),
               if (!_shut && !_group && c.caller != null) _soft(LucideIcons.messageCircle, 'Reply', () => _reply(ctx)),
             ]),
-            const SizedBox(height: 30),
-            const Padding(padding: EdgeInsets.fromLTRB(24, 0, 24, 34), child: AnswerKeys()),
+            const SizedBox(height: s32),
+            const Padding(padding: EdgeInsets.fromLTRB(s24, 0, s24, s32), child: AnswerKeys()),
           ] else
-            Padding(padding: const EdgeInsets.only(bottom: 20), child: SizedBox(height: 88, child: CallDock(onAdd: _adding))),
+            Padding(padding: const EdgeInsets.only(bottom: s24), child: SizedBox(height: 88, child: CallDock(onAdd: _adding))),
         ]),
       ),
       if (_canLeave) Positioned(left: 12, top: top + 10, child: Tool('Back to chats', LucideIcons.minimize2, () => App.i.callAside.value = true, color: Colors.white)),
       if (_adder() case final add?) Positioned(right: 12, top: top + 10, child: add),
-      if (c.cameraOn && c.phase != CallPhase.ringing) Positioned(right: 14, top: top + (c.startedAt == null ? 12 : 64), width: 96, height: 136, child: const SelfView(radius: 14, small: true)),
+      if (c.cameraOn && c.phase != CallPhase.ringing) Positioned(right: s16, top: top + (c.startedAt == null ? s12 : s64), width: 96, height: 136, child: const SelfView(radius: r12, small: true)),
       if (kIsWeb)
         // Browsers play sound only through an element on the page.
         for (final p in people) Positioned(key: ObjectKey(p.video), left: 0, top: 0, width: 1, height: 1, child: RTCVideoView(p.video)),
@@ -285,10 +285,10 @@ class _CallScreenState extends State<CallScreen> {
       child: SizedBox(
         width: 108,
         child: Column(children: [
-          Voice(p.uid, child: Opacity(opacity: p.connected ? 1 : .45, child: Avatar(_name(p.uid), id: p.uid, size: 84))),
-          const SizedBox(height: 14),
+          Voice(p.uid, child: Opacity(opacity: p.connected ? 1 : .45, child: Avatar(_name(p.uid), id: p.uid, size: 96))),
+          const SizedBox(height: s16),
           Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            if (!p.mic) const Padding(padding: EdgeInsets.only(right: 5), child: Icon(LucideIcons.micOff, size: 13, color: Colors.white70)),
+            if (!p.mic) const Padding(padding: EdgeInsets.only(right: s4), child: Icon(LucideIcons.micOff, size: i12, color: Colors.white70)),
             Flexible(child: Text(_tag(p.uid), maxLines: 1, overflow: TextOverflow.ellipsis, style: x.labelLarge)),
           ]),
           if (!p.connected) Text(p.met ? 'Reconnecting…' : 'Connecting…', style: x.labelSmall),
@@ -300,8 +300,8 @@ class _CallScreenState extends State<CallScreen> {
   Widget _soft(IconData i, String label, VoidCallback f) => Squish(
     to: .95,
     child: TextButton.icon(
-      onPressed: f, icon: Icon(i, size: 17), label: Text(label), //
-      style: TextButton.styleFrom(foregroundColor: Colors.white, backgroundColor: Colors.white.withValues(alpha: .1), shape: const StadiumBorder(), padding: const EdgeInsets.symmetric(horizontal: 18), minimumSize: const Size(48, 46)),
+      onPressed: f, icon: Icon(i, size: i16), label: Text(label), //
+      style: TextButton.styleFrom(foregroundColor: Colors.white, backgroundColor: Colors.white.withValues(alpha: .1), shape: const StadiumBorder(), padding: const EdgeInsets.symmetric(horizontal: s16), minimumSize: const Size(48, 46)),
     ),
   );
 
@@ -360,7 +360,7 @@ class _AddToCallState extends State<_AddToCall> {
     Widget row(Peer p, String note) => Semantics(
       container: true, button: true, //
       child: ListTile(
-        leading: Avatar(p.label, id: p.uid, size: 38), title: Text(p.label, maxLines: 1, overflow: TextOverflow.ellipsis), //
+        leading: Avatar(p.label, id: p.uid, size: 36), title: Text(p.label, maxLines: 1, overflow: TextOverflow.ellipsis), //
         subtitle: note.isEmpty ? null : Text(note, maxLines: 1, overflow: TextOverflow.ellipsis),
         onTap: () => Navigator.pop(context, p.uid),
       ),
@@ -371,7 +371,7 @@ class _AddToCallState extends State<_AddToCall> {
         Group(title: 'Not in the call', children: [for (final p in w.missing) row(p, c.isLost(p.uid) ? 'Lost connection. Tap to ring again.' : 'Tap to ring')]),
       if (w != null && w.contacts.isNotEmpty) ...[
         Group(title: 'People', children: [for (final p in w.contacts) row(p, p.about)]),
-        Padding(padding: const EdgeInsets.fromLTRB(20, 4, 20, 20), child: Text('Everyone in the call sees their name, and they see everyone’s. They don’t see any of your messages.', style: quiet)),
+        Padding(padding: const EdgeInsets.fromLTRB(s16, s4, s16, s24), child: Text('Everyone in the call sees their name, and they see everyone’s. They don’t see any of your messages.', style: quiet)),
       ],
     ]);
   }

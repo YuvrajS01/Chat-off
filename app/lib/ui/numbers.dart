@@ -25,20 +25,20 @@ class NumbersPage extends StatelessWidget {
         final (n, names) = d;
         final t = Tone.of(c), x = Theme.of(c).textTheme, e = App.i.engine;
         String who(String u) => u == e.uid ? 'You' : names[u] ?? 'Someone who left';
-        if (n.total == 0) return const Padding(padding: EdgeInsets.all(32), child: Column(children: [Pals(), SizedBox(height: 18), Text('Nothing to count yet. Say something first.', textAlign: TextAlign.center)]));
+        if (n.total == 0) return const Padding(padding: EdgeInsets.all(s32), child: Column(children: [Pals(), SizedBox(height: s16), Text('Nothing to count yet. Say something first.', textAlign: TextAlign.center)]));
         final slow = MediaQuery.disableAnimationsOf(c) ? Duration.zero : const Duration(milliseconds: 900);
         final since = DateTime.fromMillisecondsSinceEpoch(n.first), most = n.hours.reduce(max), peak = n.hours.indexOf(most);
         final by = n.by.entries.toList()..sort((a, b) => b.value - a.value);
-        Widget fact(IconData i, String title, String value) => MergeSemantics(child: ListTile(leading: Icon(i, size: 18), title: Text(title), trailing: Text(value, style: x.titleMedium)));
+        Widget fact(IconData i, String title, String value) => MergeSemantics(child: ListTile(leading: Icon(i, size: i20), title: Text(title), trailing: Text(value, style: x.titleMedium)));
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 4, 20, 26),
+            padding: const EdgeInsets.fromLTRB(s16, 0, s16, s24),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Semantics(
                 label: _count(n.total), excludeSemantics: true, //
-                child: TweenAnimationBuilder(tween: IntTween(begin: 0, end: n.total), duration: slow, curve: Curves.easeOutCubic, builder: (_, v, _) => Text(_count(v), style: x.displaySmall!.copyWith(fontSize: 52, fontFeatures: const [FontFeature.tabularFigures()]))),
+                child: TweenAnimationBuilder(tween: IntTween(begin: 0, end: n.total), duration: slow, curve: Curves.easeOutCubic, builder: (_, v, _) => Text(_count(v), style: x.displayMedium!.copyWith(fontFeatures: const [FontFeature.tabularFigures()]))),
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: s4),
               Text('messages since ${since.day} ${const ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][since.month - 1]} ${since.year}', style: x.bodySmall),
             ]),
           ),
@@ -47,16 +47,16 @@ class NumbersPage extends StatelessWidget {
               for (final p in by.take(8))
                 MergeSemantics(
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(14, 10, 16, 10),
+                    padding: const EdgeInsets.fromLTRB(s16, s8, s16, s8),
                     child: Row(children: [
-                      Avatar(p.key == e.uid ? e.name : who(p.key), id: p.key, size: 32), const SizedBox(width: 12), //
+                      Avatar(p.key == e.uid ? e.name : who(p.key), id: p.key, size: 32), const SizedBox(width: s12), //
                       Expanded(
                         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                           Row(children: [Expanded(child: Text(who(p.key), maxLines: 1, overflow: TextOverflow.ellipsis, style: x.labelLarge)), Text(_count(p.value), style: x.labelMedium)]),
-                          const SizedBox(height: 7),
+                          const SizedBox(height: s8),
                           ExcludeSemantics(
                             child: ClipRRect(
-                              borderRadius: BorderRadius.circular(3),
+                              borderRadius: BorderRadius.circular(full),
                               child: TweenAnimationBuilder(tween: Tween(begin: 0.0, end: p.value / by.first.value), duration: slow, curve: Curves.easeOutCubic, builder: (_, v, _) => LinearProgressIndicator(value: v, minHeight: 6, color: t.signal, backgroundColor: t.fill)),
                             ),
                           ),
@@ -68,7 +68,7 @@ class NumbersPage extends StatelessWidget {
             ]),
           Group(title: 'Time of day', note: 'Most is said around ${_hour(peak)}.', children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 18, 16, 12),
+              padding: const EdgeInsets.all(s16),
               child: ExcludeSemantics(
                 child: Column(children: [
                   SizedBox(
@@ -81,15 +81,15 @@ class NumbersPage extends StatelessWidget {
                             child: Tooltip(
                               message: '${_hour(h)}, ${_count(k)}',
                               child: Container(
-                                margin: const EdgeInsets.symmetric(horizontal: 1.5), height: k == 0 ? 3 : 5 + 87 * v * k / most, //
-                                decoration: BoxDecoration(color: k == 0 ? t.line : t.signal.withValues(alpha: h == peak ? 1 : .45), borderRadius: const BorderRadius.vertical(top: Radius.circular(3))),
+                                margin: const EdgeInsets.symmetric(horizontal: s2), height: k == 0 ? 3 : 5 + 87 * v * k / most, //
+                                decoration: BoxDecoration(color: k == 0 ? t.line : t.signal.withValues(alpha: h == peak ? 1 : .45), borderRadius: const BorderRadius.vertical(top: Radius.circular(full))),
                               ),
                             ),
                           ),
                       ]),
                     ),
                   ),
-                  const SizedBox(height: 7),
+                  const SizedBox(height: s8),
                   Row(children: [for (final h in const [0, 6, 12, 18]) Expanded(child: Text(_hour(h), style: x.labelSmall))]),
                 ]),
               ),

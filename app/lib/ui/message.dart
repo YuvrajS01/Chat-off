@@ -24,22 +24,22 @@ class MessageInfo extends StatelessWidget {
         },
         builder: (c, d) {
           final (m, far, names, receipts) = d;
-          if (m == null) return Padding(padding: const EdgeInsets.all(20), child: Text('This message is gone.', style: x.bodyMedium));
+          if (m == null) return Padding(padding: const EdgeInsets.all(s16), child: Text('This message is gone.', style: x.bodyMedium));
           final mine = m.sender == e.uid;
           String who(String u) => u == e.uid ? 'You' : names[u] ?? 'Someone who left';
-          Widget person(String u, {Widget? end}) => ListTile(leading: Avatar(u == e.uid ? e.name : who(u), id: u, size: 34), title: Text(who(u)), trailing: end);
+          Widget person(String u, {Widget? end}) => ListTile(leading: Avatar(u == e.uid ? e.name : who(u), id: u, size: 36), title: Text(who(u)), trailing: end);
           List<Widget> at(int from, int to) => [for (final p in far.entries) if (p.value >= from && p.value <= to) person(p.key)];
           final read = at(3, 4), there = at(2, 2), sent = at(0, 1);
           final left = m.expires == null ? null : m.expires! - DateTime.now().millisecondsSinceEpoch;
           return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Group(children: [
               ListTile(title: Text(m.summary, maxLines: 4, overflow: TextOverflow.ellipsis)),
-              ListTile(leading: const Icon(LucideIcons.clock, size: 18), title: Text(mine ? 'Sent' : 'Sent by ${who(m.sender)}'), trailing: Text('${dayLabel(m.ts)}, ${clock(m.ts)}', style: x.bodySmall)),
+              ListTile(leading: const Icon(LucideIcons.clock, size: i20), title: Text(mine ? 'Sent' : 'Sent by ${who(m.sender)}'), trailing: Text('${dayLabel(m.ts)}, ${clock(m.ts)}', style: x.bodySmall)),
               if (m.nearby)
-                ListTile(leading: const Icon(LucideIcons.bluetooth, size: 18), title: Text(mine ? 'Delivered nearby' : 'Came through phones nearby'), subtitle: const Text('Over Bluetooth, not the server'))
+                ListTile(leading: const Icon(LucideIcons.bluetooth, size: i20), title: Text(mine ? 'Delivered nearby' : 'Came through phones nearby'), subtitle: const Text('Over Bluetooth, not the server'))
               else if (mine && m.passed > 0)
-                ListTile(leading: const Icon(LucideIcons.bluetooth, size: 18), title: Text('Passed to ${m.passed == 1 ? '1 phone' : '${m.passed} phones'} nearby'), subtitle: const Text('They carry it, locked, until it arrives')),
-              if (left != null) ListTile(leading: const Icon(LucideIcons.timer, size: 18), title: const Text('Disappears'), trailing: Text(left < 60000 ? 'in a moment' : 'in ${_about(left ~/ 60000)}', style: x.bodySmall)),
+                ListTile(leading: const Icon(LucideIcons.bluetooth, size: i20), title: Text('Passed to ${m.passed == 1 ? '1 phone' : '${m.passed} phones'} nearby'), subtitle: const Text('They carry it, locked, until it arrives')),
+              if (left != null) ListTile(leading: const Icon(LucideIcons.timer, size: i20), title: const Text('Disappears'), trailing: Text(left < 60000 ? 'in a moment' : 'in ${_about(left ~/ 60000)}', style: x.bodySmall)),
             ]),
             for (final (i, s) in m.choices.indexed)
               Group(title: s, children: [
@@ -47,11 +47,11 @@ class MessageInfo extends StatelessWidget {
                 if (!m.votes.values.any((v) => v.contains(i))) ListTile(title: Text('Nobody', style: x.bodyMedium!.copyWith(color: t.quiet))),
               ]),
             if (m.reacts.isNotEmpty)
-              Group(title: 'Reactions', children: [for (final r in m.reacts.entries) person(r.key, end: Text(r.value, style: const TextStyle(fontSize: 20)))]),
+              Group(title: 'Reactions', children: [for (final r in m.reacts.entries) person(r.key, end: Text(r.value, style: const TextStyle(fontSize: i20)))]),
             if (mine && read.isNotEmpty) Group(title: 'Read', children: read),
             if (mine && there.isNotEmpty) Group(title: 'Delivered', note: chat.isGroup || receipts ? 'They have not opened it yet, or have read receipts turned off.' : 'You will not see this change to “Read” unless they share read receipts.', children: there),
             if (mine && sent.isNotEmpty) Group(title: 'Waiting', note: 'It arrives once their device is connected.', children: sent),
-            if (!mine && m.reacts.isEmpty && m.kind != 'poll' && m.kind != 'plan') Padding(padding: const EdgeInsets.symmetric(horizontal: 20), child: Text('Nobody has reacted yet.', style: x.bodySmall!.copyWith(color: t.quiet))),
+            if (!mine && m.reacts.isEmpty && m.kind != 'poll' && m.kind != 'plan') Padding(padding: const EdgeInsets.symmetric(horizontal: s16), child: Text('Nobody has reacted yet.', style: x.bodySmall!.copyWith(color: t.quiet))),
           ]);
         },
       ),
@@ -107,8 +107,8 @@ class _ForwardToState extends State<ForwardTo> {
           constraints: const BoxConstraints(maxWidth: 600),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
-              child: TextField(autofocus: isWide(context), onChanged: (v) => setState(() => _find = v.trim().toLowerCase()), decoration: const InputDecoration(hintText: 'Search', prefixIcon: Icon(LucideIcons.search, size: 16))),
+              padding: const EdgeInsets.fromLTRB(s16, s8, s16, s8),
+              child: TextField(autofocus: isWide(context), onChanged: (v) => setState(() => _find = v.trim().toLowerCase()), decoration: findBox(context, 'Search')),
             ),
             Expanded(
               child: Live(
@@ -127,7 +127,7 @@ class _ForwardToState extends State<ForwardTo> {
                 },
               ),
             ),
-            Padding(padding: const EdgeInsets.all(16), child: FilledButton(onPressed: _to.isEmpty || _busy ? null : _send, child: Text(_busy ? 'Sending…' : _to.length < 2 ? 'Forward' : 'Forward to ${_to.length} chats'))),
+            Padding(padding: const EdgeInsets.all(s16), child: FilledButton(onPressed: _to.isEmpty || _busy ? null : _send, child: Text(_busy ? 'Sending…' : _to.length < 2 ? 'Forward' : 'Forward to ${_to.length} chats'))),
           ]),
         ),
       ),

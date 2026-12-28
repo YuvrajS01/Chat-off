@@ -55,12 +55,12 @@ class _ShutState extends State<Shut> {
       appBar: widget.alone ? panelBar(context, 'Locked chat') : null,
       body: Center(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Icon(LucideIcons.lockKeyhole, size: 30, color: t.quiet),
-          const SizedBox(height: 18),
+          Icon(LucideIcons.lockKeyhole, size: i32, color: t.quiet),
+          const SizedBox(height: s16),
           Text('This chat is locked', style: x.titleLarge),
-          const SizedBox(height: 20),
+          const SizedBox(height: s24),
           FilledButton(onPressed: _ask, child: const Text('Unlock')),
-          const SizedBox(height: 60),
+          const SizedBox(height: s64),
         ]),
       ),
     );
@@ -120,9 +120,9 @@ class _LockGateState extends State<LockGate> {
               child: Center(
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
                   const Mark(size: 52),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: s24),
                   Text('Tacitly is locked', style: x.titleLarge),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: s24),
                   FilledButton(onPressed: App.i.unlock, child: const Text('Unlock')),
                 ]),
               ),

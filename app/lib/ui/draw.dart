@@ -105,7 +105,7 @@ class _DrawPadState extends State<DrawPad> {
         customBorder: const CircleBorder(),
         onTap: pick,
         child: Container(
-          width: 38, height: 38, alignment: Alignment.center, //
+          width: reach, height: reach, alignment: Alignment.center, //
           decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: on ? t.ink : Colors.transparent, width: 2)),
           child: child,
         ),
@@ -120,9 +120,9 @@ class _DrawPadState extends State<DrawPad> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Expanded(
               child: Container(
-                margin: const EdgeInsets.fromLTRB(16, 4, 16, 12), clipBehavior: Clip.antiAlias, //
-                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
-                foregroundDecoration: BoxDecoration(borderRadius: BorderRadius.circular(14), border: Border.all(color: t.line)),
+                margin: const EdgeInsets.fromLTRB(s16, s4, s16, s12), clipBehavior: Clip.antiAlias, //
+                decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(r12)),
+                foregroundDecoration: BoxDecoration(borderRadius: BorderRadius.circular(r12), border: Border.all(color: t.line)),
                 child: Semantics(
                   label: empty ? 'Empty drawing' : 'Your drawing',
                   child: LayoutBuilder(builder: (c, box) {
@@ -155,14 +155,14 @@ class _DrawPadState extends State<DrawPad> {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
+              padding: const EdgeInsets.symmetric(horizontal: s4),
               child: Wrap(alignment: WrapAlignment.center, children: [
                 for (final (name, ink) in _inks)
                   dot(name, ink == _ink, () => setState(() => _ink = ink), Container(width: 24, height: 24, decoration: BoxDecoration(color: ink, shape: BoxShape.circle, border: Border.all(color: t.line)))),
               ]),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(12, 6, 16, 16),
+              padding: const EdgeInsets.fromLTRB(s12, s8, s16, s16),
               child: Row(children: [
                 for (final (name, w) in _widths)
                   dot('$name pen', w == _width, () => setState(() => _width = w), Container(width: w + 2, height: w + 2, decoration: BoxDecoration(color: t.ink, shape: BoxShape.circle))),
@@ -171,7 +171,7 @@ class _DrawPadState extends State<DrawPad> {
                   _done.removeLast();
                   _keep();
                 }), color: empty ? t.quiet : t.ink),
-                const SizedBox(width: 8),
+                const SizedBox(width: s8),
                 FilledButton(onPressed: empty ? null : () => attempt(context, _send), child: const Text('Next')),
               ]),
             ),
