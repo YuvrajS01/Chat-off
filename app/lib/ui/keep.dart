@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:ring/ring.dart';
 
 import '../app.dart';
 import '../core/models.dart';
@@ -41,7 +42,7 @@ Future<void> beOnTime(BuildContext c) async {
 Future<DateTime?> pickOpening(BuildContext c) => pickMoment(c, 'When should it open?', 'Nobody can read it before then, not even you.', far: true);
 
 /// A moment still to come, with a few that are likely. [far] offers a year.
-Future<DateTime?> pickMoment(BuildContext c, String title, String note, {bool far = false}) async {
+Future<DateTime?> pickMoment(BuildContext c, String title, String note, {bool far = false, Widget? also}) async {
   final n = DateTime.now(), today = DateTime(n.year, n.month, n.day);
   final evening = today.add(const Duration(hours: 20));
   final pick = await pickOne<DateTime?>(c, [
@@ -60,6 +61,7 @@ Future<DateTime?> pickMoment(BuildContext c, String title, String note, {bool fa
       Text(title, style: Theme.of(c).textTheme.labelLarge),
       const SizedBox(height: s4),
       Text(note, style: Theme.of(c).textTheme.bodySmall),
+      ?also,
     ]),
   ));
   if (pick == null || pick.year != 0 || !c.mounted) return pick;
@@ -71,6 +73,54 @@ Future<DateTime?> pickMoment(BuildContext c, String title, String note, {bool fa
   if (when.isAfter(DateTime.now())) return when;
   toast(c, 'Pick a time that is still to come');
   return null;
+}
+
+/// When to be reminded, and whether that should ring like a call.
+Future<({DateTime at, bool ring})?> pickReminder(BuildContext c, {required bool ring, String title = 'Remind me', String note = 'Only you will know. The chat is marked as unread then.'}) async {
+  var on = ring;
+  final at = await pickMoment(c, title, note, also: Padding(
+    padding: const EdgeInsets.only(top: s8),
+    child: StatefulBuilder(builder: (c, set) => MergeSemantics(child: InkWell(
+      borderRadius: BorderRadius.circular(r12), onTap: () => set(() => on = !on), //
+      child: Row(children: [
+        Icon(LucideIcons.phoneIncoming, size: isDense(c) ? i16 : i20, color: Tone.of(c).quiet),
+        SizedBox(width: isDense(c) ? s8 : s16),
+        Expanded(child: Text('Ring like a call', style: isDense(c) ? Theme.of(c).textTheme.bodyMedium : Theme.of(c).textTheme.bodyLarge)),
+        Switch(value: on, onChanged: (v) => set(() => on = v)),
+      ]),
+    ))),
+  ));
+  return at == null ? null : (at: at, ring: on);
+}
+
+/// Sets a reminder, sees to it that Android lets it through, and says when it comes.
+Future<void> setReminder(BuildContext c, String id, ({DateTime at, bool ring}) r) async {
+  await App.i.engine.remind(id, r.at, ring: r.ring);
+  if (c.mounted) await beOnTime(c);
+  if (r.ring && c.mounted) await _lightUp(c);
+  final at = r.at.millisecondsSinceEpoch;
+  if (c.mounted) toast(c, '${r.ring ? 'Tacitly will call you' : 'You will be reminded'} ${dayLabel(at).toLowerCase()} at ${clock(at)}');
+}
+
+/// Asks once whether something that rings may light up a locked phone.
+Future<void> _lightUp(BuildContext c) async {
+  final db = App.i.engine.db;
+  if (await Ring.mayLightUp() || await db.get('light_up') != null) return;
+  await db.set('light_up', '1');
+  if (!c.mounted) return;
+  if (await confirm(c, title: 'Show it on a locked phone?', body: 'Android shows only a small notice while your phone is locked, until you allow more.', action: 'Allow', danger: false)) await Ring.askLightUp();
+}
+
+/// Writes a note that calls when its time has come.
+Future<void> callMe(BuildContext c, String notes) async {
+  final text = await askText(c, title: 'What should we call you about?', hint: 'Take the cake out of the oven', action: 'Pick a time', max: 300, lines: 4);
+  if (text == null || text.isEmpty || !c.mounted) return;
+  final r = await pickReminder(c, ring: true, title: 'When should we call?', note: 'It is kept here as a note. Only this device calls.');
+  if (r == null || !c.mounted) return;
+  await attempt(c, () async {
+    final id = await App.i.engine.sendText(notes, text);
+    if (c.mounted) await setReminder(c, id, r);
+  });
 }
 
 /// A message that stays shut until its moment, with the wait drawn as a ring.

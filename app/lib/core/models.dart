@@ -277,6 +277,10 @@ class Msg {
   int get remind => (body['remind'] as num? ?? 0).toInt();
   bool get reminded => body['reminded'] == 1;
 
+  /// The moment at which it calls instead of only leaving a notice, or 0. Stays
+  /// until somebody has answered.
+  int get ring => (body['ring'] as num? ?? 0).toInt();
+
   /// Sent without a sound.
   bool get quiet => body['quiet'] == 1;
   /// Somebody asks for help.

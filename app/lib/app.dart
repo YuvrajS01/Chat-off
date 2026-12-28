@@ -38,6 +38,8 @@ Future<void> _tapped(NotificationResponse r) async {
       return _decline();
     case 'read':
       await _act('read', chat, '');
+    case 'later' || 'got': // A reminder that calls.
+      await _act(r.actionId!, chat, '');
     case 'reply' when text.isNotEmpty:
       await Notices.sending(chat, text);
       if (!await _act('reply', chat, text)) await Notices.unsure(chat);
@@ -309,6 +311,7 @@ class App with WidgetsBindingObserver {
     }
     // It may have been locked while it rang. Covered before we step back.
     if (await phoneLocked() && turn == _lockTurn) behindLock.value = true;
+    if (turn != _lockTurn) return; // Something else rings by now.
     await overLockScreen(false);
     // The lock screen takes a moment to come back.
     if (behindLock.value) await Future<void>.delayed(const Duration(milliseconds: 700));
@@ -375,6 +378,121 @@ class App with WidgetsBindingObserver {
     _there = there;
   }
 
+  /// The reminder that calls right now, on a screen like that of a call.
+  final reminding = ValueNotifier<Msg?>(null);
+  Timer? _giveUp, _nextRing;
+
+  /// Whether a reminder covers the screen. People who call come first.
+  bool get remindsNow => reminding.value != null && calls.phase == CallPhase.idle;
+
+  /// How long “Later” is.
+  static const snooze = Duration(minutes: 10);
+
+  Future<void> _remindBy(Msg m) async {
+    // It may have been answered from its notice before we heard of it.
+    final now = await engine.message(m.id);
+    // With one on screen already, its turn comes after that.
+    if (now == null || !engine.ringsNow(now) || reminding.value != null) return;
+    reminding.value = m;
+    _giveUp?.cancel();
+    _giveUp = Timer(Engine.ringFor - Duration(milliseconds: (DateTime.now().millisecondsSinceEpoch - m.ring).clamp(0, Engine.ringFor.inMilliseconds)), () => _missReminder().ignore());
+    if (kIsWeb) unawaited(playTone(Tones.ring));
+    final turn = ++_lockTurn, over = await overLockScreen(true);
+    if (turn == _lockTurn) behindLock.value = over;
+    if (reminding.value?.id == m.id) await Notices.ring(engine, m.ring, front: _visible && !pip.value);
+  }
+
+  /// Quiet again. Shows the next one, if there is any.
+  Future<void> _doneReminding(Msg m) async {
+    _giveUp?.cancel();
+    reminding.value = null;
+    if (kIsWeb) unawaited(playTone(null));
+    // A call has the lock screen and the notices to itself by now.
+    if (calls.phase == CallPhase.idle) unawaited(_stopRinging(false));
+    // Several can be due at the same moment, and share one notice.
+    await Notices.stopRing(m.ring);
+  }
+
+  /// [later], or done with it.
+  Future<void> answerReminder({bool later = false}) async {
+    final m = reminding.value;
+    if (m == null) return;
+    await _doneReminding(m);
+    await engine.answerRing(m.id, later: later ? snooze : null);
+    await catchReminders();
+  }
+
+  /// To the chat that it is about, once whatever is locked is open.
+  Future<void> openReminder() async {
+    final m = reminding.value;
+    if (m == null) return;
+    await answerReminder();
+    onOpenChat?.call(m.chat);
+  }
+
+  /// Nobody was there, or somebody called. Leaves a notice instead.
+  Future<void> _missReminder() async {
+    final m = reminding.value;
+    if (m == null) return;
+    await _doneReminding(m);
+    await _leaveReminder(m);
+    await catchReminders();
+  }
+
+  Future<void> _leaveReminder(Msg m) async {
+    await engine.missRing(m.id);
+    await Notices.stopRing(m.ring);
+    if (_visible && openChat == m.chat) return;
+    if (await engine.chat(m.chat) case final c?) await Notices.message(engine, m, c);
+  }
+
+  /// Looks for reminders that began to call while we were closed or asleep.
+  Future<void> catchReminders() async {
+    if (engine.phase != Phase.ready) return;
+    await engine.sweep();
+    for (final m in await engine.ringing()) {
+      calls.phase == CallPhase.idle ? await _remindBy(m) : await _leaveReminder(m);
+    }
+  }
+
+  /// A tap on the notice of a reminder that calls. It may have stopped by now.
+  Future<void> _openRing(int at) async {
+    if (engine.phase != Phase.ready) return; // Still starting. The first page asks again.
+    await catchReminders();
+    if (reminding.value != null) return;
+    if ((await engine.ringsAt(at)).firstOrNull case final m?) {
+      await engine.missRing(m.id);
+      onOpenChat?.call(m.chat);
+    }
+  }
+
+  /// Answered from its notice.
+  Future<void> _actOnReminder(String what, int at, DateTime tapped) async {
+    // Android may have been first, while we slept. All that share the notice are answered.
+    await catchReminders();
+    while (reminding.value?.ring == at) {
+      await answerReminder(later: what == 'later');
+    }
+    await Notices.act(engine, what, 'ring:$at', '', tapped);
+  }
+
+  @override
+  Future<bool> didPopRoute() async {
+    // Going back is no way to be done with it, but the pages below stay as they are.
+    if (!remindsNow) return false;
+    await answerReminder(later: true);
+    return true;
+  }
+
+  /// Android wakes us for it when we are asleep. Awake, we are on time ourselves.
+  Future<void> _awaitRing() async {
+    final next = (await engine.upcoming()).where((r) => r.ring).firstOrNull;
+    _nextRing?.cancel();
+    if (next == null) return;
+    final left = Duration(milliseconds: next.at - DateTime.now().millisecondsSinceEpoch);
+    if (left < const Duration(days: 1)) _nextRing = Timer(left + const Duration(milliseconds: 20), () => engine.sweep().ignore());
+  }
+
   bool _awake = false;
   Object? _pipNow;
 
@@ -392,7 +510,7 @@ class App with WidgetsBindingObserver {
     if (pip.value && calls.phase == CallPhase.idle) closePip();
   }
 
-  bool get _free => !locked.value && !behindLock.value && (calls.phase == CallPhase.idle || callAside.value);
+  bool get _free => !locked.value && !behindLock.value && reminding.value == null && (calls.phase == CallPhase.idle || callAside.value);
 
   /// Runs [f] once the app is unlocked and no call covers the screen. Only the
   /// last one waiting counts.
@@ -449,7 +567,7 @@ class App with WidgetsBindingObserver {
     final a = i = App._(await makeEngine());
     WidgetsBinding.instance.addObserver(a);
     unawaited(tidy());
-    await Notices.init((chat) => a.onOpenChat?.call(chat), answer: a._answer);
+    await Notices.init((chat) => Notices.ringOf(chat) is int ? a._openRing(Notices.ringOf(chat)!) : a.onOpenChat?.call(chat), answer: a._answer);
     Handover.onDecline = () => a.calls.waiting != null ? a.calls.declineWaiting() : a.calls.decline();
     a._answering = await Notices.launchedToAnswer();
     a.engine.incoming.listen((m) => a._notify(m));
@@ -462,6 +580,9 @@ class App with WidgetsBindingObserver {
       ..onRing = a._ring
       ..onStopRing = a._stopRinging
       ..onWaiting = a._waiting
+      ..addListener(() {
+        if (a.calls.phase != CallPhase.idle && a.reminding.value != null) a._missReminder().ignore();
+      })
       ..addListener(a._sounds)
       ..addListener(a._keepAlive)
       ..addListener(a._callWindow)
@@ -475,6 +596,7 @@ class App with WidgetsBindingObserver {
         ..doneScreen = a._doneScreen;
     }
     a.locked.addListener(a._goOn);
+    a.reminding.addListener(a._goOn);
     a.behindLock
       ..addListener(a._goOn)
       ..addListener(a._callWindow);
@@ -500,6 +622,7 @@ class App with WidgetsBindingObserver {
         soon ??= Timer(const Duration(seconds: 1), () {
           soon = null;
           Notices.plan(a.engine).catchError((Object e) => debugPrint('plan: $e'));
+          a._awaitRing().ignore();
         });
       }
       if (!pushed && a.engine.online && a.engine.phase == Phase.ready && a.engine.vapid.isNotEmpty) {
@@ -521,7 +644,8 @@ class App with WidgetsBindingObserver {
     a._lock = a.locked.value = isAndroid && await a.engine.db.get('lock') != null;
     if (await a.engine.db.get('private_screen') != null) a.setPrivateScreen(true);
     await a.engine.open();
-    Handover.onAct = (what, chat, text, tapped) => Notices.act(a.engine, what, chat, text, tapped);
+    Handover.onAct = (what, chat, text, tapped) => Notices.ringOf(chat) is int ? a._actOnReminder(what, Notices.ringOf(chat)!, tapped) : Notices.act(a.engine, what, chat, text, tapped);
+    a._awaitRing().ignore();
     if (await a.engine.db.get('mesh') != null) unawaited(a.setMesh(true));
     return a;
   }
@@ -534,6 +658,8 @@ class App with WidgetsBindingObserver {
       engine.poke();
       // It may have been allowed to be on time while we were away.
       Notices.plan(engine).catchError((Object e) => debugPrint('plan: $e'));
+      catchReminders().ignore();
+      _awaitRing().ignore();
     }
     // Android stops the camera of an app that cannot be seen. As a small window it can.
     if (isAndroid) calls.hidden(state == AppLifecycleState.paused || state == AppLifecycleState.hidden);
@@ -567,6 +693,7 @@ class App with WidgetsBindingObserver {
 
   Future<void> _notify(Msg m) async {
     Notices.came(m);
+    if (engine.ringsNow(m)) return calls.phase == CallPhase.idle ? _remindBy(m) : _leaveReminder(m);
     if (_visible && openChat == m.chat) return;
     final c = await engine.chat(m.chat);
     if (c == null || hushed(c, m, engine.uid)) return;
@@ -813,6 +940,7 @@ class Background {
       _quiet();
       Notices.came(m);
       if (m.sealed) await Notices.plan(e).catchError((Object x) => debugPrint('plan: $x'));
+      if (e.ringsNow(m)) return; // Android calls for it, as we asked it to.
       final c = await e.chat(m.chat);
       if (c != null && !App.hushed(c, m, e.uid)) await Notices.message(e, m, c);
     });
@@ -918,10 +1046,17 @@ class Notices {
   /// The chat to open, unless it was about a call.
   static String? _chatOf(NotificationResponse? r) => (r?.payload ?? '').isEmpty || r!.payload!.startsWith('call:') ? null : r.payload;
 
+  /// When the reminder was due that a notice of ours is about.
+  static int? ringOf(String payload) => payload.startsWith('ring:') ? int.tryParse(payload.substring(5)) : null;
+
   static Future<String?> launchChat() async {
     if (!isAndroid) return null;
-    final d = await _n.getNotificationAppLaunchDetails();
-    return d?.didNotificationLaunchApp ?? false ? _chatOf(d!.notificationResponse) : null;
+    final d = await _n.getNotificationAppLaunchDetails(), c = d?.didNotificationLaunchApp ?? false ? _chatOf(d!.notificationResponse) : null;
+    if (ringOf(c ?? '') case final at?) {
+      unawaited(App.i._openRing(at));
+      return null;
+    }
+    return c;
   }
 
   static Future<String?> launchedToAnswer() async {
@@ -1032,6 +1167,15 @@ class Notices {
 
   /// Does what was asked in a notification, and says there how it went.
   static Future<void> act(Engine e, String what, String chat, String text, DateTime tapped) async {
+    if (ringOf(chat) case final at?) {
+      // Woken for this, we may not have noticed yet that it is due.
+      await e.sweep();
+      for (final m in await e.ringsAt(at)) {
+        await e.answerRing(m.id, later: what == 'later' ? App.snooze : null);
+      }
+      await stopRing(at);
+      return plan(e);
+    }
     final until = _seen(chat, tapped);
     if (what == 'read') {
       if (await readFromNotice(e, chat, until: until) == Acted.done && until == null) await clear(chat);
@@ -1060,8 +1204,8 @@ class Notices {
     await _n.show(id: _id(chat), title: was ?? 'Tacitly', body: body, payload: chat, notificationDetails: NotificationDetails(android: _look(AndroidNotificationCategory.message, silent: true)));
   }
 
-  static List<({int at, bool capsule})>? _planned;
-  static bool? _exact;
+  static List<({int at, bool capsule, bool ring})>? _planned;
+  static Object? _way;
 
   /// Whether Android lets us be on time while closed. Newer phones may let a
   /// reminder wait, nearly as long again as it was set for, unless told otherwise.
@@ -1080,24 +1224,81 @@ class Notices {
   static Future<void> plan(Engine e) async {
     if (!isAndroid) return;
     final next = await e.upcoming();
-    final exact = await punctual();
-    if (exact == _exact && listEquals(next, _planned)) return;
-    _exact = exact;
+    final exact = await punctual(), own = await e.db.get('ringtone') != 'phone';
+    if ((exact, own) == _way && listEquals(next, _planned)) return;
+    _way = (exact, own);
     // Until all of it is in place, the next change tries again.
     _planned = null;
     for (var i = 0; i < 20; i++) {
       await _n.cancel(id: 10 + i);
     }
-    for (final (i, m) in next.indexed) {
+    final mode = exact ? AndroidScheduleMode.exactAllowWhileIdle : AndroidScheduleMode.inexactAllowWhileIdle;
+    // Those that call right now have left the list, but not yet the phone.
+    final calls = {for (final m in next) if (m.ring) m.at}, now = {for (final m in await e.ringing()) m.ring};
+    for (final p in await _n.pendingNotificationRequests()) {
+      if (p.id >= _ringId && !{...calls, ...now}.any((at) => p.id == _idOf(at) || p.id == _missedId(at))) await _n.cancel(id: p.id);
+    }
+    for (final at in calls) {
+      await _n.zonedSchedule(
+        id: _idOf(at), title: _ringTitle, body: _ringBody, payload: 'ring:$at', //
+        // Awake, we are first, and take this one back.
+        scheduledDate: TZDateTime.fromMillisecondsSinceEpoch(UTC, at + 2000), androidScheduleMode: mode,
+        notificationDetails: NotificationDetails(android: _rings(own: own)),
+      );
+      await _n.zonedSchedule(
+        id: _missedId(at), title: 'Tacitly', body: 'You missed a reminder', payload: 'ring:$at', //
+        scheduledDate: TZDateTime.fromMillisecondsSinceEpoch(UTC, at + 2000 + Engine.ringFor.inMilliseconds + 3000), androidScheduleMode: mode,
+        notificationDetails: const NotificationDetails(android: _reminders),
+      );
+    }
+    for (final (i, m) in next.where((m) => !m.ring).indexed) {
       await _n.zonedSchedule(
         id: 10 + i, title: 'Tacitly', body: m.capsule ? 'A time capsule can be opened' : 'You wanted to be reminded of a message', //
         // A little later than ourselves, who can say more if we are running.
         scheduledDate: TZDateTime.fromMillisecondsSinceEpoch(UTC, m.at + 15000),
-        androidScheduleMode: exact ? AndroidScheduleMode.exactAllowWhileIdle : AndroidScheduleMode.inexactAllowWhileIdle,
-        notificationDetails: const NotificationDetails(android: AndroidNotificationDetails('reminders', 'Reminders and time capsules', importance: Importance.high, priority: Priority.high, category: AndroidNotificationCategory.reminder)),
+        androidScheduleMode: mode, notificationDetails: const NotificationDetails(android: _reminders),
       );
     }
     _planned = next;
+  }
+
+  static const _reminders = AndroidNotificationDetails('reminders', 'Reminders and time capsules', importance: Importance.high, priority: Priority.high, category: AndroidNotificationCategory.reminder);
+
+  // Above the ids of all chats. They follow from the moment, so that every copy
+  // of us knows them.
+  static const _ringId = 0x10000000;
+  static int _idOf(int at) => _ringId + (at ~/ 1000) % _ringId;
+  static int _missedId(int at) => _idOf(at) + _ringId;
+  static const _ringTitle = 'A reminder is calling', _ringBody = 'You asked Tacitly to call you now';
+
+  /// Rings like a call until somebody answers. In [front] of our own screen
+  /// there is no banner. Android ties a sound to its channel, so there are four.
+  static AndroidNotificationDetails _rings({required bool own, bool front = false}) => AndroidNotificationDetails(
+    'reminder_calls${own ? '' : '_phone'}${front ? '_open' : ''}', 'Reminders that call${own ? '' : ', with your ringtone'}${front ? ', while Tacitly is open' : ''}',
+    sound: own ? const RawResourceAndroidNotificationSound('tacitly_ring') : const UriAndroidNotificationSound('content://settings/system/ringtone'),
+    audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
+    additionalFlags: Int32List.fromList([4]), // Keep ringing until answered or cancelled.
+    vibrationPattern: Int64List.fromList([0, 900, 700, 900, 700]),
+    actions: const [AndroidNotificationAction('later', 'In 10 minutes'), AndroidNotificationAction('got', 'Got it')],
+    importance: front ? Importance.defaultImportance : Importance.max, priority: front ? Priority.defaultPriority : Priority.max, //
+    category: AndroidNotificationCategory.reminder, visibility: NotificationVisibility.public,
+    fullScreenIntent: !front, ongoing: true, onlyAlertOnce: true, timeoutAfter: Engine.ringFor.inMilliseconds,
+  );
+
+  /// Calls about what is due at [at], unless Android has begun to already.
+  static Future<void> ring(Engine e, int at, {required bool front}) async {
+    if (kIsWeb) return await _off(e) ? null : notice(_ringTitle, _ringBody, tag: 'ring', open: () {}, stay: true);
+    if (!isAndroid) return;
+    if (!(await _n.pendingNotificationRequests()).any((p) => p.id == _idOf(at))) return;
+    await _n.cancel(id: _idOf(at));
+    await _n.show(id: _idOf(at), title: _ringTitle, body: _ringBody, payload: 'ring:$at', notificationDetails: NotificationDetails(android: _rings(own: await e.db.get('ringtone') != 'phone', front: front)));
+  }
+
+  static Future<void> stopRing(int at) async {
+    if (kIsWeb) return unnotice('ring');
+    if (!isAndroid) return;
+    await _n.cancel(id: _idOf(at));
+    await _n.cancel(id: _missedId(at));
   }
 
   /// Not wanted, or already seen in the list of chats.

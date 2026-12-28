@@ -54,7 +54,7 @@ class Agenda extends StatelessWidget {
               else if (m.sealed)
                 row(const Patch(LucideIcons.hourglass, 258), 'Time capsule', 'Opens at ${clock(at)}, ${where(m)}', m)
               else
-                row(const Patch(LucideIcons.bell, 43), m.summary, 'Reminder at ${clock(at)}, ${where(m)}', m),
+                row(Patch(m.ring > 0 ? LucideIcons.phoneIncoming : LucideIcons.bell, 43), m.summary, '${m.ring > 0 ? 'Calls you' : 'Reminder'} at ${clock(at)}, ${where(m)}', m),
           ]),
         if (up.lists.isNotEmpty)
           Group(title: 'Lists with something left', children: [

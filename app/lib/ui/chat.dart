@@ -527,6 +527,7 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
                 Tool('Voice call', LucideIcons.phone, () => ring(c, chat.id, video: false), color: t.ink),
                 Tool('Video call', LucideIcons.video, () => ring(c, chat.id, video: true), color: t.ink),
               ],
+              if (chat.isNotes) Tool('Call me about something', LucideIcons.phoneIncoming, () => callMe(c, chat.id), color: t.ink),
               if (wide && msgs.isNotEmpty) Tool('Search this chat', LucideIcons.search, () => openCommands(c, within: chat), color: t.ink),
               Tool('More', LucideIcons.ellipsisVertical, () => _more(c, chat, msgs), color: t.ink),
             ]),
@@ -887,11 +888,8 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
         case 'star' || 'unstar':
           await e.setStarred([for (final p in all) p.id], pick == 'star');
         case 'remind':
-          final at = await pickMoment(c, 'Remind me', 'Only you will know. The chat is marked as unread then.');
-          if (at == null) return;
-          await e.remind(m.id, at);
-          if (c.mounted) await beOnTime(c);
-          if (c.mounted) toast(c, 'You will be reminded ${dayLabel(at.millisecondsSinceEpoch).toLowerCase()} at ${clock(at.millisecondsSinceEpoch)}');
+          final r = await pickReminder(c, ring: chat.isNotes);
+          if (r != null && c.mounted) await setReminder(c, m.id, r);
         case 'forget':
           await e.remind(m.id, null);
         case 'pick':
@@ -1285,7 +1283,7 @@ class Bubble extends StatelessWidget {
               padding: EdgeInsets.fromLTRB(faces ? _gutter + s12 : s12, s4, s12, 0),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
                 if (m.reminded) Padding(padding: const EdgeInsets.only(right: s4), child: Icon(LucideIcons.bellRing, size: i12, color: Theme.of(context).colorScheme.primary, semanticLabel: 'You wanted to be reminded of this')),
-                if (m.remind > 0) Padding(padding: const EdgeInsets.only(right: s4), child: Icon(LucideIcons.bell, size: i12, color: t.quiet, semanticLabel: 'Reminder at ${clock(m.remind)}')),
+                if (m.remind > 0) Padding(padding: const EdgeInsets.only(right: s4), child: Icon(m.ring > 0 ? LucideIcons.phoneIncoming : LucideIcons.bell, size: i12, color: t.quiet, semanticLabel: '${m.ring > 0 ? 'Calls you' : 'Reminder'} at ${clock(m.remind)}')),
                 if (m.starred || photos.any((p) => p.starred)) Padding(padding: const EdgeInsets.only(right: s4), child: Icon(LucideIcons.star, size: i12, color: t.quiet, semanticLabel: 'Starred')),
                 if (m.quiet) Padding(padding: const EdgeInsets.only(right: s4), child: Icon(LucideIcons.bellOff, size: i12, color: t.quiet, semanticLabel: 'Sent quietly')),
                 if (m.nearby) Padding(padding: const EdgeInsets.only(right: s4), child: Icon(LucideIcons.bluetooth, size: i12, color: t.quiet, semanticLabel: mine ? 'Delivered nearby' : 'Came through phones nearby')),

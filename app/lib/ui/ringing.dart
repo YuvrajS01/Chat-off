@@ -15,28 +15,36 @@ import 'widgets.dart';
 /// What the face of a call is up to.
 enum Being {
   /// We call, but their phone does not ring yet.
-  asleep(3.2, []),
+  asleep(3.2),
 
   /// It rings there. In time with [Tones.dial].
-  awake(4, [0, .18, .36]),
+  awake(12, 3),
 
   /// Busy with somebody else.
-  thinking(4, []),
+  thinking(4),
 
   /// They call us. In time with [Tones.ring].
-  calling(4.2, [0, .16, .32, .64, 1.6, 1.76, 1.92, 2.24]),
+  calling(13.6, 3),
 
   /// Picked up a moment ago.
-  glad(1.4, [0, .3]),
+  glad(1.4),
 
   /// Talking. Now it is about the voice.
-  calm(4, []);
+  calm(4);
 
-  const Being(this.seconds, this.hops);
+  const Being(this.seconds, [this.breaths = 1]);
   final double seconds;
 
-  /// When it jumps.
-  final List<double> hops;
+  /// How often it looks about, and sends out waves, in that time.
+  final int breaths;
+
+  /// When it jumps: with every note of the melody, not with those below it.
+  static final _hops = <Being, List<double>>{
+    awake: [for (final (at, _, loud) in Tones.dial.notes) if (loud >= .5) at],
+    calling: [for (final (at, high, _) in Tones.ring.notes) if (high > 700) at],
+    glad: const [0, .3],
+  };
+  List<double> get hops => _hops[this] ?? const [];
 
   int? get mood => switch (this) { asleep => 6, awake => 0, thinking => 10, calling => 1, glad => 0, calm => null };
 
@@ -152,7 +160,7 @@ class _CallFaceState extends State<CallFace> with SingleTickerProviderStateMixin
     return AnimatedBuilder(
       animation: _a,
       builder: (_, _) {
-        final v = _a.value;
+        final v = _a.value * b.breaths % 1;
         // Looks about while it waits, and blinks.
         final side = b == Being.awake && _startled == null ? sin(v * 2 * pi) * .035 : base.side;
         final eyes = b == Being.awake && _startled == null && v > .9 && v < .935 ? 7 : base.eyes;
@@ -195,9 +203,13 @@ class _CallFaceState extends State<CallFace> with SingleTickerProviderStateMixin
   if (b == Being.asleep) return (0, -sin(v * 2 * pi) * .012);
   final t = v * b.seconds;
   var up = 0.0, wide = 0.0;
+  var before = -1.0;
   for (final h in b.hops) {
+    // Highest where a phrase begins.
+    final high = h - before > .5 ? 1 : .7;
+    before = h;
     final u = (t - h) / .3;
-    if (u > 0 && u < 1) up = max(up, sin(u * pi) * (h == b.hops.first ? 1 : .7));
+    if (u > 0 && u < 1) up = max(up, sin(u * pi) * high);
     if (u > 1 && u < 1.5) wide = max(wide, sin((u - 1) * 2 * pi) * .035);
   }
   return (up, up > .05 ? 0 : wide);
@@ -215,7 +227,7 @@ class _Waves extends CustomPainter {
   void paint(Canvas c, Size s) {
     if (a.value == 0 || !const {Being.awake, Being.calling, Being.glad}.contains(being)) return;
     for (final d in const [0.0, 1 / 3, 2 / 3]) {
-      final v = (a.value + d) % 1, grow = s.width * .42 * Curves.easeOut.transform(v);
+      final v = (a.value * being.breaths + d) % 1, grow = s.width * .42 * Curves.easeOut.transform(v);
       c.drawRRect(
         RRect.fromRectAndRadius((Offset.zero & s).inflate(grow), Radius.circular((group ? s.width * .26 : s.width / 2) + grow)),
         Paint()..color = color.withValues(alpha: .16 * (1 - v) * min(1, v * 8)),
@@ -227,7 +239,32 @@ class _Waves extends CustomPainter {
   bool shouldRepaint(_Waves o) => o.being != being || o.color != color;
 }
 
-/// The two answers to a call that rings, wide enough to hit without looking.
+/// One of two answers beside each other, wide enough to hit without looking.
+class WideKey extends StatelessWidget {
+  const WideKey({super.key, required this.icon, required this.label, required this.color, required this.onTap});
+  final Widget icon;
+  final String label;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Expanded(
+    child: Squish(
+      to: .96,
+      child: FilledButton(
+        onPressed: () {
+          feel();
+          onTap();
+        },
+        style: FilledButton.styleFrom(backgroundColor: color, foregroundColor: Colors.white, minimumSize: const Size(0, 64), padding: const EdgeInsets.symmetric(horizontal: s12), shape: const StadiumBorder()),
+        // Side by side for as long as there is room, then smaller.
+        child: FittedBox(fit: BoxFit.scaleDown, child: Row(mainAxisSize: MainAxisSize.min, children: [icon, const SizedBox(width: s8), Text(label, style: Theme.of(context).textTheme.titleMedium!.copyWith(color: Colors.white, fontWeight: FontWeight.w600))])),
+      ),
+    ),
+  );
+}
+
+/// The two answers to a call that rings.
 class AnswerKeys extends StatefulWidget {
   const AnswerKeys({super.key});
   @override
@@ -255,21 +292,6 @@ class _AnswerKeysState extends State<AnswerKeys> with SingleTickerProviderStateM
     super.dispose();
   }
 
-  Widget _key(BuildContext c, Widget icon, String label, Color color, VoidCallback f) => Expanded(
-    child: Squish(
-      to: .96,
-      child: FilledButton(
-        onPressed: () {
-          feel();
-          f();
-        },
-        style: FilledButton.styleFrom(backgroundColor: color, foregroundColor: Colors.white, minimumSize: const Size(0, 64), padding: const EdgeInsets.symmetric(horizontal: s12), shape: const StadiumBorder()),
-        // Side by side for as long as there is room, then smaller.
-        child: FittedBox(fit: BoxFit.scaleDown, child: Row(mainAxisSize: MainAxisSize.min, children: [icon, const SizedBox(width: s8), Text(label, style: Theme.of(c).textTheme.titleMedium!.copyWith(color: Colors.white, fontWeight: FontWeight.w600))])),
-      ),
-    ),
-  );
-
   @override
   Widget build(BuildContext context) {
     final c = App.i.calls;
@@ -279,17 +301,16 @@ class _AnswerKeysState extends State<AnswerKeys> with SingleTickerProviderStateM
         child: Padding(
           padding: const EdgeInsets.all(s8),
           child: Row(spacing: s8, children: [
-            _key(context, const Icon(LucideIcons.phoneOff, size: i24), 'Decline', Tone.night.stop, c.decline),
-            _key(
-              context,
-              AnimatedBuilder(
+            WideKey(icon: const Icon(LucideIcons.phoneOff, size: i24), label: 'Decline', color: Tone.night.stop, onTap: c.decline),
+            WideKey(
+              icon: AnimatedBuilder(
                 animation: _a, child: Icon(c.video ? LucideIcons.video : LucideIcons.phone, size: i24), //
                 builder: (_, child) {
                   final v = _a.value;
                   return Transform.rotate(angle: v < .45 ? sin(v / .45 * pi * 6) * .22 * (1 - v / .45) : 0, child: child);
                 },
               ),
-              'Answer', callGreen, c.accept,
+              label: 'Answer', color: callGreen, onTap: c.accept,
             ),
           ]),
         ),

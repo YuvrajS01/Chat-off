@@ -299,6 +299,8 @@ class MainActivity : FlutterActivity() {
 
     /// From here on the lock screen covers the app again, as it always should.
     private fun unlocked() {
+        // Still ringing: more of it may show now.
+        if (ringing) system?.invokeMethod("unlocked", null)
         if (!overLock) return
         overLock = false
         showOverLock(false)

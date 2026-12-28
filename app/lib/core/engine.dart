@@ -2729,12 +2729,41 @@ class Engine {
     await _startTimers([id]);
   }
 
-  /// Brings a message up again at [when], or no longer when that is null.
-  Future<void> remind(String id, DateTime? when) => _act(() => _remind(id, when?.millisecondsSinceEpoch));
+  /// Brings a message up again at [when], or no longer when that is null. With
+  /// [ring] it calls, as a person would.
+  Future<void> remind(String id, DateTime? when, {bool ring = false}) => _act(() => _remind(id, when?.millisecondsSinceEpoch, ring: ring));
 
-  Future<void> _remind(String id, int? when) => when == null
-      ? db.run("UPDATE msgs SET body=json_remove(body,'\$.remind','\$.reminded') WHERE id=?", [id])
-      : db.run("UPDATE msgs SET body=json_set(json_remove(body,'\$.reminded'),'\$.remind',?) WHERE id=? AND kind IN $_said", [when, id]);
+  Future<void> _remind(String id, int? when, {bool ring = false}) => when == null
+      ? db.run("UPDATE msgs SET body=json_remove(body,'\$.remind','\$.reminded','\$.ring') WHERE id=?", [id])
+      : db.run("UPDATE msgs SET body=json_set(json_remove(body,'\$.reminded','\$.ring'),'\$.remind',?${ring ? ",'\$.ring',?1" : ''}) WHERE id=?2 AND kind IN $_said", [when, id]);
+
+  /// How long a reminder calls before it gives up.
+  static const ringFor = Duration(seconds: 60);
+
+  /// Whether [m] calls right now.
+  bool ringsNow(Msg m) => m.reminded && m.ring > 0 && m.ring <= now && now - m.ring < ringFor.inMilliseconds;
+
+  /// The reminders that call right now.
+  Future<List<Msg>> ringing() async => [
+    for (final r in await db.all("SELECT * FROM msgs WHERE json_extract(body,'\$.ring')>? ORDER BY json_extract(body,'\$.ring'), ts", [now - ringFor.inMilliseconds]))
+      if (Msg(r) case final m when ringsNow(m)) m,
+  ];
+
+  /// What called, or will call, at [at].
+  Future<List<Msg>> ringsAt(int at) async => [for (final r in await db.all("SELECT * FROM msgs WHERE json_extract(body,'\$.ring')=?", [at])) Msg(r)];
+
+  /// Dealt with: nothing is left of the reminder. With [later], it calls again
+  /// after a while.
+  Future<void> answerRing(String id, {Duration? later}) => _act(() async {
+    final r = await db.one('SELECT chat FROM msgs WHERE id=?', [id]);
+    if (r == null) return;
+    await _remind(id, later == null ? null : now + later.inMilliseconds, ring: true);
+    // It was marked only for this.
+    if (await db.one("SELECT 1 AS x FROM msgs WHERE chat=? AND json_extract(body,'\$.reminded')=1 LIMIT 1", [r['chat']]) == null) await db.run('UPDATE chats SET later=0 WHERE id=? AND later=1', [r['chat']]);
+  });
+
+  /// Nobody answered. From here on it is a reminder like any other.
+  Future<void> missRing(String id) => _act(() => db.run("UPDATE msgs SET body=json_remove(body,'\$.ring') WHERE id=?", [id]));
 
   Future<List<Msg>> _due() async {
     const at = "json_extract(body,'\$.remind')";
@@ -2747,16 +2776,16 @@ class Engine {
   }
 
   /// The next things to tell about by the clock: when, and whether it is a time
-  /// capsule. Nothing about what they say.
-  Future<List<({int at, bool capsule})>> upcoming({int limit = 20}) async {
+  /// capsule or something that calls. Nothing about what they say.
+  Future<List<({int at, bool capsule, bool ring})>> upcoming({int limit = 20}) async {
     const opens = "json_extract(m.body,'\$.opens')", at = "json_extract(body,'\$.remind')";
     final all = [
       for (final r in await db.all(
         """SELECT $opens AS at FROM msgs m LEFT JOIN peers p ON p.uid=m.chat LEFT JOIN chats c ON c.id=m.chat WHERE m.kind='text' AND $opens IS NOT NULL AND $opens>?
            AND json_extract(m.body,'\$.told') IS NULL AND (m.sender<>? OR m.chat=?2) AND coalesce(p.state,'')<>'blocked' AND coalesce(c.muted,0)=0 ORDER BY 1 LIMIT ?""",
         [now, uid, limit],
-      )) (at: (r['at'] as num).toInt(), capsule: true),
-      for (final r in await db.all('SELECT $at AS at FROM msgs WHERE $at IS NOT NULL AND $at>? ORDER BY 1 LIMIT ?', [now, limit])) (at: (r['at'] as num).toInt(), capsule: false),
+      )) (at: (r['at'] as num).toInt(), capsule: true, ring: false),
+      for (final r in await db.all("SELECT $at AS at, json_extract(body,'\$.ring') AS ring FROM msgs WHERE $at IS NOT NULL AND $at>? ORDER BY 1 LIMIT ?", [now, limit])) (at: (r['at'] as num).toInt(), capsule: false, ring: r['ring'] != null),
     ]..sort((a, b) => a.at - b.at);
     return all.take(limit).toList();
   }

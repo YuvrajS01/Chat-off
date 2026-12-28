@@ -157,6 +157,7 @@ The app explains all of this too, under **Settings → How Tacitly works**.
 - **Coming up:** plans, reminders, capsules and unfinished lists from every chat on one page.
 - **Folders** for your chats, kept on your device.
 - **Remind me:** pick a message and a time, and it comes back to you. Only your device knows.
+- **Notes that call you:** tap the phone in Notes to self, say what it is about and when, and your phone rings like for a call. A locked phone does not show what the note says.
 - **Notes to self:** a chat with only you in it, on all your devices.
 - **Storage:** see which chats take up space and free some. Save a chat as plain text.
 

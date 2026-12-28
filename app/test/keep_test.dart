@@ -35,7 +35,7 @@ void main() {
     final at = DateTime.now().add(const Duration(hours: 1));
     await b.remind(id, at);
     expect((await b.message(id))!.remind, at.millisecondsSinceEpoch);
-    expect(await b.upcoming(), [(at: at.millisecondsSinceEpoch, capsule: false)]);
+    expect(await b.upcoming(), [(at: at.millisecondsSinceEpoch, capsule: false, ring: false)]);
     await b.sweep();
     expect(news, isEmpty);
     skew = const Duration(hours: 2);
@@ -53,6 +53,47 @@ void main() {
     await a.deleteForEveryone(id);
     await eventually(() async => (await b.upcoming()).isEmpty, 'deleted');
     expect((await a.message(id))!.remind, 0);
+  });
+
+  test('a reminder can call, again later, and only while its moment lasts', () async {
+    final a = await join(s, 'Asha'), notes = await a.notes();
+    final news = <Msg>[];
+    a.incoming.listen(news.add);
+    final id = await a.sendText(notes, 'Take the cake out'), at = DateTime.now().add(const Duration(minutes: 30));
+    await a.remind(id, at, ring: true);
+    expect(await a.upcoming(), [(at: at.millisecondsSinceEpoch, capsule: false, ring: true)]);
+    expect(await a.ringing(), isEmpty);
+    skew = const Duration(minutes: 30, seconds: 5);
+    await a.sweep();
+    await pumpEventQueue();
+    expect(news.map((m) => (m.id, a.ringsNow(m))), [(id, true)]);
+    expect((await a.ringing()).single.id, id);
+    expect((await a.ringsAt(at.millisecondsSinceEpoch)).single.id, id);
+    // Later.
+    await a.answerRing(id, later: const Duration(minutes: 10));
+    expect(await a.ringing(), isEmpty);
+    expect((await a.chat(notes))!.waiting, false);
+    expect((await a.upcoming()).single.ring, true);
+    // Nobody hears it for too long.
+    skew = const Duration(minutes: 45);
+    await a.sweep();
+    expect(await a.ringing(), isEmpty);
+    expect((await a.message(id))!.reminded, true);
+    await a.missRing(id);
+    expect((await a.message(id))!.ring, 0);
+    expect((await a.chat(notes))!.waiting, true);
+    // Got it.
+    await a.remind(id, DateTime.now().add(const Duration(minutes: 50)), ring: true);
+    skew = const Duration(minutes: 50, seconds: 5);
+    await a.sweep();
+    await a.answerRing(id);
+    final m = (await a.message(id))!;
+    expect((m.ring, m.remind, m.reminded), (0, 0, false));
+    expect(await a.upcoming(), isEmpty);
+    // An ordinary one in its place does not call.
+    await a.remind(id, DateTime.now().add(const Duration(hours: 2)), ring: true);
+    await a.remind(id, DateTime.now().add(const Duration(hours: 3)));
+    expect((await a.upcoming()).single.ring, false);
   });
 
   test('search leaves out the chats it is told to', () async {

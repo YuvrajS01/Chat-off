@@ -10,13 +10,26 @@ enum Tones {
   /// While their phone is being looked for. A quiet pulse, not a promise.
   seek(2.4, [(0, 392, .2), (.18, 392, .13)], loop: true),
 
-  /// Their phone rings.
-  dial(4, [(0, 392, .5), (.18, 523.3, .55), (.36, 659.3, .6), (.36, 261.6, .2), (1.08, 587.3, .34), (1.26, 523.3, .3)], loop: true),
+  /// Their phone rings. A question asked three times, a little differently,
+  /// with room to breathe after each.
+  dial(12, [
+    (0, 392, .5), (.18, 523.3, .55), (.36, 659.3, .6), (.36, 261.6, .2), (1.08, 587.3, .34), (1.26, 523.3, .3), //
+    (4, 440, .5), (4.18, 523.3, .55), (4.36, 698.5, .6), (4.36, 349.2, .2), (5.08, 659.3, .34), (5.26, 587.3, .3),
+    (8, 392, .5), (8.18, 493.9, .55), (8.36, 587.3, .6), (8.36, 293.7, .2), (9.08, 659.3, .34), (9.26, 587.3, .3),
+  ], loop: true),
 
-  /// Someone calls. Phones play it from a file, see tool/ringtone.dart.
-  ring(4.2, [
+  /// Someone calls. A small song: it sets out, wanders off and comes home,
+  /// then rests before it starts over. Phones play it from a file, see
+  /// tool/ringtone.dart.
+  ring(13.6, [
     (0, 784, .8), (.16, 1046.5, .85), (.32, 1318.5, .9), (.64, 1046.5, .7), (0, 261.6, .5), (.64, 392, .4), //
     (1.6, 784, .8), (1.76, 1046.5, .85), (1.92, 1568, .9), (2.24, 1318.5, .75), (1.6, 349.2, .5), (2.24, 392, .4),
+    (3.2, 880, .8), (3.36, 1046.5, .85), (3.52, 1318.5, .9), (3.84, 1174.7, .75), (4.16, 1046.5, .65), (3.2, 220, .5), (3.84, 329.6, .4),
+    (4.8, 784, .8), (4.96, 987.8, .85), (5.12, 1174.7, .9), (5.6, 987.8, .65), (4.8, 196, .5), (5.44, 293.7, .4),
+    (6.4, 1046.5, .8), (6.56, 1318.5, .85), (6.72, 1568, .9), (7.04, 1318.5, .7), (6.4, 261.6, .5), (7.04, 392, .4),
+    (8, 880, .8), (8.16, 1046.5, .85), (8.32, 1396.9, .9), (8.64, 1318.5, .75), (8.96, 1046.5, .65), (8, 174.6, .5), (8.64, 349.2, .4),
+    (9.6, 1174.7, .8), (9.76, 1318.5, .8), (9.92, 1174.7, .8), (10.24, 987.8, .7), (9.6, 196, .5), (10.24, 392, .4),
+    (11.2, 1046.5, .75), (11.2, 659.3, .25), (11.2, 261.6, .35), (11.52, 784, .55), (11.84, 1046.5, .5),
   ], loop: true),
 
   /// Someone else calls while we talk. Quiet, as it is right at the ear.
@@ -45,7 +58,9 @@ enum Tones {
   Uint8List _make() {
     final n = (seconds * rate).round(), mix = Float64List(n);
     for (final (at, high, loud) in notes) {
-      for (var i = (at * rate).round(), k = 0; i < n; i++, k++) {
+      // After this long there is nothing left of it to hear.
+      final last = min(n, ((at + 2.5) * rate).round());
+      for (var i = (at * rate).round(), k = 0; i < last; i++, k++) {
         final t = k / rate, w = 2 * pi * high * t;
         // Struck like a bar of wood over a hollow: the bright part dies away
         // first, and two that are not quite in tune make it warm.

@@ -32,6 +32,7 @@ import 'package:tacitly/ui/onboarding.dart';
 import 'package:tacitly/ui/phrases.dart';
 import 'package:tacitly/ui/ringing.dart';
 import 'package:tacitly/ui/plan.dart';
+import 'package:tacitly/ui/reminding.dart';
 import 'package:tacitly/ui/poll.dart';
 import 'package:tacitly/ui/safe.dart';
 import 'package:tacitly/ui/settings.dart';
@@ -221,6 +222,7 @@ void main() {
         final group = await a.createGroup('Everyone who is coming to the lake', [to]);
         await a.sendText(group, 'Hello all');
         await eventually(() async => (await a.messages(to)).any((m) => m.text == 'Yes!'), 'an answer');
+        final note = await a.sendText(await a.notes(), 'Take the cake out of the oven, and let it cool before the icing goes on'), noted = (await a.message(note))!;
         final chat = (await a.chat(to))!, many = (await a.chat(group))!, spent = (await a.message(costs))!, names = {a.uid: 'Asha', to: 'Bartholomew'};
         pages = {
           'Home': () => const Home(), 'Chat': () => ChatScreen(to), 'Group': () => ChatScreen(group), 'Settings': () => const Settings(), 'Privacy': () => const PrivacyPage(), //
@@ -234,6 +236,15 @@ void main() {
           'Update': () => UpdatePage(look: (_) async => (newer: true, offer: const Offer(version: '99.0', abi: 'arm64-v8a', size: 35000000, sha256: '', notes: ['Answer right from a notification', 'Calls ring with a face and larger buttons']))),
           'No update': () => UpdatePage(look: (_) async => (newer: false, offer: null)),
           'Ringing': () => during(CallPhase.ringing, to), 'Calling': () => during(CallPhase.calling, to), 'Group call': () => during(CallPhase.calling, group),
+          'Reminding': () {
+            App.i.calls.phase = CallPhase.idle;
+            App.i.reminding.value = noted;
+            return const RemindingScreen();
+          },
+          'Notes': () {
+            App.i.reminding.value = null;
+            return ChatScreen(a.uid);
+          },
         };
         expect(many.isGroup, isTrue);
       });
