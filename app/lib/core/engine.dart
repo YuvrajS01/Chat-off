@@ -17,6 +17,7 @@ import 'marks.dart';
 import 'mesh.dart';
 import 'models.dart';
 import 'relay.dart';
+import 'room.dart';
 
 abstract class FileStore {
   Future<void> write(String id, Uint8List data);
@@ -105,10 +106,14 @@ class Engine {
   MeshRouter? _mesh;
   set mesh(MeshRouter? m) {
     _mesh?.onPassed = _mesh?.onErrand = null;
+    _mesh?.onHere = _mesh?.onRoom = null;
     _mesh = m;
-    if (m == null) return;
+    _sightings.clear();
+    if (m == null) return leaveRoom();
     m.onPassed = _handed;
     m.onErrand = () => _errandsIn(const Duration(seconds: 1));
+    m.onHere = _spotted;
+    m.onRoom = (b) => unawaited(room?.take(b));
     _errandsIn(const Duration(seconds: 1));
     unawaited(_reoffer(all: true));
     unawaited(_missing().catchError((_) {}));
@@ -787,6 +792,108 @@ class Engine {
     _changed();
   }).catchError((_) {}));
 
+  // ------------------------------------------------------------- who is near
+
+  /// Each of us has a key that contacts get if they may see when we are near.
+  /// Every ten minutes it makes another token, which says nothing to anyone else.
+  static Uint8List _nearToken(String key, int slot) => sha256(utf8.encode('tacitly-near-v1|$key|$slot')).sublist(0, 16);
+
+  final _sightings = <String, int>{};
+  Map<String, String> _tokens = const {};
+  int _tokenSlot = -1;
+
+  /// Contacts whose phone is close to ours right now.
+  Set<String> get closeBy => {for (final e in _sightings.entries) if (now - e.value < 5 * 60000) e.key};
+
+  Future<bool> get showsNear async => await db.get('near_key') != null;
+
+  /// Lets contacts see when we are near, or no longer. Turning it off makes the
+  /// key they have worthless.
+  Future<void> setShowsNear(bool on) async {
+    await _act(() async {
+      final k = on ? newId() : null;
+      await db.set('near_key', k);
+      if (k != null) await _spreadNearKey(k);
+    });
+    await _sayHere();
+  }
+
+  Future<void> _spreadNearKey(String k, {String except = ''}) async {
+    for (final p in await db.all("SELECT uid FROM peers WHERE state='contact' AND uid<>?", [except])) {
+      await _job(p['uid'] as String, {'t': 'near_key', 'k': k});
+    }
+  }
+
+  Future<void> _giveNearKey(String to) async {
+    if (await db.get('near_key') case final k?) await _job(to, {'t': 'near_key', 'k': k});
+  }
+
+  Future<void> _keepNearKey(String from, Object? k) async {
+    final all = await db.getJson('near_keys');
+    isId(k) ? all[from] = k : all.remove(from);
+    await db.set('near_keys', jsonEncode(all));
+    _tokenSlot = -1;
+  }
+
+  Future<void> _sayHere() async {
+    final k = await db.get('near_key'), mesh = _mesh;
+    if (k != null && mesh != null && mesh.neighbours > 0) mesh.here(_nearToken(k, now ~/ 600000));
+  }
+
+  void _spotted(Uint8List body) => unawaited(() async {
+    if (body.length != 48) return;
+    final slot = now ~/ 600000;
+    if (slot != _tokenSlot) {
+      final keys = await db.getJson('near_keys');
+      final ok = {for (final p in await db.all("SELECT uid FROM peers WHERE state='contact'")) p['uid']};
+      _tokens = {for (final e in keys.entries) if (ok.contains(e.key)) for (final s in [slot - 1, slot, slot + 1]) b64(_nearToken('${e.value}', s)): e.key};
+      _tokenSlot = slot;
+    }
+    final who = _tokens[b64(Uint8List.sublistView(body, 0, 16))];
+    if (who == null) return;
+    final fresh = !closeBy.contains(who);
+    _sightings[who] = now;
+    if (fresh) _changed();
+  }().catchError((_) {}));
+
+  /// A new phone has come into reach.
+  void met() => unawaited(Future.wait([_sayHere(), if (room case final r?) r.hello()]).catchError((_) => const <void>[]));
+
+  // ------------------------------------------------------------ rooms nearby
+
+  /// The room we are in. It ends with us leaving, or with nearby mode.
+  Room? room;
+
+  /// Rooms that contacts asked us into, until the app is closed.
+  final roomInvites = <String, RoomKey>{};
+
+  Future<Room> enterRoom(RoomKey k) async {
+    if (_mesh == null) throw const FormatException('Turn on Nearby mode first.');
+    leaveRoom();
+    final r = room = Room(k, name, await Room.newMe(), (b, {required first}) => _mesh?.inRoom(b, first: first), () => now, _changed);
+    await r.hello();
+    _changed();
+    return r;
+  }
+
+  void leaveRoom() {
+    final r = room;
+    if (r == null) return;
+    room = null;
+    unawaited(r.bye().catchError((_) {}));
+    r.close();
+    _changed();
+  }
+
+  /// Asks contacts into our room, wherever they are.
+  Future<void> inviteToRoom(List<String> uids) => _act(() async {
+    final r = room;
+    if (r == null) return;
+    for (final u in uids) {
+      await _job(u, {'t': 'room', 'c': r.invite.code, 'at': now}, expires: now + 5 * 60000);
+    }
+  });
+
   // ------------------------------------------------------ files between phones
 
   /// Carries files straight to a phone nearby. Null where that is not possible.
@@ -855,6 +962,8 @@ class Engine {
     if (direct == null || !again && _wanted.containsKey(id) || _wanted.length > 200) return;
     _wanted[id] = (tries: _wanted[id]?.tries ?? 0, next: max(now, (_wanted[id]?.next ?? 0) - 30000));
     unawaited(_wantNext());
+    if (_beats % 24 == 0) unawaited(_sayHere());
+    if (_beats % 24 == 12) unawaited(room?.hello());
   }
 
   /// What did not come before the app was closed.
@@ -1080,6 +1189,17 @@ class Engine {
     unawaited(_errands());
   });
 
+  /// Bytes that others may use of our connection in an hour. A phone nearby could
+  /// otherwise spend all our data with nonsense.
+  static int allowance = 10 << 20;
+  int _spentIn = 0, _spent = 0;
+  bool _afford(int bytes) {
+    final h = now ~/ 3600000;
+    if (h != _spentIn) _spent = 0;
+    _spentIn = h;
+    return (_spent += bytes) <= allowance;
+  }
+
   bool _onErrand = false;
   Relay? _cannot; // An older server, which does not know these requests.
 
@@ -1092,15 +1212,15 @@ class Engine {
     try {
       while (true) {
         final up = mesh.errands(50);
-        if (up.isEmpty) break;
+        if (up.isEmpty || !_afford(up.fold(0, (n, e) => n + e.body.length))) break;
         await r.request({'t': 'carry', 'to': [for (final e in up) {'d': e.to, 'b': e.body}]});
         mesh.done([for (final e in up) e.id]);
       }
       final tickets = mesh.tickets;
-      if (tickets.isNotEmpty && mesh.neighbours > 0) {
+      if (tickets.isNotEmpty && mesh.neighbours > 0 && _afford(1000)) {
         final got = await r.request({'t': 'fetch', 'tickets': tickets});
         for (final m in got['to'] as List? ?? const []) {
-          mesh.pass(m['d'] as String, m['b'] as String);
+          if (_afford((m['b'] as String).length)) mesh.pass(m['d'] as String, m['b'] as String);
         }
       }
     } on RelayError catch (e) {
@@ -1365,6 +1485,7 @@ class Engine {
           await _job(from, {'t': 'hello_ok', 'n': name});
           await _givePhoto(from, uid);
           await _giveAbout(from);
+        await _giveNearKey(from);
           await _syncPeer(from);
         }
       case 'hello_ok':
@@ -1373,6 +1494,7 @@ class Engine {
         await _callsThemselves(from, m['n']);
         await _givePhoto(from, uid);
         await _giveAbout(from);
+        await _giveNearKey(from);
         await _syncPeer(from);
       case 'profile':
         await _callsThemselves(from, m['n']);
@@ -1405,6 +1527,14 @@ class Engine {
           if (known && msg.kind == 'file' && !msg.once && (msg.body['size'] as int? ?? 0) <= 10 << 20) {
             after.add(() => msg.body['blob'] == null ? _want(msg.id) : _fetchSoon(msg));
           }
+        }
+      case 'near_key':
+        if (state == 'contact') await _keepNearKey(from, m['k']);
+      case 'room':
+        final r = RoomKey.parse(m['c']);
+        if (state == 'contact' && r != null && _recent(m)) {
+          roomInvites[from] = r;
+          after.add(_changed);
         }
       case 'want':
         if (mesh && _recent(m) && isId(m['id'])) after.add(() => unawaited(_serve(from, dev, m).catchError((_) {})));
@@ -1586,7 +1716,7 @@ class Engine {
         ]);
 
   /// Everything people can say, as opposed to notes the app makes itself.
-  static const _said = "('text','file','poll','ask','game','luck','list','plan','face','costs','word','card')";
+  static const _said = "('text','file','poll','ask','game','luck','list','plan','face','costs','word','card','safe')";
 
   /// A vote in a poll, or all of someone's moves in a game so far.
   Future<void> _vote(String id, String who, Object? picks) async {
@@ -2046,6 +2176,13 @@ class Engine {
     if (on && was != 'blocked') await db.set('was:$u', was);
     await _setPeer(u, state: on ? 'blocked' : await db.get('was:$u') ?? 'contact');
     if (on) await db.run('DELETE FROM jobs WHERE uid=?', [u]);
+    // They must not see any longer when we are near, so the others get a new key.
+    if (on && await db.get('near_key') != null) {
+      final k = newId();
+      await db.set('near_key', k);
+      await _spreadNearKey(k, except: u);
+    }
+    _tokenSlot = -1;
     // They missed whatever we changed meanwhile, such as taking our photo away.
     if (!on && (await peer(u))?.state == 'contact') {
       final m = await _photoMessage(uid);
@@ -2325,6 +2462,16 @@ class Engine {
   /// Rock, paper, scissors. Everyone answers it with [answer].
   Future<String> sendHands(String chat) => _post(chat, 'ask', cleanBody('ask', {'hands': 1}, maxText)!);
 
+  /// Tells people that we are fine, or need help. Goes ahead of everything else.
+  Future<void> checkIn(List<String> chats, {required bool help, String note = '', ({double lat, double lon, int acc})? at, int? battery}) async {
+    final body = cleanBody('safe', {
+      's': help ? 'help' : 'ok', 'text': note, if (at != null) ...{'la': at.lat, 'lo': at.lon, 'acc': at.acc}, 'bat': ?battery, //
+    }, maxText)!;
+    for (final c in chats) {
+      await _post(c, 'safe', body);
+    }
+  }
+
   /// Passes on someone we know, by the name they gave themselves. Whoever gets
   /// it can ask to be added, which is still up to them.
   Future<String> sendPerson(String chat, String who) async {
@@ -2407,7 +2554,7 @@ class Engine {
     for (final u in await _audience(chat)) {
       await db.run('INSERT OR IGNORE INTO receipts VALUES(?,?,0)', [id, u]);
     }
-    await _broadcast(chat, m, msg: id, sync: {'k': 'msg', 'chat': chat, 'm': m}, wake: (m['body'] as Map)['quiet'] == 1 ? '' : 'msg');
+    await _broadcast(chat, m, msg: id, sync: {'k': 'msg', 'chat': chat, 'm': m}, wake: m['kind'] == 'safe' ? 'sos' : (m['body'] as Map)['quiet'] == 1 ? '' : 'msg');
   }
 
   Future<String> sendFile(String chat, Uint8List data, {required String fileName, required String mime, String caption = '', Json extra = const {}, String? reply}) async {

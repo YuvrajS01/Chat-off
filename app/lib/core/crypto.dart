@@ -152,6 +152,33 @@ class FileCipher {
   }
 }
 
+/// Everyone in a room nearby shares one key. Each message is locked with its own,
+/// made from that and a salt, so a fixed nonce is safe here too.
+class RoomCipher {
+  static final _aead = c.AesGcm.with256bits();
+  static Future<c.SecretKey> _key(Uint8List room, List<int> salt) async => c.SecretKey(await hkdf(room, 'tacitly-room-v1', salt: salt));
+
+  static Future<Uint8List> seal(Uint8List room, List<int> plain) async {
+    final salt = randomBytes(16), n = plain.length;
+    // Spaces after the JSON hide the exact length.
+    final box = await _aead.encrypt([...plain, ...List.filled((128 - n % 128) % 128, 32)], secretKey: await _key(room, salt), nonce: Seal._nonce);
+    return Uint8List.fromList([...salt, ...box.cipherText, ...box.mac.bytes]);
+  }
+
+  /// Null when it was locked with another key.
+  static Future<Uint8List?> open(Uint8List room, Uint8List b) async {
+    if (b.length < 33) return null;
+    try {
+      return Uint8List.fromList(await _aead.decrypt(
+        c.SecretBox(b.sublist(16, b.length - 16), nonce: Seal._nonce, mac: c.Mac(b.sublist(b.length - 16))),
+        secretKey: await _key(room, b.sublist(0, 16)),
+      ));
+    } on c.SecretBoxAuthenticationError {
+      return null;
+    }
+  }
+}
+
 /// Password-free encryption for backup files, keyed from the recovery phrase.
 class BackupCipher {
   static final _aead = c.AesGcm.with256bits();

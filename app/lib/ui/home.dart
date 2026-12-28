@@ -15,6 +15,7 @@ import 'calls.dart';
 import 'chat.dart';
 import 'details.dart';
 import 'glass.dart';
+import 'nearby.dart';
 import 'help.dart';
 import 'people.dart';
 import 'reveal.dart';
@@ -771,12 +772,14 @@ class _StatusLineState extends State<_StatusLine> {
             ? null
             : (mesh.on ? 'No internet, $near' : 'No internet. Your messages will send when you are back online.');
         if (text == null) return const SizedBox.shrink();
+        final offline = !online && problem == null && App.i.meshSupported;
         return Padding(
           padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
           child: Semantics(
             liveRegion: true,
             child: Notice(code ? LucideIcons.keyRound : (online && problem == null ? LucideIcons.bluetooth : LucideIcons.cloudOff), text, children: [
               if (code) Padding(padding: const EdgeInsets.only(top: 10), child: FilledButton(style: _small, onPressed: () => _code(c), child: const Text('Enter join code'))),
+              if (offline) Padding(padding: const EdgeInsets.only(top: 10), child: OutlinedButton(style: _small, onPressed: () => go(c, const Nearby()), child: Text(mesh.on ? 'What works nearby' : 'Chat with people nearby'))),
             ]),
           ),
         );

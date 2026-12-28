@@ -3,12 +3,14 @@ import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tacitly/core/checks.dart';
 import 'package:tacitly/core/crypto.dart';
 import 'package:tacitly/core/direct.dart';
 import 'package:tacitly/core/engine.dart';
 import 'package:tacitly/core/mesh.dart';
 import 'package:tacitly/core/models.dart';
 import 'package:tacitly/core/relay.dart';
+import 'package:tacitly/core/room.dart';
 import 'package:tacitly/platform/lan.dart';
 
 import 'harness.dart';
@@ -428,4 +430,132 @@ void main() {
     expect(['192.168.1.4', '10.0.0.9', '172.20.3.4'].every(isLocal), isTrue);
     expect(['8.8.8.8', '127.0.0.1', '192.168.1', '192.168.1.999', '10.evil.com', 'evil.com', '172.32.0.1', 7, null].any(isLocal), isFalse);
   });
+
+  test('an account made without internet can meet people at once', () async {
+    final s = await TestServer.start();
+    addTearDown(s.stop);
+    await s.down();
+    final air = Air(), all = <Engine>[];
+    for (final n in ['Ann', 'Ben']) {
+      final u = newUser();
+      await u.e.open();
+      await u.e.createAccount(displayName: n, srv: s.uri);
+      u.e.mesh = MeshRouter(transport: FakeRadio(air, n), device: u.e.device, deliver: (x) async {
+        await u.e.receive(x, mesh: true);
+        unawaited(u.e.pump());
+      });
+      all.add(u.e);
+    }
+    air.join('Ann', 'Ben');
+    final [a, b] = all;
+    await a.addContact(Invite.parse((await b.invite()).code)!);
+    await a.sendText(b.uid, 'no server has ever seen us');
+    await eventually(() async => (await texts(b, a.uid)).isNotEmpty, 'chatting');
+    await s.up();
+    a.reconnect();
+    b.reconnect();
+    await until(() => a.online && b.online, 'registered');
+    await a.sendText(b.uid, 'now it has');
+    await eventually(() async => (await texts(b, a.uid)).length == 2, 'and it goes on', seconds: 20);
+  }, timeout: const Timeout(Duration(seconds: 60)));
+
+  test('contacts see who is near, and only if that person wants it', () async {
+    final w = await strangers();
+    final c = newUser().e;
+    await c.open();
+    await c.createAccount(displayName: 'Cat', srv: w.s.uri);
+    final heard = <String>[];
+    final rc = MeshRouter(transport: FakeRadio(w.air, 'c'), device: c.device, deliver: (x) => c.receive(x, mesh: true));
+    c.mesh = rc;
+    final was = rc.onHere!;
+    rc.onHere = (b) {
+      heard.add(b64(b.sublist(0, 16)));
+      was(b);
+    };
+    w.air.join('a', 'c');
+    await w.a.addContact(Invite.parse((await w.b.invite()).code)!);
+    await eventually(() async => (await w.b.peer(w.a.uid))?.state == 'contact' && (await w.a.peer(w.b.uid))?.state == 'contact', 'met');
+    w.a.met();
+    await settle();
+    expect(w.b.closeBy, isEmpty);
+    await w.a.setShowsNear(true);
+    await eventually(() async => (await w.b.db.getJson('near_keys')).isNotEmpty, 'the key');
+    w.a.met();
+    await until(() => w.b.closeBy.contains(w.a.uid), 'seen');
+    expect(w.a.closeBy, isEmpty, reason: 'b said nothing');
+    expect(heard, isNotEmpty);
+    expect(c.closeBy, isEmpty, reason: 'a stranger hears it and learns nothing');
+    // The one who was blocked has a key that is no good any more.
+    await w.a.block(w.b.uid);
+    skew = const Duration(minutes: 6);
+    addTearDown(() => skew = Duration.zero);
+    w.a.met();
+    await settle();
+    expect(w.b.closeBy, isEmpty);
+  });
+
+  test('a room is for those who have its key, and leaves nothing behind', () async {
+    final w = await strangers();
+    await expectLater(newUser().e.enterRoom(RoomKey.fresh('x')), throwsFormatException);
+    final a = await w.a.enterRoom(RoomKey.fresh('Camp'));
+    await a.say('before you came');
+    final key = RoomKey.parse(a.invite.code)!;
+    expect(key.name, 'Camp');
+    final outside = await w.b.enterRoom(RoomKey.fresh('Camp'));
+    await a.say('psst');
+    await settle();
+    expect(outside.lines, isEmpty);
+    final b = await w.b.enterRoom(key);
+    await a.say('hi all');
+    await until(() => b.lines.any((l) => l.text == 'hi all' && l.name == 'Ann') && a.others.map((o) => o.name).contains('Ben'), 'in the room');
+    final sound = randomBytes(30000), heard = b.voices.first;
+    expect(await a.speak(sound, 'audio/mp4'), isTrue);
+    expect((await heard.timeout(const Duration(seconds: 5))).sound, sound);
+    expect(await a.speak(randomBytes(70000), 'audio/mp4'), isFalse);
+    // Somebody in the room cannot speak as somebody else.
+    final fake = Room(key, 'Ann', await Room.newMe(), (s, {required first}) => unawaited(b.take(s)), () => w.a.now, () {});
+    await fake.say('I am Ann too');
+    await settle();
+    expect({for (final l in b.lines) if (l.name == 'Ann') l.who}.length, 2, reason: 'told apart by their key');
+    w.b.leaveRoom();
+    await until(() => a.others.isEmpty, 'gone');
+    expect(b.lines, isEmpty);
+    expect(await w.b.db.all('SELECT * FROM msgs'), isEmpty);
+    expect(RoomKey.parse('tacitly:room#e30'), isNull);
+  });
+
+  test('a check-in reaches people nearby, with where we are', () async {
+    final w = await strangers();
+    await w.a.addContact(Invite.parse((await w.b.invite()).code)!);
+    await eventually(() async => (await w.b.peer(w.a.uid))?.state == 'contact' && (await w.a.peer(w.b.uid))?.state == 'contact', 'met');
+    await w.a.checkIn([w.b.uid], help: true, note: 'by the lake', at: (lat: 28.6, lon: 77.2, acc: 12), battery: 41);
+    await eventually(() async => (await w.b.messages(w.a.uid)).any((m) => m.isHelp), 'there');
+    final m = (await w.b.messages(w.a.uid)).firstWhere((m) => m.isHelp);
+    expect(m.body, {'text': 'by the lake', 's': 'help', 'la': 28.6, 'lo': 77.2, 'acc': 12, 'bat': 41});
+    expect(cleanBody('safe', {'s': 'x', 'la': 200, 'lo': 1, 'bat': 900}, 100), {'text': '', 's': 'ok', 'bat': 100});
+  });
+
+  test('nobody nearby can use up our data', () async {
+    Future<int> left(int allowance) async {
+      final was = Engine.allowance;
+      Engine.allowance = allowance;
+      addTearDown(() => Engine.allowance = was);
+      final w = await room({'c'});
+      w.air.nodes['spy'] = FakeRadio(w.air, 'spy')..onLink = ((_, _) {})..onChunk = (_, _) {};
+      w.air.join('c', 'spy');
+      for (var i = 0; i < 80; i++) {
+        final p = Uint8List.fromList([1, 6, ...(ByteData(4)..setUint32(0, DateTime.now().millisecondsSinceEpoch ~/ 60000 + 300)).buffer.asUint8List(), ...randomBytes(8), ...randomBytes(9000)]);
+        w.air.nodes['c']!.onChunk!('spy', Uint8List.fromList([7, ...p]));
+      }
+      await Future<void>.delayed(const Duration(seconds: 3));
+      final n = w.r[w.c]!.errands(500).length;
+      // What the server gave us for others does not go back to it.
+      w.r[w.c]!.pass(b64(randomBytes(8)), b64(randomBytes(64)));
+      expect(w.r[w.c]!.errands(500).length, n);
+      return n;
+    }
+
+    expect(await left(10 << 20), 0, reason: 'normally everything goes');
+    expect(await left(700000), 30, reason: 'fifty fit, and then it is enough for this hour');
+  }, timeout: const Timeout(Duration(seconds: 60)));
 }

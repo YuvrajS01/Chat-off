@@ -33,6 +33,7 @@ import 'glass.dart';
 import 'guess.dart';
 import 'hands.dart';
 import 'person.dart';
+import 'safe.dart';
 import 'phrases.dart';
 import 'home.dart';
 import 'keep.dart';
@@ -458,7 +459,7 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
         final places = {for (final (i, m) in msgs.indexed) _keyOf(m, sets): i};
         final g = chat.group;
         final canCall = canRing(chat);
-        final sub = g != null
+        final usual = g != null
             ? '${g.members.length} ${g.members.length == 1 ? 'member' : 'members'}'
             : chat.isNotes
             ? 'Only on your own devices'
@@ -499,6 +500,7 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
                       Text(chat.title, maxLines: 1, overflow: TextOverflow.ellipsis, style: x.titleMedium!.copyWith(height: 1.2)),
                       Typing(chat.id, builder: (_, who) {
                         if (who.isNotEmpty) return Text('${typingText(who, names, group: chat.isGroup)}…', maxLines: 1, overflow: TextOverflow.ellipsis, style: x.labelSmall!.copyWith(color: t.signal));
+                        final sub = App.i.engine.closeBy.contains(chat.id) ? 'Near you' : usual;
                         if (sub == null && chat.timer == 0) return const SizedBox.shrink();
                         // Darker than usual, as anything may be behind it.
                         return Text([?sub, if (chat.timer > 0) 'disappearing messages'].join(' · '), maxLines: 1, overflow: TextOverflow.ellipsis, style: x.labelSmall!.copyWith(color: Color.lerp(t.quiet, t.ink, .35)));
@@ -1128,7 +1130,7 @@ class Bubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Tone.of(context), x = Theme.of(context).textTheme, wide = isWide(context);
     final fg = mine ? t.onMine : t.ink;
-    final deleted = m.kind == 'deleted', poll = m.kind == 'poll', toy = m.board != null || m.luck != null || m.sealed || const {'ask', 'list', 'plan', 'face', 'costs', 'word', 'card'}.contains(m.kind), card = poll || toy || m.kind == 'file' && !m.isVoice, faces = group && !mine;
+    final deleted = m.kind == 'deleted', poll = m.kind == 'poll', toy = m.board != null || m.luck != null || m.sealed || const {'ask', 'list', 'plan', 'face', 'costs', 'word', 'card', 'safe'}.contains(m.kind), card = poll || toy || m.kind == 'file' && !m.isVoice, faces = group && !mine;
     final large = m.kind == 'text' && !m.sealed && m.reply == null && m.text.trim().characters.length <= 3 && onlyEmoji(m.text);
     final width = Pane.of(context), side = mine ? CrossAxisAlignment.end : CrossAxisAlignment.start;
     final most = (width * .78 - (faces ? _gutter : 0)).clamp(180.0, 520.0);
@@ -1184,6 +1186,8 @@ class Bubble extends StatelessWidget {
             WordCard(m, width: most.clamp(0, 280), names: names, canPlay: canVote)
           else if (m.person != null)
             PersonCard(m, width: most.clamp(0, 280))
+          else if (m.kind == 'safe')
+            SafeCard(m, width: most.clamp(0, 300))
           else if (m.kind == 'ask')
             AskCard(m, width: most.clamp(0, 340), names: names, group: group, canAnswer: canVote)
           else if (m.kind == 'list')

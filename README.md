@@ -50,7 +50,8 @@ and the server. What that does not tell you yet:
   first video call after installing. 0.6.0 has a fix for that, but the fix has not been confirmed on a phone yet.
 - Screen sharing, ringing and calls over the lock screen work on the emulator, with a small test program on the other
   end. Real phones, Bluetooth headsets and iPhones have not been tried.
-- Nearby mode has not been tested between real phones.
+- Nearby mode, and everything else that works without internet, has only been tested with simulated radios. It has not been
+  tried between real phones.
 - No independent expert has checked its security.
 
 If something does not work on your phone, [please say so](../../issues).
@@ -90,7 +91,8 @@ There is no app yet. You can open the web address in Safari, but this has not be
 | **Safety code** | A number that you and a contact can compare to be sure you are really talking to each other. Names can be copied; this cannot. |
 | **Nickname** | Your own name for a contact. Only you see it. |
 | **Linked device** | A browser that uses the same account as your phone. |
-| **Nearby mode** | Sends texts over Bluetooth when there is no internet. |
+| **Nearby mode** | Chats over Bluetooth when there is no internet, and one phone with signal serves the others. |
+| **Without internet** | Add people, send photos and files over Wi-Fi, talk in rooms with hold to talk, check in, and pass the app on. |
 
 The app explains all of this too, under **Settings → How Tacitly works**.
 
@@ -174,7 +176,8 @@ The app explains all of this too, under **Settings → How Tacitly works**.
 
 - **App lock** with your fingerprint, face or screen lock, and a blank preview in the app switcher.
 - **Lock a single chat** the same way. What is in it stays out of notices, search and the list of chats.
-- **Nearby mode** (experimental): texts travel by Bluetooth and hop through other phones with Tacitly.
+- **Nearby mode** (experimental): messages travel by Bluetooth and hop through other phones with Tacitly. One of them having
+  internet is enough to send and collect for all. Photos and files go straight between phones over Wi-Fi.
 
 **On a computer**
 
@@ -264,7 +267,9 @@ A few more things worth knowing:
   keep theirs to themselves.
 - **Reminders** are kept by Android while Tacitly is closed. It learns the time, and not which message or chat.
 - **Nearby mode:** someone within Bluetooth range can tell that your phone uses Tacitly. A patient person with the right
-  equipment could recognise it again later by the locked messages it carries, though not read them.
+  equipment could recognise it again later by the locked messages it carries, though not read them. While “Share internet for
+  messages” is on, the server can tell which accounts were near each other. You can turn that off.
+- **Rooms** are open to everyone who has the code, also to someone who recorded the radio and gets the code later.
 - **Ringing:** the person calling you learns that your phone rings, or that you are on another call. Nobody else does.
 - **Screen sharing** shows everything on the screen you pick, notifications too. On Android, Tacitly itself stays black.
 - **Nobody independent has checked the security of this project.** Version 0.5.0 fixed nine problems found in a review

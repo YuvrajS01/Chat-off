@@ -10,6 +10,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_vodozemac/flutter_vodozemac.dart' as fvod;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 import '../core/crypto.dart';
 import '../core/db.dart';
@@ -267,6 +268,25 @@ class BleTransport extends MeshTransport {
     _sub = null;
     _mtu.clear();
   }
+}
+
+bool get canLocate => Platform.isAndroid;
+
+/// Where this phone is. Asked for only when someone wants to say so.
+Future<({double lat, double lon, int acc})?> whereAmI() async {
+  if (!Platform.isAndroid || !await Permission.locationWhenInUse.request().isGranted) return null;
+  final r = await _system.invokeListMethod<double>('where').catchError((_) => null);
+  return r == null ? null : (lat: r[0], lon: r[1], acc: r[2].round());
+}
+
+Future<int?> batteryLeft() async => Platform.isAndroid ? await _system.invokeMethod<int>('battery').catchError((_) => null) : null;
+
+/// A copy of the installed app under a name people recognise.
+Future<String?> appFile() async {
+  final from = Platform.isAndroid ? await _system.invokeMethod<String>('apk').catchError((_) => null) : null;
+  if (from == null) return null;
+  final to = File(p.join((await getTemporaryDirectory()).path, 'Tacitly.apk'));
+  return (await File(from).copy(to.path)).path;
 }
 
 Direct? lanDirect() => Platform.isAndroid ? LanDirect() : null;

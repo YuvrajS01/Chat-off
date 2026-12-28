@@ -181,6 +181,20 @@ void openInApp(String link) =>
     web.window.location.href = 'intent://i#${link.split('#').last}#Intent;scheme=tacitly;package=io.github.yuvrajs01.tacitly;end';
 
 void onSystem(void Function(String what, Object? value) f) {}
+bool get canLocate => web.window.isSecureContext;
+Future<({double lat, double lon, int acc})?> whereAmI() {
+  final out = Completer<({double lat, double lon, int acc})?>();
+  web.window.navigator.geolocation.getCurrentPosition(
+    ((web.GeolocationPosition p) => out.complete((lat: p.coords.latitude, lon: p.coords.longitude, acc: p.coords.accuracy.round()))).toJS,
+    ((web.GeolocationPositionError _) => out.complete(null)).toJS,
+    web.PositionOptions(enableHighAccuracy: true, timeout: 20000, maximumAge: 60000),
+  );
+  return out.future;
+}
+
+Future<int?> batteryLeft() async => null;
+Future<String?> appFile() async => null;
+
 Direct? lanDirect() => null;
 Future<void> checkDirect(Direct? d) async {}
 MeshTransport? bleTransport() => null;

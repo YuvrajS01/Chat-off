@@ -93,6 +93,14 @@ Map<String, dynamic>? cleanBody(Object? kind, Object? body, int maxText) {
   }
   // Not called text, so that no list, quote or search gives it away.
   if (kind == 'word') return isWord(body['word']) ? {'text': '', 'word': body['word']} : null;
+  if (kind == 'safe') {
+    final la = body['la'], lo = body['lo'], there = la is num && lo is num && la.abs() <= 90 && lo.abs() <= 180, note = cleanLine(body['text'], 200);
+    return {
+      'text': note, 's': body['s'] == 'help' ? 'help' : 'ok', //
+      if (there) ...{'la': la.toDouble(), 'lo': lo.toDouble(), 'acc': intIn(body['acc'], 0, 100000)},
+      if (body['bat'] != null) 'bat': intIn(body['bat'], 0, 100),
+    };
+  }
   if (kind == 'card') {
     final n = cleanName(body['name']);
     return !isKey(body['who']) || n.isEmpty ? null : {'text': '', 'who': body['who'], 'name': n};

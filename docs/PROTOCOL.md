@@ -139,7 +139,7 @@ Packet: `version(1) hops(1) expiry-minute(4) destination(8) sealed-message`. At 
   seconds, or at once to people heard over the mesh in the last half hour.
 - **Passing on:** a phone with internet hands what it hears to its relay (`carry`: destination hint and sealed message, 50 at a time,
   300 a minute). The relay looks for the hint among its own devices, of yesterday, today and tomorrow. Its answer is always the same,
-  so it does not tell who has an account. A message that several phones bring is queued once.
+  so it does not tell who has an account. The app spends at most 10 MB an hour on others. A message that several phones bring is queued once.
 - **Collecting:** a phone without internet sends a ticket: `hint(8) expiry-minute(4) signature(64)` over
   `tacitly-fetch-v1|<hint>|<minute>`, good for at most 15 minutes, to a destination that is the same for everyone. Phones with internet show it
   to the relay (`fetch`), which checks the signature with the device's key and returns up to 20 waiting messages of at most 12 KB.
@@ -148,7 +148,20 @@ Packet: `version(1) hops(1) expiry-minute(4) destination(8) sealed-message`. At 
 - Both tell the relay which account passed something on, and so that two accounts were near each other. “Share internet for
   messages” turns both off.
 - Bluetooth LE service `7a1c0de5-0001-4c1e-9a5e-7ac171ee0001`. Phones advertise a random number that changes every 15 minutes.
-- It works between devices that have already exchanged a message online, because the first contact needs a one-time key from the relay.
+- **Meeting without internet:** the code on a phone's screen also holds its device id and seal key (`d`, `x`); links that are sent
+  around do not. The phone that scans it seals a card to it: signed device list, the token of the invite, and a signature by its device over
+  `tacitly-meet-v1|<user>|<device>|<token>|<key>`. Whoever has the right token gets such a card back with a fresh one-time key, signed as
+  usual. From there on it is an ordinary session. Cards are type 8 in the sealed envelope. At most five a minute are answered.
+- **Files:** a file written without internet is announced with `near:1` instead of a blob id. The receiver sends `want` with its private
+  addresses; the sender answers `here` (address, port, a random key, and the name and password of a Wi-Fi Direct group when there is no
+  shared network) or `part`, up to 30 pieces of 5.5 KB. What travels is the encrypted file, checked against its hash. Only people in
+  the chat get an answer, only private IPv4 addresses are tried, and requests older than five minutes count for nothing. These
+  messages go by radio alone. When the sender is online again the same message follows with its blob id.
+- **Being near:** whoever wants to be seen gives contacts a random key. Every two minutes and on meeting a phone goes out
+  `SHA-256(tacitly-near-v1|key|ten-minute slot)`, first 16 bytes, with 32 random ones, over two or three hops. Blocking someone changes the key.
+- **Rooms:** all rooms share one destination. Messages are AES-256-GCM under a key from the room's 128-bit key and a salt, and signed
+  with an Ed25519 key made for this one stay, so people cannot speak as each other. The room's key is in its code. There is no forward
+  secrecy: whoever recorded the radio and gets the code later can read what was said. Phones carry room messages for up to 35 minutes.
 
 ## Calls
 WebRTC (DTLS-SRTP), up to four people, everyone connected to everyone. Offers, answers and candidates are ordinary encrypted messages.

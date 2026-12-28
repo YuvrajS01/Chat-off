@@ -516,8 +516,9 @@ class App with WidgetsBindingObserver {
     _coverAgain();
   }
 
-  /// Naming someone in a group gets through even when they muted it.
-  static bool _hushed(Chat c, Msg m, String us) => !m.reminded && (m.quiet || c.muted && !(c.isGroup && m.mentions.containsValue(us)));
+  /// Naming someone in a group gets through even when they muted it, and so
+  /// does asking for help.
+  static bool _hushed(Chat c, Msg m, String us) => !m.reminded && !(m.isHelp && !c.isGroup) && (m.quiet || c.muted && !(c.isGroup && m.mentions.containsValue(us)));
 
   Future<void> _notify(Msg m) async {
     if (_visible && openChat == m.chat) return;
@@ -612,6 +613,7 @@ class App with WidgetsBindingObserver {
     });
     m.onChange = () {
       if (_mesh != m) return;
+      if (m.neighbours > meshState.value.near) engine.met();
       meshState.value = (on: true, near: m.neighbours, problem: null);
       unawaited(engine.pump());
     };

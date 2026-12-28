@@ -144,6 +144,27 @@ class MeshRouter {
     _forward(p, maxHops, first: first);
   }
 
+  // ------------------------------------------------- for whoever can read it
+
+  static final _hereTo = sha256(utf8.encode('tacitly-here-v1')).sublist(0, 8);
+  static final _roomTo = sha256(utf8.encode('tacitly-nearby-room-v1')).sublist(0, 8);
+
+  /// Signs of contacts being near, and what is said in rooms. Everyone nearby
+  /// gets all of them, and only those who have the key can make anything of it.
+  void Function(Uint8List body)? onHere, onRoom;
+
+  /// Says that we are here. Goes no further than two or three phones, and is
+  /// not carried around: it is only true right now.
+  void here(Uint8List token) {
+    final p = _Packet(2 + _lot.nextInt(2), _minute + 6, _hereTo, Uint8List.fromList([...token, ...List.generate(32, (_) => _lot.nextInt(256))]));
+    _seen[p.id] = (ttl: p.ttl, expiry: p.expiry);
+    _forward(p, p.ttl);
+  }
+
+  void inRoom(Uint8List body, {bool first = false}) {
+    if (fits(body.length)) _offer(_Packet(maxHops, _minute + 25 + _lot.nextInt(10), _roomTo, body), first: first);
+  }
+
   // ---------------------------------------------------- errands for neighbours
 
   /// Where tickets go. They are for whoever has internet.
@@ -188,6 +209,8 @@ class MeshRouter {
   }
 
   void _errand(_Packet p) {
+    if (_same(p.dest, _hereTo)) return onHere?.call(p.body);
+    if (_same(p.dest, _roomTo)) return onRoom?.call(p.body);
     if (_same(p.dest, _ticketTo)) {
       if (p.body.length != 76) return;
       final until = ByteData.sublistView(p.body).getUint32(8);

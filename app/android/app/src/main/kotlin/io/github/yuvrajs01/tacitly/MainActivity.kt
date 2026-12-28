@@ -1,5 +1,6 @@
 package io.github.yuvrajs01.tacitly
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.KeyguardManager
 import android.app.PendingIntent
@@ -16,10 +17,15 @@ import android.content.res.Configuration
 import android.graphics.drawable.Icon
 import android.hardware.display.DisplayManager
 import android.view.Display
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.os.BatteryManager
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.PersistableBundle
@@ -119,6 +125,42 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    /// The best place known within 25 seconds. Asked straight from the phone, so
+    /// no other company's service is involved.
+    @SuppressLint("MissingPermission") // Asked for before.
+    private fun where(found: (Location?) -> Unit) {
+        val m = getSystemService(LocationManager::class.java)
+        val from = m.getProviders(true).filter { it != LocationManager.PASSIVE_PROVIDER }
+        val old = from.mapNotNull { try { m.getLastKnownLocation(it) } catch (_: SecurityException) { null } }
+            .filter { SystemClock.elapsedRealtimeNanos() - it.elapsedRealtimeNanos < 600_000_000_000 }.minByOrNull { it.accuracy }
+        val main = Handler(Looper.getMainLooper())
+        var best: Location? = old
+        var done = false
+        lateinit var listen: LocationListener
+        fun end() {
+            if (done) return
+            done = true
+            m.removeUpdates(listen)
+            found(best)
+        }
+        listen = object : LocationListener {
+            override fun onLocationChanged(l: Location) {
+                if (best == null || l.accuracy <= best!!.accuracy || best === old) best = l
+                if (l.accuracy < 50) end()
+            }
+            override fun onProviderDisabled(p: String) {}
+            override fun onProviderEnabled(p: String) {}
+            @Deprecated("Needed before Android 11") override fun onStatusChanged(p: String?, s: Int, e: Bundle?) {}
+        }
+        try {
+            if (from.isEmpty()) return end()
+            for (p in from) m.requestLocationUpdates(p, 500, 0f, listen, Looper.getMainLooper())
+            main.postDelayed({ end() }, 25_000)
+        } catch (_: SecurityException) {
+            end()
+        }
+    }
+
     private fun screen(on: Boolean, result: MethodChannel.Result) {
         val manager = getSystemService(DisplayManager::class.java)
         manager.unregisterDisplayListener(displays)
@@ -151,6 +193,9 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 "locked" -> result.success(locked())
+                "where" -> where { l -> result.success(l?.let { listOf(it.latitude, it.longitude, it.accuracy.toDouble()) }) }
+                "battery" -> result.success(getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 0..100 })
+                "apk" -> result.success(applicationInfo.sourceDir.takeIf { applicationInfo.splitSourceDirs.isNullOrEmpty() })
                 // Lets an incoming call show over the lock screen, only while it rings.
                 "overLockScreen" -> {
                     ringing = call.arguments as Boolean

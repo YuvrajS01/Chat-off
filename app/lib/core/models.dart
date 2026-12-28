@@ -279,6 +279,8 @@ class Msg {
 
   /// Sent without a sound.
   bool get quiet => body['quiet'] == 1;
+  /// Somebody asks for help.
+  bool get isHelp => kind == 'safe' && body['s'] == 'help';
   bool get isImage => kind == 'file' && !once && (body['mime'] as String? ?? '').startsWith('image/');
   bool get isVoice => kind == 'file' && body['voice'] == 1;
   bool get forwarded => body['fwd'] == 1;
@@ -299,6 +301,7 @@ class Msg {
     'ask' => isHands ? text : 'Question: $text',
     'word' => 'Guess my word',
     'card' => 'Contact: ${body['name']}',
+    'safe' => '${isHelp ? 'I need help' : 'I’m safe'}${text.isEmpty ? '' : ': $text'}',
     'list' => 'List: $text',
     'plan' => 'Plan: $text',
     'costs' => 'Costs: $text',

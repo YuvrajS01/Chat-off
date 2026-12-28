@@ -267,7 +267,10 @@ class _CreateState extends State<Create> {
     super.dispose();
   }
 
-  Future<void> _go() async {
+  /// Makes the account here now and tells the server about it later.
+  bool _away = false;
+
+  Future<void> _go({bool later = false}) async {
     if (_busy) return;
     final srv = parseRelay(_relay.text);
     if (srv == null) {
@@ -283,7 +286,7 @@ class _CreateState extends State<Create> {
       _busy = true;
       _error = null;
     });
-    if (!widget.restore) {
+    if (!widget.restore && !later) {
       final code = _code.text.trim(), no = await App.i.engine.checkJoin(srv, code);
       if (!mounted) return;
       if (no == 'code') {
@@ -295,6 +298,7 @@ class _CreateState extends State<Create> {
         return setState(() {
           _busy = false;
           _needsCode |= no == 'code';
+          _away = no == 'offline' && App.i.meshSupported;
           _error = switch (no) {
             'code' => code.isEmpty ? 'Enter the join code you were given.' : 'That join code is not right. Check it with the person who gave it to you.',
             'rate' => 'Too many wrong codes. Wait an hour, then try again.',
@@ -360,6 +364,12 @@ class _CreateState extends State<Create> {
       if (_error != null) Padding(padding: const EdgeInsets.only(top: 16), child: Text(_error!, style: x.bodyMedium!.copyWith(color: t.danger))),
       const SizedBox(height: 24),
       FilledButton(onPressed: _busy ? null : _go, child: Text(_busy ? 'Setting up…' : (widget.restore ? 'Restore' : 'Create account'))),
+      if (_away) ...[
+        const SizedBox(height: 10),
+        OutlinedButton(onPressed: _busy ? null : () => _go(later: true), child: const Text('Start without internet')),
+        const SizedBox(height: 8),
+        Text('You can chat with people nearby right away. The rest starts once you are online, where you may need a join code.', textAlign: TextAlign.center, style: x.bodySmall!.copyWith(color: t.quiet)),
+      ],
       if (!_advanced) TextButton(onPressed: () => setState(() => _advanced = true), style: TextButton.styleFrom(foregroundColor: t.quiet), child: const Text('Use a different server')),
     ]);
   }

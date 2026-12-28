@@ -85,10 +85,19 @@ class _HelpState extends State<Help> {
       (LucideIcons.palette, 'Can one chat look different?', 'Yes. Open it, tap ⋮, then “Look of this chat”. Give it a colour, a pattern or a photo of your own as its background. The photo stays on this device, and only you see it.'),
       (LucideIcons.chartColumn, 'Who counts our messages?', 'Only your own device. “In numbers”, under ⋮, adds up what is stored on it and sends nothing anywhere.'),
     ]),
+    ('Without internet', [
+      (LucideIcons.bluetooth, 'Can I chat without internet?', 'On Android, yes. Open Settings, then “Nearby”, and turn on Nearby mode. Messages travel by Bluetooth, and other phones with Tacitly pass them along, locked, for up to six hours. If one of them has internet, it sends and collects for the others too. All of this is still young, so do not rely on it for anything serious yet.'),
+      (LucideIcons.userPlus, 'Can I add someone without internet?', 'Yes, if you are together. Both turn on Nearby mode, then one scans the code on the other’s “Add someone” page.'),
+      (LucideIcons.image, 'Do photos and voice messages work too?', 'Voice messages and small files travel by Bluetooth. Photos and larger files need the two of you close to each other: in the same Wi-Fi or hotspot, or your phones make a small Wi-Fi network of their own.'),
+      (LucideIcons.radio, 'What is a room?', 'A chat for whoever is close, contact or not. You get in by scanning its code. Hold the button to talk, and the others hear it once you let go. Nothing is stored, and it is gone when you leave. Everyone who has the code can read along.'),
+      (LucideIcons.radar, 'Who can tell that I am near?', 'Nobody, unless you turn on “Show contacts when I am near”. Then your contacts can, and nobody else. Phones around you do notice that some phone with Tacitly is there.'),
+      (LucideIcons.lifeBuoy, 'What does “Check in” do?', 'It tells people you choose that you are safe or need help, with your place if you like. It goes ahead of other messages, and asking for help makes a sound even in a chat they muted. It does not call the emergency services.'),
+      (LucideIcons.tickets, 'What does “Passed to 2 phones” mean?', 'Two phones nearby carry your message. It turns into two ticks once it has arrived.'),
+    ]),
     ('When something is not working', [
       (LucideIcons.clock, 'What do the ticks mean?', 'A clock means it is waiting to be sent. One tick means the server has it. Two ticks mean it reached their device. Two coloured ticks mean they have read it, if they share that.'),
       (LucideIcons.bell, 'Why did I not get a notification?', 'On a phone, check that notifications are allowed for Tacitly, and that battery saving is not stopping it. On a computer, the browser tab has to stay open.'),
-      (LucideIcons.bluetooth, 'Can I chat without internet?', 'On Android, turn on “Nearby mode” in Settings. Texts then travel by Bluetooth, and other phones with Tacitly pass them along. It works with people you have already chatted with online, and only for text. This part is still experimental.'),
+      (LucideIcons.map, 'I cannot see where someone is', 'They choose each time whether to say it. Phones also need a moment outdoors to find their place without internet.'),
     ]),
   ];
 

@@ -54,6 +54,18 @@ class AddPerson extends StatelessWidget {
           QrCard(i.code),
           const SizedBox(height: 18),
           Text('If you are together, let them scan this from “Add someone” in Tacitly. If not, send them your link.', textAlign: TextAlign.center, style: Theme.of(c).textTheme.bodyMedium!.copyWith(color: Tone.of(c).quiet)),
+          if (App.i.meshSupported)
+            ValueListenableBuilder(
+              valueListenable: App.i.meshState,
+              builder: (c, m, _) => m.on || App.i.engine.online
+                  ? const SizedBox.shrink()
+                  : Padding(
+                      padding: const EdgeInsets.only(top: 14),
+                      child: Notice(LucideIcons.bluetooth, 'No internet? Turn on Nearby mode on both phones first. Then scanning works without it.', children: [
+                        Padding(padding: const EdgeInsets.only(top: 10), child: OutlinedButton(onPressed: () => App.i.setMesh(true), child: const Text('Turn on Nearby mode'))),
+                      ]),
+                    ),
+            ),
           const SizedBox(height: 16),
           Row(mainAxisAlignment: MainAxisAlignment.center, children: [
             FilledButton.icon(onPressed: () => copyText(c, i.link, 'Link copied'), icon: const Icon(LucideIcons.link, size: 16), label: const Text('Copy link')),

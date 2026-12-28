@@ -13,6 +13,7 @@ import 'help.dart';
 import 'nearby.dart';
 import 'photo.dart';
 import 'phrases.dart';
+import 'safe.dart';
 import 'starred.dart';
 import 'storage.dart';
 import 'theme.dart';
@@ -73,6 +74,7 @@ class _SettingsState extends State<Settings> {
         ListTile(leading: const Patch(LucideIcons.shieldCheck, 212), title: const Text('Privacy'), trailing: more, onTap: () => go(context, const PrivacyPage())),
         if (isAndroid || canNotify) ListTile(leading: const Patch(LucideIcons.bell, 344), title: const Text('Notifications'), trailing: more, onTap: () => go(context, const NoticesPage())),
         ListTile(leading: const Patch(LucideIcons.calendarHeart, 8), title: const Text('Coming up'), trailing: more, onTap: () => go(context, const Agenda())),
+        if (!App.i.meshSupported) ListTile(leading: const Patch(LucideIcons.lifeBuoy, 96), title: const Text('Check in'), trailing: more, onTap: () => go(context, const CheckIn())),
         ListTile(leading: const Patch(LucideIcons.star, 43), title: const Text('Starred messages'), trailing: more, onTap: () => go(context, const Starred())),
         ListTile(leading: const Patch(LucideIcons.messageSquareQuote, 140), title: const Text('Quick phrases'), trailing: more, onTap: () => go(context, const PhrasesPage())),
         ListTile(leading: const Patch(LucideIcons.hardDrive, 190), title: const Text('Storage'), trailing: more, onTap: () => go(context, const Storage())),
