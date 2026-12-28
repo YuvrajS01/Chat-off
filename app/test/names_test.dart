@@ -116,6 +116,7 @@ void main() {
     expect(await db.one('SELECT about,about_until,about_at FROM peers'), {'about': '', 'about_until': 0, 'about_at': 0});
     expect(await db.one("SELECT 1 FROM sqlite_master WHERE name='msgs_call'"), isNotNull);
     expect(await db.all('SELECT * FROM votes'), isEmpty);
+    expect(await db.all('SELECT * FROM items'), isEmpty);
     expect(await db.all('SELECT * FROM photos'), isEmpty);
     final bad = Msg((await db.one('SELECT * FROM msgs'))!);
     expect((bad.text, bad.ttl, bad.expires, bad.starred), ('', 0, null, false));

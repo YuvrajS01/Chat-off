@@ -34,6 +34,10 @@ class Db extends GeneratedDatabase {
   /// Who chose what in a poll, as numbers with commas between them.
   static const _votes = 'CREATE TABLE votes(msg TEXT NOT NULL, uid TEXT NOT NULL, picks TEXT NOT NULL, PRIMARY KEY(msg,uid)) WITHOUT ROWID';
 
+  /// What became of each thing on a shared list. state: 0 open, 1 done, 2 taken
+  /// off. The highest rev holds. text is empty for what the list began with.
+  static const _items = 'CREATE TABLE items(msg TEXT NOT NULL, item TEXT NOT NULL, uid TEXT NOT NULL, rev INTEGER NOT NULL, state INTEGER NOT NULL, at INTEGER NOT NULL, text TEXT NOT NULL, PRIMARY KEY(msg,item)) WITHOUT ROWID';
+
   /// Messages we want to be reminded of.
   static const _reminders = "CREATE INDEX msgs_remind ON msgs(ts) WHERE json_extract(body,'\$.remind') IS NOT NULL";
 
@@ -66,6 +70,7 @@ class Db extends GeneratedDatabase {
     _photos,
     _votes,
     _answers,
+    _items,
     'CREATE INDEX msgs_expires ON msgs(expires) WHERE expires IS NOT NULL',
     'CREATE TABLE receipts(msg TEXT NOT NULL, uid TEXT NOT NULL, state INTEGER NOT NULL, PRIMARY KEY(msg,uid)) WITHOUT ROWID',
     'CREATE TABLE reacts(msg TEXT NOT NULL, uid TEXT NOT NULL, emoji TEXT NOT NULL, PRIMARY KEY(msg,uid)) WITHOUT ROWID',
@@ -120,6 +125,7 @@ class Db extends GeneratedDatabase {
       if (from < 9) await customStatement(_capsules);
       if (from < 10) {
         await customStatement(_answers);
+        await customStatement(_items);
         await customStatement(_reminders);
       }
     },
@@ -146,7 +152,7 @@ class Db extends GeneratedDatabase {
     return v == null ? {} : jsonDecode(v) as Map<String, dynamic>;
   }
 
-  static const _wipe = ['kv', 'peers', 'sessions', 'chats', 'msgs', 'receipts', 'reacts', 'jobs', 'seen', 'stash', 'files', 'photos', 'votes', 'answers'];
+  static const _wipe = ['kv', 'peers', 'sessions', 'chats', 'msgs', 'receipts', 'reacts', 'jobs', 'seen', 'stash', 'files', 'photos', 'votes', 'answers', 'items'];
 
   Future<void> wipe() async {
     await transaction(() async {

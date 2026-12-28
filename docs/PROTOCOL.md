@@ -26,6 +26,16 @@ add each other and when it changes. A group's photo names the group in `g`, coun
 chosen answers by number, replaces the sender's earlier vote, and counts only from someone in that chat. Every vote is sent to
 every member, so votes are not secret.
 
+**Plans** are messages of kind `plan`: `{text, at, place?}` with a time in milliseconds. They are answered with `vote`, where 0 is going,
+1 is maybe and 2 is no. The reminder before a plan stays on the device it was answered on.
+
+**Shared lists** are messages of kind `list`: `{text, items}`. `{t: items, id, all: [{i, s, r, n?, a?}]}` changes some of what is on one. `i` is the place of
+a thing in `items`, as text, or a random id for one added later, which also carries its name `n` and the time `a` it was added. `s` is 0 for open, 1 for done and
+2 for taken off. The highest `r` holds, and between equal ones the highest account. So everyone ends up with the same list, in whatever order changes
+arrive. An `r` more than 1000 ahead is dropped, and so is anything past 200 things. The name of a thing never changes.
+
+**Stickers** are messages of kind `face`: `{f: [eyes, mouth, cheeks, wearing, colour], m}` with a mood `m`. The app draws them from these six numbers.
+
 **Pinned messages.** `{t: pin, id, g?}` keeps a message of that same chat on top, for everyone. An empty `id` takes it down.
 Anyone in the chat may do either.
 

@@ -304,11 +304,26 @@ bool isWide(BuildContext c) => MediaQuery.sizeOf(c).width >= 840;
 Offset lastPointer = Offset.zero;
 
 class Pick<T> {
-  const Pick(this.icon, this.label, this.value, {this.danger = false});
+  const Pick(this.icon, this.label, this.value, {this.danger = false, this.hue});
   final IconData icon;
   final String label;
   final T value;
   final bool danger;
+
+  /// The colour of its button in [pickTile].
+  final double? hue;
+}
+
+/// A small picture on a soft patch of colour, to find a row by.
+class Patch extends StatelessWidget {
+  const Patch(this.icon, this.hue, {super.key});
+  final IconData icon;
+  final double hue;
+  @override
+  Widget build(BuildContext context) {
+    final c = Tone.of(context).hue(hue);
+    return Container(width: 32, height: 32, decoration: BoxDecoration(color: c.back, borderRadius: BorderRadius.circular(10)), child: Icon(icon, size: 17, color: c.front));
+  }
 }
 
 /// Something small to choose from: beside the pointer on a large screen, at
@@ -370,14 +385,14 @@ Future<T?> pickTile<T>(BuildContext c, List<Pick<T>> options) => popover<T>(c, (
         for (final o in options)
           SizedBox(
             // Full rows, where the number allows it.
-            width: (k.maxWidth / switch (options.length) { 5 => 5, 6 => 3, _ => 4 }).floorToDouble(),
+            width: (k.maxWidth / switch (options.length) { 5 || 9 || 10 => 5, 6 => 3, _ => 4 }).floorToDouble(),
             child: Semantics(
               button: true, label: o.label, excludeSemantics: true, onTap: () => Navigator.pop(c, o.value), //
               child: Squish(child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: () => Navigator.pop(c, o.value),
                 child: Column(children: [
-                  Container(width: 56, height: 56, decoration: BoxDecoration(color: t.fill, shape: BoxShape.circle), child: Icon(o.icon, size: 22, color: t.ink)),
+                  Container(width: 54, height: 54, decoration: BoxDecoration(color: o.hue == null ? t.fill : t.hue(o.hue!).back, shape: BoxShape.circle), child: Icon(o.icon, size: 22, color: o.hue == null ? t.ink : t.hue(o.hue!).front)),
                   const SizedBox(height: 8),
                   Padding(padding: const EdgeInsets.symmetric(horizontal: 2), child: Text(o.label, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: x.labelMedium)),
                 ]),
@@ -835,6 +850,21 @@ String dayLabel(int ts) {
   if (ago == 1) return 'Yesterday';
   if (ago > 0 && ago < 7) return _days[d.weekday - 1];
   return '${d.day} ${_months[d.month - 1]}${d.year == n.year ? '' : ' ${d.year}'}';
+}
+
+String monthName(int month) => _months[month - 1];
+
+/// The day of something planned, as in "Tomorrow", "Friday" or "Friday, 3 Jan".
+String whichDay(int ts) {
+  final d = DateTime.fromMillisecondsSinceEpoch(ts), n = DateTime.now();
+  final left = DateTime.utc(d.year, d.month, d.day).difference(DateTime.utc(n.year, n.month, n.day)).inDays;
+  return switch (left) {
+    0 => 'Today',
+    1 => 'Tomorrow',
+    -1 => 'Yesterday',
+    > 1 && < 7 => _days[d.weekday - 1],
+    _ => '${_days[d.weekday - 1]}, ${d.day} ${_months[d.month - 1]}${d.year == n.year ? '' : ' ${d.year}'}',
+  };
 }
 
 /// A time still to come, as in "9:30 pm" or "3 Jan, 9:30 pm".

@@ -110,8 +110,22 @@ class Chat {
   bool get isNotes => peer?.isSelf ?? false;
 }
 
+/// What people can say to a plan.
+const planAnswers = ['Going', 'Maybe', 'Can’t make it'];
+
+/// How a drawn face can feel, in the order they are sent as numbers. Only ever
+/// add to the end.
+const moods = ['Happy', 'Laughing', 'In love', 'Surprised', 'Sad', 'Angry', 'Sleepy', 'Winking', 'Cool', 'Party', 'Thinking', 'Shy'];
+
+/// One thing on a shared list.
+class Entry {
+  const Entry(this.id, this.text, this.done, this.by);
+  final String id, text, by;
+  final bool done;
+}
+
 class Msg {
-  Msg(Map<String, dynamic> r, {this.reacts = const {}, this.votes = const {}, this.given = const {}})
+  Msg(Map<String, dynamic> r, {this.reacts = const {}, this.votes = const {}, this.given = const {}, this.changes = const []})
     : id = r['id'] as String,
       chat = r['chat'] as String,
       sender = r['sender'] as String,
@@ -146,8 +160,34 @@ class Msg {
   /// Who answered an `ask`, and what they said. Null while we may not read it.
   final Map<String, String?> given;
 
+  /// What happened to the things on a list since it was sent.
+  final List<Map<String, dynamic>> changes;
+
+  /// The things on a list as they are now.
+  late final List<Entry> entries = () {
+    if (kind != 'list') return const <Entry>[];
+    final by = {for (final c in changes) c['item'] as String: c}, out = <Entry>[];
+    void put(String id, String text, Map<String, dynamic>? c) {
+      if (c?['state'] != 2) out.add(Entry(id, text, c?['state'] == 1, c?['uid'] as String? ?? sender));
+    }
+
+    for (final (i, s) in (body['items'] as List? ?? const []).cast<String>().indexed) {
+      put('$i', s, by.remove('$i'));
+    }
+    final added = by.values.where((c) => c['text'] != '').toList()
+      ..sort((a, b) => a['at'] != b['at'] ? (a['at'] as int).compareTo(b['at'] as int) : (a['item'] as String).compareTo(b['item'] as String));
+    for (final c in added) {
+      put(c['item'] as String, c['text'] as String, c);
+    }
+    return out;
+  }();
+
+  /// When a plan is for, or 0, and where.
+  int get planned => kind == 'plan' ? (body['at'] as num? ?? 0).toInt() : 0;
+  String get place => kind == 'plan' ? body['place'] as String? ?? '' : '';
+
   /// What can be chosen in a poll.
-  List<String> get choices => (body['opts'] as List? ?? const []).cast<String>();
+  List<String> get choices => kind == 'plan' ? planAnswers : (body['opts'] as List? ?? const []).cast<String>();
   bool get manyChoices => body['multi'] == 1;
 
   /// What flies over the chat when it arrives, if anything.
@@ -214,6 +254,9 @@ class Msg {
     'info' => text,
     'poll' => 'Poll: $text',
     'ask' => 'Question: $text',
+    'list' => 'List: $text',
+    'plan' => 'Plan: $text',
+    'face' => 'Sticker: ${moods[body['m'] as int? ?? 0]}',
     'game' => text,
     // Not how it went, or a notification would give it away.
     'luck' => text.isEmpty ? luck?.did ?? '' : '${luck?.did ?? ''}: $text',

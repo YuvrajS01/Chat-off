@@ -67,12 +67,19 @@ class Tone extends ThemeExtension<Tone> {
   /// A quiet tint that stays the same for one person or group, so two people
   /// with the same name still look different.
   ({Color back, Color front}) tint(String id) {
-    // Sixteen steps around the wheel.
-    final h = (id.codeUnits.fold(7, (a, c) => (a * 33 + c) & 0xffffff) % 251 % 16) * 22.5;
-    return dark
-        ? (back: HSLColor.fromAHSL(1, h, .20, .25).toColor(), front: HSLColor.fromAHSL(1, h, .50, .84).toColor())
-        : (back: HSLColor.fromAHSL(1, h, .40, .91).toColor(), front: HSLColor.fromAHSL(1, h, .42, .30).toColor());
+    return hue(hueOf(id));
   }
+
+  static double hueOf(String id) => _hues[id.codeUnits.fold(7, (a, c) => (a * 33 + c) & 0xffffff) % 251 % _hues.length];
+
+  /// Far enough apart to tell people by, without the muddy ones in between.
+  static const _hues = [212.0, 234.0, 258.0, 284.0, 318.0, 344.0, 8.0, 26.0, 43.0, 140.0, 166.0, 190.0];
+
+  /// Two shades of one colour, for a small picture on a soft patch. Readable at
+  /// 4.5:1 or better all the way round.
+  ({Color back, Color front}) hue(double h) => dark
+      ? (back: HSLColor.fromAHSL(1, h, .36, .28).toColor(), front: HSLColor.fromAHSL(1, h, .75, .86).toColor())
+      : (back: HSLColor.fromAHSL(1, h, .78, .87).toColor(), front: HSLColor.fromAHSL(1, h, .62, .28).toColor());
 
   /// Only for things that float over the page.
   List<BoxShadow> get shadow => [

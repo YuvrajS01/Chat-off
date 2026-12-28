@@ -88,6 +88,20 @@ Map<String, dynamic>? cleanBody(Object? kind, Object? body, int maxText) {
     final q = cleanLine(body['text'], 300);
     return q.isEmpty ? null : {'text': q};
   }
+  if (kind == 'list') {
+    final t = cleanLine(body['text'], 300), given = body['items'];
+    final items = [if (given is List) for (final i in given.take(maxItems)) cleanLine(i, maxItem)]..removeWhere((i) => i.isEmpty);
+    return t.isEmpty ? null : {'text': t, 'items': items};
+  }
+  if (kind == 'plan') {
+    final t = cleanLine(body['text'], 300), at = intIn(body['at'], 0, _latest), place = cleanLine(body['place'], 100);
+    return t.isEmpty || at == 0 ? null : {'text': t, 'at': at, if (place.isNotEmpty) 'place': place};
+  }
+  if (kind == 'face') {
+    final f = body['f'], m = body['m'];
+    if (f is! List || f.length != 5 || f.any((v) => v is! int || v < 0 || v > 99) || m is! int || m < 0 || m >= moods.length) return null;
+    return {'text': '', 'f': [...f], 'm': m};
+  }
   if (kind == 'poll') {
     final opts = _choices(body['opts']), q = cleanLine(body['text'], 300);
     if (q.isEmpty || opts.length < 2) return null;
@@ -130,6 +144,21 @@ List<int> cleanMoves(Object? v, Game g) {
 
 /// The most choices a poll can have.
 const maxChoices = 10;
+
+/// The most things a shared list can hold, with those taken off it, and how
+/// long the name of each can be.
+const maxItems = 200, maxItem = 100;
+
+/// A change to one thing on a list that began with [n] of them. Null when it
+/// makes no sense.
+({String item, int state, int rev, int at, String text})? cleanItem(Object? v, int n, int now) {
+  if (v is! Map) return null;
+  final i = v['i'], s = v['s'], r = v['r'], first = i is String ? int.tryParse(i) : null;
+  if (s is! int || s < 0 || s > 2 || r is! int || r < 1) return null;
+  if (first != null && '$first' == i && first >= 0 && first < n) return (item: i as String, state: s, rev: r, at: 0, text: '');
+  final text = cleanLine(v['n'], maxItem);
+  return !isId(i) || text.isEmpty ? null : (item: i as String, state: s, rev: r, at: intIn(v['a'], 1, now + 1000, now), text: text);
+}
 
 /// What someone chose in a poll of [n] choices. Empty takes their vote back.
 List<int> cleanVote(Object? v, int n, {required bool multi}) {

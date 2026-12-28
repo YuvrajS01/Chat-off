@@ -47,7 +47,7 @@ class MessageInfo extends StatelessWidget {
             if (mine && read.isNotEmpty) Group(title: 'Read', children: read),
             if (mine && there.isNotEmpty) Group(title: 'Delivered', note: chat.isGroup || receipts ? 'They have not opened it yet, or have read receipts turned off.' : 'You will not see this change to “Read” unless they share read receipts.', children: there),
             if (mine && sent.isNotEmpty) Group(title: 'Waiting', note: 'It arrives once their device is connected.', children: sent),
-            if (!mine && m.reacts.isEmpty && m.kind != 'poll') Padding(padding: const EdgeInsets.symmetric(horizontal: 20), child: Text('Nobody has reacted yet.', style: x.bodySmall!.copyWith(color: t.quiet))),
+            if (!mine && m.reacts.isEmpty && m.kind != 'poll' && m.kind != 'plan') Padding(padding: const EdgeInsets.symmetric(horizontal: 20), child: Text('Nobody has reacted yet.', style: x.bodySmall!.copyWith(color: t.quiet))),
           ]);
         },
       ),

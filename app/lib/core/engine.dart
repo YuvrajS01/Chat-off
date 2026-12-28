@@ -1008,6 +1008,10 @@ class Engine {
           await db.run('UPDATE chats SET later=1 WHERE id=?', [game.chat]);
           after.add(() => _incoming.add(game));
         }
+      case 'items':
+        final all = m['all'];
+        if (all is! List || !await _canSee(from, '${m['id']}')) return after;
+        await _items(m['id'] as String, from, all);
       case 'ans':
         if (isKey(m['h']) && await _canSee(from, '${m['id']}')) await _promised(m['id'] as String, from, m['h'] as String);
       case 'open':
@@ -1134,6 +1138,7 @@ class Engine {
       await db.run('DELETE FROM reacts WHERE msg=?', [id]);
       await db.run('DELETE FROM votes WHERE msg=?', [id]);
       await db.run('DELETE FROM answers WHERE msg=?', [id]);
+      await db.run('DELETE FROM items WHERE msg=?', [id]);
       await files.delete(id);
     }
   }
@@ -1145,11 +1150,11 @@ class Engine {
         ]);
 
   /// Everything people can say, as opposed to notes the app makes itself.
-  static const _said = "('text','file','poll','ask','game','luck')";
+  static const _said = "('text','file','poll','ask','game','luck','list','plan','face')";
 
   /// A vote in a poll, or all of someone's moves in a game so far.
   Future<void> _vote(String id, String who, Object? picks) async {
-    final r = await db.one("SELECT * FROM msgs WHERE id=? AND kind IN ('poll','game')", [id]);
+    final r = await db.one("SELECT * FROM msgs WHERE id=? AND kind IN ('poll','plan','game')", [id]);
     if (r == null) return;
     final m = Msg(r);
     if (m.board case final b?) {
@@ -1165,6 +1170,28 @@ class Engine {
         ? await db.run('DELETE FROM votes WHERE msg=? AND uid=?', [id, who])
         : await db.run('INSERT OR REPLACE INTO votes VALUES(?,?,?)', [id, who, p.join(',')]);
   }
+
+  /// Changes to a shared list. Each thing on it keeps the change with the highest
+  /// number, so everyone ends up with the same list in whatever order they arrive.
+  Future<void> _items(String id, String who, List all) async {
+    final m = await message(id);
+    if (m == null || m.kind != 'list') return;
+    final first = (m.body['items'] as List).length, had = {for (final c in m.changes) c['item'] as String: c};
+    var more = m.changes.where((c) => c['text'] != '').length;
+    for (final v in all.take(maxItems)) {
+      final c = cleanItem(v, first, now), was = had[c?.item];
+      if (c == null) continue;
+      final rev = was?['rev'] as int? ?? 0;
+      // A number far ahead would put a thing out of everyone else's reach.
+      if (c.rev > rev + 1000 || c.rev < rev || c.rev == rev && who.compareTo(was!['uid'] as String) <= 0) continue;
+      if (was == null && c.text != '' && first + ++more > maxItems) continue;
+      final row = {'msg': id, 'item': c.item, 'uid': who, 'rev': c.rev, 'state': c.state, 'at': was?['at'] ?? c.at, 'text': was?['text'] ?? c.text};
+      had[c.item] = row;
+      await db.run('INSERT OR REPLACE INTO items(msg,item,uid,rev,state,at,text) VALUES(?,?,?,?,?,?,?)', [...row.values]);
+    }
+  }
+
+  static Json _change(Json c) => {'i': c['item'], 's': c['state'], 'r': c['rev'], if (c['text'] != '') ...{'n': c['text'], 'a': c['at']}};
 
   /// Ties an answer to its question and to whoever gave it, so that nobody can
   /// change theirs after reading ours, or pass off somebody else's.
@@ -1248,6 +1275,18 @@ class Engine {
         await _job(to, {'t': 'sync', 'k': 'vote', 'id': v['msg'], 'p': p}, dev: dev);
       } else if (chat == to || ((await group(chat))?.has(to) ?? false)) {
         await _job(to, {'t': 'vote', 'id': v['msg'], 'p': p}, dev: dev);
+      }
+    }
+    // Lists live longer than a chat about dinner, so these go back further.
+    final lists = <String, (String, List<Json>)>{};
+    for (final c in await db.all('SELECT i.*,m.chat FROM items i JOIN msgs m ON m.id=i.msg WHERE i.uid=? AND m.ts>? ORDER BY m.ts DESC LIMIT 1000', [uid, now - 90 * _day])) {
+      (lists[c['msg'] as String] ??= (c['chat'] as String, [])).$2.add(_change(c));
+    }
+    for (final MapEntry(key: id, value: (chat, all)) in lists.entries) {
+      if (to == uid) {
+        await _job(to, {'t': 'sync', 'k': 'items', 'id': id, 'all': all}, dev: dev);
+      } else if (chat == to || ((await group(chat))?.has(to) ?? false)) {
+        await _job(to, {'t': 'items', 'id': id, 'all': all}, dev: dev);
       }
     }
   }
@@ -1651,6 +1690,8 @@ class Engine {
         await _star([for (final i in m['ids'] as List) i as String], m['on'] == 1);
       case 'vote':
         await _vote(m['id'] as String, uid, m['p']);
+      case 'items':
+        await _items(m['id'] as String, uid, m['all'] as List);
       case 'ans':
         final id = m['id'] as String, s = m['s'] as String, text = m['text'] as String;
         await db.run('INSERT OR IGNORE INTO answers VALUES(?,?,?,?,?)', [id, uid, await _bound(id, uid, s, text), s, text]);
@@ -1711,6 +1752,41 @@ class Engine {
     return _post(chat, 'poll', body);
   }
 
+  /// A list that everyone in the chat can tick off and add to.
+  Future<String> sendList(String chat, String title, List<String> items) {
+    final body = cleanBody('list', {'text': title, 'items': items}, maxText);
+    if (body == null) throw const FormatException('Give the list a name.');
+    return _post(chat, 'list', body);
+  }
+
+  /// Puts [add] on a list, and ticks, unticks or takes off what is in [set].
+  Future<void> changeList(String id, {List<String> add = const [], Map<String, int> set = const {}}) => _act(() async {
+    final m = await message(id);
+    if (m == null || m.kind != 'list') return;
+    final had = {for (final c in m.changes) c['item'] as String: c}, first = (m.body['items'] as List).length;
+    final fresh = [for (final s in add) if (cleanLine(s, maxItem) case final t when t.isNotEmpty) t];
+    if (first + had.values.where((c) => c['text'] != '').length + fresh.length > maxItems) throw const FormatException('This list is full. Start a new one.');
+    final all = [
+      for (final MapEntry(:key, :value) in set.entries) _change({'item': key, 'text': '', 'at': 0, ...?had[key], 'state': value, 'rev': (had[key]?['rev'] as int? ?? 0) + 1}),
+      for (final (i, t) in fresh.indexed) {'i': newId(), 's': 0, 'r': 1, 'n': t, 'a': now + i},
+    ];
+    if (all.isEmpty) return;
+    await _items(id, uid, all);
+    await _broadcast(m.chat, {'t': 'items', 'id': id, 'all': all}, sync: {'k': 'items', 'id': id, 'all': all});
+  });
+
+  /// Something to do together, at a time. We are going, or we would not ask.
+  Future<String> sendPlan(String chat, String title, DateTime at, {String place = ''}) async {
+    final body = cleanBody('plan', {'text': title, 'at': at.millisecondsSinceEpoch, 'place': place}, maxText);
+    if (body == null) throw const FormatException('A plan needs a name and a time.');
+    final id = await _post(chat, 'plan', body);
+    await vote((await message(id))!, 0);
+    return id;
+  }
+
+  /// Our own drawn face in one of [moods].
+  Future<String> sendFace(String chat, List<int> face, int mood) => _post(chat, 'face', cleanBody('face', {'f': face, 'm': mood}, maxText)!);
+
   /// Asks something that everyone answers before they can read the others.
   Future<String> askFirst(String chat, String question) {
     final body = cleanBody('ask', {'text': question}, maxText);
@@ -1757,6 +1833,12 @@ class Engine {
     final had = (await message(m.id))?.votes[uid] ?? const <int>[];
     final p = had.contains(choice) ? [for (final i in had) if (i != choice) i] : [if (m.manyChoices) ...had, choice];
     await _vote(m.id, uid, p);
+    if (m.planned > 0) {
+      // An hour before, unless we asked for some other time ourselves.
+      final before = m.planned - 3600000, set = (await message(m.id))?.remind ?? 0;
+      if (p.contains(0) && set == 0 && before > now + 60000) await _remind(m.id, before);
+      if (!p.contains(0) && set == before) await _remind(m.id, null);
+    }
     await _broadcast(m.chat, {'t': 'vote', 'id': m.id, 'p': p}, sync: {'k': 'vote', 'id': m.id, 'p': p});
   });
 
@@ -1778,7 +1860,9 @@ class Engine {
   /// Photos passed on together stay together when they share a new [album].
   Future<void> forward(Msg m, String chat, {String? album}) async {
     if (m.sealed || m.once) return;
-    if (m.kind == 'text') {
+    if (m.kind == 'face') {
+      await _post(chat, 'face', m.body);
+    } else if (m.kind == 'text') {
       await _post(chat, 'text', {'text': m.text, 'fwd': 1});
     } else if (m.kind == 'file') {
       final b = m.body;
@@ -1936,9 +2020,11 @@ class Engine {
   }
 
   /// Brings a message up again at [when], or no longer when that is null.
-  Future<void> remind(String id, DateTime? when) => _act(() => when == null
+  Future<void> remind(String id, DateTime? when) => _act(() => _remind(id, when?.millisecondsSinceEpoch));
+
+  Future<void> _remind(String id, int? when) => when == null
       ? db.run("UPDATE msgs SET body=json_remove(body,'\$.remind','\$.reminded') WHERE id=?", [id])
-      : db.run("UPDATE msgs SET body=json_set(json_remove(body,'\$.reminded'),'\$.remind',?) WHERE id=? AND kind IN $_said", [when.millisecondsSinceEpoch, id]));
+      : db.run("UPDATE msgs SET body=json_set(json_remove(body,'\$.reminded'),'\$.remind',?) WHERE id=? AND kind IN $_said", [when, id]);
 
   Future<List<Msg>> _due() async {
     const at = "json_extract(body,'\$.remind')";
@@ -2072,7 +2158,7 @@ class Engine {
   }
 
   Future<void> _erase(List<String> ids) async {
-    for (final q in const ['DELETE FROM msgs WHERE id IN', 'DELETE FROM reacts WHERE msg IN', 'DELETE FROM receipts WHERE msg IN', 'DELETE FROM votes WHERE msg IN', 'DELETE FROM answers WHERE msg IN']) {
+    for (final q in const ['DELETE FROM msgs WHERE id IN', 'DELETE FROM reacts WHERE msg IN', 'DELETE FROM receipts WHERE msg IN', 'DELETE FROM votes WHERE msg IN', 'DELETE FROM answers WHERE msg IN', 'DELETE FROM items WHERE msg IN']) {
       await _each(q, ids);
     }
     for (final id in ids) {
@@ -2267,7 +2353,7 @@ class Engine {
       for (final e in await db.all('SELECT uid,emoji FROM reacts WHERE msg=?', [id])) e['uid'] as String: e['emoji'] as String, //
     }, votes: {
       if (_counted.contains(r['kind'])) for (final v in await db.all('SELECT uid,picks FROM votes WHERE msg=?', [id])) v['uid'] as String: _picks(v), //
-    }, given: r['kind'] == 'ask' ? _given(await db.all('SELECT uid,text FROM answers WHERE msg=? ORDER BY uid', [id])) : const {});
+    }, given: r['kind'] == 'ask' ? _given(await db.all('SELECT uid,text FROM answers WHERE msg=? ORDER BY uid', [id])) : const {}, changes: r['kind'] == 'list' ? await db.all('SELECT * FROM items WHERE msg=?', [id]) : const []);
   }
 
   static String _marks(int n) => List.filled(n, '?').join(',');
@@ -2312,16 +2398,17 @@ class Engine {
     final like = words.replaceAllMapped(RegExp(r'[\\%_]'), (m) => '\\${m[0]}');
     return [
       for (final r in await db.all(
-        "SELECT m.* FROM msgs m LEFT JOIN peers p ON p.uid=m.chat WHERE m.kind IN $_said AND coalesce(p.state,'')<>'blocked' ${chat != null ? 'AND m.chat=? ' : without.isEmpty ? '' : 'AND m.chat NOT IN (${List.filled(without.length, '?').join(',')}) '}"
-        "AND json_extract(m.body,'\$.text') LIKE ? ESCAPE '\\' AND (json_extract(m.body,'\$.opens') IS NULL OR json_extract(m.body,'\$.opened')=1) ORDER BY m.ts DESC LIMIT ?",
-        [if (chat != null) chat else ...without, '%$like%', limit],
+        "SELECT m.* FROM msgs m LEFT JOIN peers p ON p.uid=m.chat WHERE m.kind IN $_said AND coalesce(p.state,'')<>'blocked' ${chat != null ? 'AND m.chat=?2 ' : without.isEmpty ? '' : 'AND m.chat NOT IN (${[for (var i = 0; i < without.length; i++) '?${i + 2}'].join(',')}) '}"
+        "AND (json_extract(m.body,'\$.text') LIKE ?1 ESCAPE '\\' OR m.kind='plan' AND json_extract(m.body,'\$.place') LIKE ?1 ESCAPE '\\' "
+        "OR m.kind='list' AND (json_extract(m.body,'\$.items') LIKE ?1 ESCAPE '\\' OR EXISTS(SELECT 1 FROM items i WHERE i.msg=m.id AND i.state<2 AND i.text LIKE ?1 ESCAPE '\\'))) AND (json_extract(m.body,'\$.opens') IS NULL OR json_extract(m.body,'\$.opened')=1) ORDER BY m.ts DESC LIMIT $limit",
+        ['%$like%', if (chat != null) chat else ...without],
       ))
         Msg(r),
     ];
   }
 
   /// Messages with something of each person beside them.
-  static const _counted = {'poll', 'game'};
+  static const _counted = {'poll', 'plan', 'game'};
 
   static List<int> _picks(Json v) => [for (final i in (v['picks'] as String).split(',')) int.parse(i)];
 
@@ -2341,7 +2428,11 @@ class Engine {
     for (final a in await _in('SELECT * FROM answers WHERE msg IN', [for (final r in rows) if (r['kind'] == 'ask') r['id'] as String])) {
       (said[a['msg'] as String] ??= []).add(a);
     }
-    return [for (final r in rows) Msg(r, reacts: rs[r['id']] ?? const {}, votes: vs[r['id']] ?? const {}, given: _given(said[r['id']] ?? const []))];
+    final items = <String, List<Json>>{};
+    for (final c in await _in('SELECT * FROM items WHERE msg IN', [for (final r in rows) if (r['kind'] == 'list') r['id'] as String])) {
+      (items[c['msg'] as String] ??= []).add(c);
+    }
+    return [for (final r in rows) Msg(r, reacts: rs[r['id']] ?? const {}, votes: vs[r['id']] ?? const {}, given: _given(said[r['id']] ?? const []), changes: items[r['id']] ?? const [])];
   }
 
   /// Photos and files in a chat, newest first.
@@ -2395,13 +2486,25 @@ class Engine {
   /// A chat as plain text, to read or keep elsewhere. Messages set to disappear
   /// are left out.
   Future<String> transcript(Chat c) async {
-    final all = [for (final r in await db.all("SELECT * FROM msgs WHERE chat=? AND ttl=0 AND kind<>'deleted' ORDER BY ts, rowid", [c.id])) Msg(r)];
+    final rows = await db.all("SELECT * FROM msgs WHERE chat=? AND ttl=0 AND kind<>'deleted' ORDER BY ts, rowid", [c.id]), things = <String, List<Json>>{};
+    for (final i in await _in('SELECT * FROM items WHERE msg IN', [for (final r in rows) if (r['kind'] == 'list') r['id'] as String])) {
+      (things[i['msg'] as String] ??= []).add(i);
+    }
+    final all = [for (final r in rows) Msg(r, changes: things[r['id']] ?? const [])];
     final names = await namesIn(c, const []), out = StringBuffer('${c.title}\n\n');
     String two(int n) => '$n'.padLeft(2, '0');
+    String stamp(int ts) {
+      final d = DateTime.fromMillisecondsSinceEpoch(ts);
+      return '${d.year}-${two(d.month)}-${two(d.day)} ${two(d.hour)}:${two(d.minute)}';
+    }
+
     for (final m in all) {
       if (m.sender.isNotEmpty && m.sender != uid && !names.containsKey(m.sender)) names[m.sender] = (await peer(m.sender))?.label ?? 'Someone';
-      final d = DateTime.fromMillisecondsSinceEpoch(m.ts), who = m.kind == 'info' || m.sender.isEmpty ? '' : '${m.sender == uid ? name : names[m.sender]}: ';
-      out.writeln('${d.year}-${two(d.month)}-${two(d.day)} ${two(d.hour)}:${two(d.minute)}  $who${m.kind == 'text' && !m.sealed ? m.text : [m.summary, if (m.luck != null) m.outcome].join(', ')}');
+      final who = m.kind == 'info' || m.sender.isEmpty ? '' : '${m.sender == uid ? name : names[m.sender]}: ';
+      out.writeln('${stamp(m.ts)}  $who${m.kind == 'text' && !m.sealed ? m.text : [m.summary, if (m.luck != null) m.outcome, if (m.planned > 0) stamp(m.planned), if (m.place.isNotEmpty) m.place].join(', ')}');
+      for (final i in m.entries) {
+        out.writeln('    [${i.done ? 'x' : ' '}] ${i.text}');
+      }
     }
     return '$out';
   }
@@ -2673,6 +2776,7 @@ class Engine {
     'reacts': await db.all('SELECT r.* FROM reacts r JOIN msgs m ON m.id=r.msg WHERE m.ts>?', [since]),
     'votes': await db.all('SELECT v.* FROM votes v JOIN msgs m ON m.id=v.msg WHERE m.ts>?', [since]),
     'answers': await db.all('SELECT a.* FROM answers a JOIN msgs m ON m.id=a.msg WHERE m.ts>?', [since]),
+    'items': await db.all('SELECT i.* FROM items i JOIN msgs m ON m.id=i.msg WHERE m.ts>?', [since]),
     'photos': [for (final r in await db.all('SELECT * FROM photos')) {'id': r['id'], 'p': b64(r['data'] as Uint8List), 'at': r['ts']}],
   };
 
@@ -2683,6 +2787,7 @@ class Engine {
     'reacts': ['msg', 'uid', 'emoji'],
     'votes': ['msg', 'uid', 'picks'],
     'answers': ['msg', 'uid', 'hash', 'salt', 'text'],
+    'items': ['msg', 'item', 'uid', 'rev', 'state', 'at', 'text'],
   };
 
   /// For backups made before these existed.

@@ -26,15 +26,18 @@ import 'details.dart';
 import 'draw.dart';
 import 'effects.dart';
 import 'emoji.dart';
+import 'face.dart';
 import 'games.dart';
 import 'glass.dart';
 import 'home.dart';
 import 'keep.dart';
+import 'list.dart';
 import 'lock.dart';
 import 'message.dart';
 import 'numbers.dart';
 import 'photo.dart';
 import 'pictures.dart';
+import 'plan.dart';
 import 'play.dart';
 import 'poll.dart';
 import 'shortcuts.dart' show hasKeyboard;
@@ -169,7 +172,7 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
     ]))))]);
   }
 
-  static bool _canForward(Msg m) => !m.once && !m.sealed && (m.kind == 'text' || m.kind == 'file' && m.body['blob'] != null);
+  static bool _canForward(Msg m) => !m.once && !m.sealed && (m.kind == 'text' || m.kind == 'face' || m.kind == 'file' && m.body['blob'] != null);
 
   /// While choosing, a message is one big button with a mark in front.
   Widget _choice(BuildContext c, Msg m, List<Msg> all, Widget child) {
@@ -764,11 +767,12 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
         if (wide) ...often,
         if (one && m.text.length > 24) const Pick(LucideIcons.textCursorInput, 'Select text', 'part'),
         if (_writable(chat)) chat.top == m.id ? const Pick(LucideIcons.pinOff, 'Unpin', 'unpin') : const Pick(LucideIcons.pin, 'Pin', 'pin'),
+        if (m.kind == 'plan' && m.votes.isNotEmpty) const Pick(LucideIcons.users, 'See who is coming', 'info'),
         if (m.kind == 'poll' && m.votes.isNotEmpty) const Pick(LucideIcons.chartBarBig, 'See who voted', 'info'),
         if (m.kind == 'file' && one && !m.once) const Pick(LucideIcons.download, 'Save to device', 'save'),
         if (mine && m.kind == 'text' && !m.sealed) const Pick(LucideIcons.pencil, 'Edit', 'edit'),
         if (one) m.remind > 0 || m.reminded ? const Pick(LucideIcons.bellOff, 'Remove reminder', 'forget') : const Pick(LucideIcons.bellPlus, 'Remind me', 'remind'),
-        if (!chat.isNotes && m.kind != 'poll') const Pick(LucideIcons.info, 'Info', 'info'),
+        if (!chat.isNotes && m.kind != 'poll' && m.kind != 'plan') const Pick(LucideIcons.info, 'Info', 'info'),
         const Pick(LucideIcons.circleCheck, 'Select', 'pick'),
         if (chat.isNotes)
           Pick(LucideIcons.trash2, one ? 'Delete' : 'Delete all ${all.length} photos', 'del', danger: true)
@@ -1124,7 +1128,7 @@ class Bubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Tone.of(context), x = Theme.of(context).textTheme, wide = isWide(context);
     final fg = mine ? t.onMine : t.ink;
-    final deleted = m.kind == 'deleted', poll = m.kind == 'poll', toy = m.board != null || m.luck != null || m.sealed || m.kind == 'ask', card = poll || toy || m.kind == 'file' && !m.isVoice, faces = group && !mine;
+    final deleted = m.kind == 'deleted', poll = m.kind == 'poll', toy = m.board != null || m.luck != null || m.sealed || const {'ask', 'list', 'plan', 'face'}.contains(m.kind), card = poll || toy || m.kind == 'file' && !m.isVoice, faces = group && !mine;
     final large = m.kind == 'text' && !m.sealed && m.reply == null && m.text.trim().characters.length <= 3 && onlyEmoji(m.text);
     final width = Pane.of(context), side = mine ? CrossAxisAlignment.end : CrossAxisAlignment.start;
     final most = (width * .78 - (faces ? _gutter : 0)).clamp(180.0, 520.0);
@@ -1176,6 +1180,12 @@ class Bubble extends StatelessWidget {
             PollCard(m, width: most.clamp(0, 340), names: names, onVoters: onReacts, canVote: canVote)
           else if (m.kind == 'ask')
             AskCard(m, width: most.clamp(0, 340), names: names, group: group, canAnswer: canVote)
+          else if (m.kind == 'list')
+            ListCard(m, width: most.clamp(0, 320), names: names, canChange: canVote)
+          else if (m.kind == 'plan')
+            PlanCard(m, width: most.clamp(0, 320), names: names, onWho: onReacts, canAnswer: canVote)
+          else if (m.kind == 'face')
+            StickerCard(m, fresh: fresh)
           else if (m.board != null)
             GameCard(m, width: most.clamp(0, 328), names: names, canPlay: canVote)
           else if (m.luck != null)
@@ -2083,14 +2093,17 @@ class _ComposerState extends State<Composer> {
   Future<void> _attach() async {
     final wide = isWide(context);
     final pick = await (wide ? pickOne<int> : pickTile<int>)(context, [
-      const Pick(LucideIcons.image, 'Photos', 0),
-      if (!kIsWeb) Pick(LucideIcons.camera, wide ? 'Take a photo' : 'Camera', 1),
-      const Pick(LucideIcons.paperclip, 'File', 2),
-      const Pick(LucideIcons.brush, 'Drawing', 4),
-      const Pick(LucideIcons.chartBarBig, 'Poll', 3),
-      if (!widget.chat.isNotes) Pick(LucideIcons.messagesSquare, wide ? 'A question everyone answers first' : 'Question', 7),
-      Pick(LucideIcons.gamepad2, wide ? 'Play something' : 'Play', 5),
-      if (_text.text.trim().isNotEmpty && widget.editing == null) Pick(LucideIcons.partyPopper, wide ? 'Other ways to send' : 'Send as', 6),
+      const Pick(LucideIcons.image, 'Photos', 0, hue: 258),
+      if (!kIsWeb) Pick(LucideIcons.camera, wide ? 'Take a photo' : 'Camera', 1, hue: 344),
+      const Pick(LucideIcons.paperclip, 'File', 2, hue: 212),
+      const Pick(LucideIcons.brush, 'Drawing', 4, hue: 26),
+      const Pick(LucideIcons.listChecks, 'List', 8, hue: 140),
+      if (!widget.chat.isNotes) const Pick(LucideIcons.calendarHeart, 'Plan', 9, hue: 8),
+      const Pick(LucideIcons.chartBarBig, 'Poll', 3, hue: 190),
+      if (!widget.chat.isNotes) const Pick(LucideIcons.messagesSquare, 'Question', 7, hue: 284),
+      const Pick(LucideIcons.smilePlus, 'Sticker', 10, hue: 43),
+      Pick(LucideIcons.gamepad2, wide ? 'Play something' : 'Play', 5, hue: 166),
+      if (_text.text.trim().isNotEmpty && widget.editing == null) Pick(LucideIcons.partyPopper, wide ? 'Other ways to send' : 'Send as', 6, hue: 318),
     ]);
     if (pick == null || !mounted) return;
     if (pick == 6) return _sendWith();
@@ -2101,6 +2114,18 @@ class _ComposerState extends State<Composer> {
     if (pick == 4) {
       final png = await go<Uint8List>(context, const DrawPad());
       if (png != null) await _offer([(name: 'Drawing.png', mime: 'image/png', data: png)]);
+      return;
+    }
+    if (pick == 8) {
+      if (await go<bool>(context, NewList(widget.chat.id, own: widget.chat.isNotes)) ?? false) widget.onSent();
+      return;
+    }
+    if (pick == 9) {
+      if (await go<bool>(context, NewPlan(widget.chat.id)) ?? false) widget.onSent();
+      return;
+    }
+    if (pick == 10) {
+      if (await sendSticker(context, widget.chat.id)) widget.onSent();
       return;
     }
     if (pick == 7) {

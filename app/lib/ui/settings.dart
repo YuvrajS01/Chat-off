@@ -24,26 +24,9 @@ class Settings extends StatefulWidget {
 class _SettingsState extends State<Settings> {
   final e = App.i.engine;
 
-  Widget _toggle(String key, IconData i, String title, String sub, {bool inverted = false, void Function(bool)? also, Future<bool> Function(bool)? may}) => Live(
-    query: () async => (await e.db.get(key) != null) != inverted,
-    builder: (c, on) => SwitchListTile(
-      secondary: Icon(i, size: 18),
-      title: Text(title),
-      subtitle: Text(sub),
-      value: on,
-      onChanged: (v) async {
-        if (may != null && !await may(v)) return;
-        await e.db.set(key, v != inverted ? '1' : null);
-        also?.call(v);
-        e.refresh();
-      },
-    ),
-  );
-
   @override
   Widget build(BuildContext context) {
     const more = Icon(LucideIcons.chevronRight, size: 17);
-    Widget icon(IconData i) => Icon(i, size: 18);
     return Panel(title: 'Settings', children: [
       Group(children: [
         Live(
@@ -83,49 +66,18 @@ class _SettingsState extends State<Settings> {
         ),
       ]),
       Group(children: [
-        ListTile(leading: icon(LucideIcons.palette), title: const Text('Appearance'), subtitle: const Text('Theme, text size, contrast and chat background'), trailing: more, onTap: () => go(context, const Appearance())),
-        ListTile(leading: icon(LucideIcons.star), title: const Text('Starred messages'), trailing: more, onTap: () => go(context, const Starred())),
-        ListTile(leading: icon(LucideIcons.hardDrive), title: const Text('Storage'), subtitle: const Text('See what takes up space, and free some'), trailing: more, onTap: () => go(context, const Storage())),
-      ]),
-      Group(title: 'Privacy', children: [
-        _toggle('no_read', LucideIcons.checkCheck, 'Read receipts', 'Let people see when you have read their messages', inverted: true),
-        _toggle('no_typing', LucideIcons.messageCircleMore, 'Typing indicator', 'Show when you are writing, and see when others are. Turning it off works both ways', inverted: true),
-        _toggle('no_clean', LucideIcons.link2Off, 'Clean links', 'Take out the parts of a link that tell shops and ad networks who passed it on', inverted: true),
-        _toggle('relay_only', LucideIcons.globeLock, 'Hide my internet address in calls', 'Direct calls show it to the other person, and it hints at your rough location. This sends calls through the server instead, with a little delay', also: (v) => App.i.calls.relayOnly = v),
-        if (canNotify)
-          Live(
-            query: () async => mayNotify && await e.db.get('notify') == '1',
-            builder: (c, on) => SwitchListTile(
-              secondary: icon(LucideIcons.bellRing), title: const Text('Notifications on this computer'), subtitle: const Text('Shown by your browser while this page is open. Nothing about them goes to anyone else'), //
-              value: on,
-              onChanged: (v) async {
-                if (!await App.i.setNotices(v) && c.mounted) toast(c, 'Your browser does not allow it for this page. You can change that beside the address');
-              },
-            ),
-          ),
-        if (isAndroid || canNotify) _toggle('hide_preview', LucideIcons.bell, 'Hide notification content', 'Show only that a message arrived'),
-        if (isAndroid) ...[
-          _toggle('lock', LucideIcons.fingerprint, 'Lock Tacitly', 'Ask for your fingerprint, face or screen lock after a minute away', may: (v) async => v || await App.i.prove(), also: (v) async {
-            if (!await App.i.setLock(v) && context.mounted) toast(context, 'Set up a screen lock on this phone first');
-          }),
-          _toggle('private_screen', LucideIcons.eyeOff, 'Hide from recent apps', 'Blocks screenshots, and leaves the preview in the app switcher blank', also: App.i.setPrivateScreen),
-        ],
-        ListTile(
-          leading: icon(LucideIcons.rotateCcw),
-          title: const Text('Make a new invite link'),
-          subtitle: const Text('Do this if your link got around. Anyone using the old one will need your approval'),
-          onTap: () async {
-            await e.resetInvite();
-            if (context.mounted) toast(context, 'You have a new link. The old one now needs your approval');
-          },
-        ),
+        ListTile(leading: const Patch(LucideIcons.palette, 284), title: const Text('Appearance'), trailing: more, onTap: () => go(context, const Appearance())),
+        ListTile(leading: const Patch(LucideIcons.shieldCheck, 212), title: const Text('Privacy'), trailing: more, onTap: () => go(context, const PrivacyPage())),
+        if (isAndroid || canNotify) ListTile(leading: const Patch(LucideIcons.bell, 344), title: const Text('Notifications'), trailing: more, onTap: () => go(context, const NoticesPage())),
+        ListTile(leading: const Patch(LucideIcons.star, 43), title: const Text('Starred messages'), trailing: more, onTap: () => go(context, const Starred())),
+        ListTile(leading: const Patch(LucideIcons.hardDrive, 190), title: const Text('Storage'), trailing: more, onTap: () => go(context, const Storage())),
       ]),
       if (App.i.meshSupported)
-        Group(title: 'Without internet', children: [
+        Group(children: [
           ValueListenableBuilder(
             valueListenable: App.i.meshState,
             builder: (c, m, _) => SwitchListTile(
-              secondary: icon(LucideIcons.bluetooth),
+              secondary: const Patch(LucideIcons.bluetooth, 234),
               title: const Text('Nearby mode'),
               subtitle: Text(m.problem ?? (m.on ? (m.near == 0 ? 'Looking for phones with Tacitly…' : 'Connected to ${m.near} nearby') : 'Send texts over Bluetooth when there is no internet. Other phones with Tacitly pass them along. Uses more battery')),
               value: m.on,
@@ -133,13 +85,13 @@ class _SettingsState extends State<Settings> {
             ),
           ),
         ]),
-      Group(title: 'Your account', children: [
-        if (e.isPrimary) ...[
-          ListTile(leading: icon(LucideIcons.keyRound), title: const Text('Recovery phrase'), subtitle: const Text('Twelve words that bring your account back if you lose this device'), trailing: more, onTap: () => showPhrase(context)),
+      if (e.isPrimary)
+        Group(title: 'Your account', children: [
+          ListTile(leading: const Patch(LucideIcons.keyRound, 26), title: const Text('Recovery phrase'), subtitle: const Text('Brings your account back if you lose this device'), trailing: more, onTap: () => showPhrase(context)),
           ListTile(
-            leading: icon(LucideIcons.archive),
+            leading: const Patch(LucideIcons.archive, 166),
             title: const Text('Save a backup'),
-            subtitle: const Text('A locked file with your messages and contacts, but not photos or files. It opens only with your recovery phrase'),
+            subtitle: const Text('Messages and contacts in a locked file, without photos'),
             onTap: () => attempt(context, () async {
               final d = await e.exportBackup();
               final n = DateTime.now();
@@ -147,17 +99,16 @@ class _SettingsState extends State<Settings> {
               if (u != null && context.mounted) toast(context, 'Backup saved');
             }),
           ),
-          ListTile(leading: icon(LucideIcons.monitorSmartphone), title: const Text('Linked devices'), subtitle: const Text('Use this account on your computer'), trailing: more, onTap: () => go(context, const Devices())),
-        ],
-      ]),
+          ListTile(leading: const Patch(LucideIcons.monitorSmartphone, 258), title: const Text('Linked devices'), trailing: more, onTap: () => go(context, const Devices())),
+        ]),
       Group(title: 'About', children: [
-        ListTile(leading: icon(LucideIcons.circleQuestionMark), title: const Text('How Tacitly works'), subtitle: const Text('Codes, privacy and what to do if you lose your phone'), trailing: more, onTap: () => go(context, const Help())),
-        ListTile(leading: icon(LucideIcons.server), title: const Text('Your server'), trailing: Text(e.server.host, style: Theme.of(context).textTheme.bodyMedium!.copyWith(color: Tone.of(context).quiet))),
-        ListTile(leading: icon(LucideIcons.scale), title: const Text('Open source licences'), trailing: more, onTap: () => showLicensePage(context: context, applicationName: 'Tacitly', applicationLegalese: 'AGPL-3.0')),
+        ListTile(leading: const Patch(LucideIcons.circleQuestionMark, 212), title: const Text('How Tacitly works'), trailing: more, onTap: () => go(context, const Help())),
+        ListTile(leading: const Patch(LucideIcons.server, 140), title: const Text('Your server'), trailing: Text(e.server.host, style: Theme.of(context).textTheme.bodyMedium!.copyWith(color: Tone.of(context).quiet))),
+        ListTile(leading: const Patch(LucideIcons.scale, 318), title: const Text('Open source licences'), trailing: more, onTap: () => showLicensePage(context: context, applicationName: 'Tacitly', applicationLegalese: 'AGPL-3.0')),
       ]),
       Group(children: [
         ListTile(
-          leading: Icon(e.isPrimary ? LucideIcons.trash2 : LucideIcons.logOut, size: 18, color: Tone.of(context).danger),
+          leading: Patch(e.isPrimary ? LucideIcons.trash2 : LucideIcons.logOut, 0),
           title: Text(e.isPrimary ? 'Delete account' : 'Sign out', style: TextStyle(color: Tone.of(context).danger)),
           onTap: () async {
             final ok = await confirm(
@@ -172,6 +123,75 @@ class _SettingsState extends State<Settings> {
       ]),
     ]);
   }
+}
+
+Widget _toggle(String key, IconData i, String title, String sub, {bool inverted = false, void Function(bool)? also, Future<bool> Function(bool)? may}) => Live(
+  query: () async => (await App.i.engine.db.get(key) != null) != inverted,
+  builder: (c, on) => SwitchListTile(
+    secondary: Icon(i, size: 18),
+    title: Text(title),
+    subtitle: Text(sub),
+    value: on,
+    onChanged: (v) async {
+      if (may != null && !await may(v)) return;
+      await App.i.engine.db.set(key, v != inverted ? '1' : null);
+      also?.call(v);
+      App.i.engine.refresh();
+    },
+  ),
+);
+
+/// What others can see, and what this phone gives away.
+class PrivacyPage extends StatelessWidget {
+  const PrivacyPage({super.key});
+  @override
+  Widget build(BuildContext context) => Panel(title: 'Privacy', children: [
+      Group(title: 'What people see', children: [
+        _toggle('no_read', LucideIcons.checkCheck, 'Read receipts', 'Let people see when you have read their messages', inverted: true),
+        _toggle('no_typing', LucideIcons.messageCircleMore, 'Typing indicator', 'Show when you are writing, and see when others are. Turning it off works both ways', inverted: true),
+        _toggle('no_clean', LucideIcons.link2Off, 'Clean links', 'Take out the parts of a link that tell shops and ad networks who passed it on', inverted: true),
+        _toggle('relay_only', LucideIcons.globeLock, 'Hide my internet address in calls', 'Direct calls show it to the other person, and it hints at your rough location. This sends calls through the server instead, with a little delay', also: (v) => App.i.calls.relayOnly = v),
+      ]),
+      if (isAndroid)
+        Group(title: 'On this phone', children: [
+          _toggle('lock', LucideIcons.fingerprint, 'Lock Tacitly', 'Ask for your fingerprint, face or screen lock after a minute away', may: (v) async => v || await App.i.prove(), also: (v) async {
+            if (!await App.i.setLock(v) && context.mounted) toast(context, 'Set up a screen lock on this phone first');
+          }),
+          _toggle('private_screen', LucideIcons.eyeOff, 'Hide from recent apps', 'Blocks screenshots, and leaves the preview in the app switcher blank', also: App.i.setPrivateScreen),
+        ]),
+      Group(title: 'Your invite link', children: [
+        ListTile(
+          leading: const Icon(LucideIcons.rotateCcw, size: 18),
+          title: const Text('Make a new invite link'),
+          subtitle: const Text('Do this if your link got around. Anyone using the old one will need your approval'),
+          onTap: () async {
+            await App.i.engine.resetInvite();
+            if (context.mounted) toast(context, 'You have a new link. The old one now needs your approval');
+          },
+        ),
+      ]),
+    ]);
+}
+
+class NoticesPage extends StatelessWidget {
+  const NoticesPage({super.key});
+  @override
+  Widget build(BuildContext context) => Panel(title: 'Notifications', children: [
+      Group(note: 'To silence one chat, open it, tap ⋮ and choose “Mute”.', children: [
+        if (canNotify)
+          Live(
+            query: () async => mayNotify && await App.i.engine.db.get('notify') == '1',
+            builder: (c, on) => SwitchListTile(
+              secondary: const Icon(LucideIcons.bellRing, size: 18), title: const Text('Notifications on this computer'), subtitle: const Text('Shown by your browser while this page is open. Nothing about them goes to anyone else'), //
+              value: on,
+              onChanged: (v) async {
+                if (!await App.i.setNotices(v) && c.mounted) toast(c, 'Your browser does not allow it for this page. You can change that beside the address');
+              },
+            ),
+          ),
+        _toggle('hide_preview', LucideIcons.bell, 'Hide notification content', 'Show only that a message arrived'),
+      ]),
+    ]);
 }
 
 /// The words are the account, so a borrowed phone must not show them.

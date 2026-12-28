@@ -176,13 +176,54 @@ Face faceOf(String id) {
   return (eyes: n % 6, mouth: n ~/ 7 % 6, blush: n ~/ 97 % 3 == 0, extra: Extra.none, side: (n ~/ 53 % 5 - 2) * .018, tilt: (n ~/ 311 % 7 - 3) * .055);
 }
 
+/// A face as numbers, to send or keep, with the number of its colour at the end.
+List<int> faceAs(Face f, int color) => [f.eyes, f.mouth, f.blush ? 1 : 0, f.extra.index, color];
+
+/// The other way round. Whatever we do not have becomes something we do.
+(Face, int) faceFrom(List<Object?> n) {
+  int at(int i, int most) => (n.length > i && n[i] is int ? n[i] as int : 0) % most;
+  return ((eyes: at(0, eyeKinds), mouth: at(1, mouthKinds), blush: at(2, 2) == 1, extra: Extra.values[at(3, Extra.values.length)], side: 0, tilt: 0), at(4, faceColors.length));
+}
+
+/// What a drawn face can be painted in: behind it, its lines, and a name.
+const faceColors = [
+  (Color(0xFFDCE6FB), Color(0xFF22418F), 'Blue'), (Color(0xFFE8DEFA), Color(0xFF55308F), 'Violet'), (Color(0xFFFBDDE4), Color(0xFF972845), 'Pink'), (Color(0xFFFCE3CF), Color(0xFF8A3E0E), 'Peach'), //
+  (Color(0xFFFBEDBF), Color(0xFF6B4E00), 'Yellow'), (Color(0xFFD6F0DB), Color(0xFF1C6232), 'Green'), (Color(0xFFCFEEEB), Color(0xFF115E58), 'Teal'), (Color(0xFF2A2A2E), Color(0xFFF4F4F5), 'Black'),
+];
+
+/// The same face in one of the moods, by its number in `moods`. What it wears
+/// stays on, but for the two moods that bring something of their own.
+Face inMood(Face f, int mood) {
+  Face like(int? eyes, int? mouth, {bool? blush, Extra? extra, double tilt = 0}) => (eyes: eyes ?? f.eyes, mouth: mouth ?? f.mouth, blush: blush ?? f.blush, extra: extra ?? f.extra, side: 0, tilt: tilt);
+  // Dark glasses would hide what the eyes are for.
+  final wear = f.extra == Extra.shades && mood != 8 ? Extra.glasses : f.extra;
+  return switch (mood) {
+    0 => like(null, 1, extra: wear),
+    1 => like(2, 2, extra: wear, tilt: -.1),
+    2 => like(6, 1, blush: true, extra: wear),
+    3 => like(4, 7, extra: wear),
+    4 => like(0, 6, blush: false, extra: wear, tilt: .08),
+    5 => like(0, 6, blush: true, extra: wear),
+    6 => like(7, 3, extra: wear, tilt: .16),
+    7 => like(3, 4, extra: wear, tilt: -.08),
+    8 => like(null, 4, extra: Extra.shades),
+    9 => like(2, 2, blush: true, extra: Extra.party, tilt: .1),
+    10 => like(0, 8, blush: false, extra: wear, tilt: -.12),
+    _ => like(2, 5, blush: true, extra: wear, tilt: .14),
+  };
+}
+
 /// What it does when somebody pokes it.
 Face poked(Face f) => (eyes: 4, mouth: 3, blush: true, extra: f.extra, side: f.side, tilt: -f.tilt);
 
 /// A small friendly face.
 class FacePainter extends CustomPainter {
-  FacePainter(String id, this.front, this.back) : face = faceOf(id);
-  const FacePainter.of(this.face, this.front, this.back);
+  FacePainter(String id, this.front, this.back) : face = faceOf(id), mood = -1;
+  const FacePainter.of(this.face, this.front, this.back, {this.mood = -1});
+
+  /// Adds what goes with one of the moods, such as a tear. The face itself comes
+  /// from [inMood].
+  final int mood;
   final Face face;
   final Color front, back;
 
@@ -215,6 +256,10 @@ class FacePainter extends CustomPainter {
             c
               ..drawCircle(Offset(x, y), k * .068, fill)
               ..drawCircle(Offset(x + k * .022, y - k * .024), k * .022, Paint()..color = back);
+          case 6:
+            c.drawPath(_heart(Offset(x, y), k * .075), Paint()..color = _rose);
+          case 7:
+            c.drawArc(Rect.fromCenter(center: Offset(x, y - k * .02), width: k * .12, height: k * .1), pi * .1, pi * .8, false, line);
           default:
             c.drawCircle(Offset(x, y), k * .046, fill);
         }
@@ -233,6 +278,12 @@ class FacePainter extends CustomPainter {
         c.drawCircle(Offset(0, k * .15), k * .042, line);
       case 4:
         c.drawPath(Path()..moveTo(-k * .07, k * .16)..quadraticBezierTo(k * .06, k * .19, k * .12, k * .09), line);
+      case 6:
+        c.drawArc(Rect.fromCenter(center: Offset(0, k * .21), width: k * .22, height: k * .16), pi + .3, pi - .6, false, line);
+      case 7:
+        c.drawOval(Rect.fromCenter(center: Offset(0, k * .17), width: k * .13, height: k * .17), fill);
+      case 8:
+        c.drawLine(Offset(-k * .05, k * .16), Offset(k * .09, k * .14), line);
       default:
         c
           ..drawArc(Rect.fromLTWH(-k * .12, k * .08, k * .12, k * .11), 0, pi, false, line)
@@ -246,7 +297,57 @@ class FacePainter extends CustomPainter {
       }
     }
     _wear(c, k, gap, y, fill, line);
+    _feel(c, k, gap, y, line);
     c.restore();
+  }
+
+  static Path _heart(Offset m, double r) => Path()
+    ..moveTo(m.dx, m.dy + r)
+    ..cubicTo(m.dx - r * 1.7, m.dy - r * .1, m.dx - r * .9, m.dy - r * 1.3, m.dx, m.dy - r * .4)
+    ..cubicTo(m.dx + r * .9, m.dy - r * 1.3, m.dx + r * 1.7, m.dy - r * .1, m.dx, m.dy + r);
+
+  void _feel(Canvas c, double k, double gap, double y, Paint line) {
+    void tear(double x, double down, double r) => c.drawPath(
+      Path()
+        ..moveTo(x, down - r * 1.7)
+        ..cubicTo(x + r * .5, down - r * .8, x + r, down - r * .4, x + r, down)
+        ..arcToPoint(Offset(x - r, down), radius: Radius.circular(r))
+        ..cubicTo(x - r, down - r * .4, x - r * .5, down - r * .8, x, down - r * 1.7),
+      Paint()..color = _sky,
+    );
+    void brow(double x, double inner, double outer) => c.drawLine(Offset(x.sign * k * .075, y - k * inner), Offset(x.sign * k * .23, y - k * outer), line);
+    switch (mood) {
+      case 1:
+        tear(-k * .29, k * .03, k * .035);
+        tear(k * .29, k * .03, k * .035);
+      case 2:
+        c.drawPath(_heart(Offset(k * .33, -k * .24), k * .05), Paint()..color = _rose);
+      case 4:
+        brow(-1, .15, .1);
+        brow(1, .15, .1);
+        tear(gap + k * .02, k * .09, k * .038);
+      case 5:
+        brow(-1, .07, .14);
+        brow(1, .07, .14);
+      case 6:
+        for (final (x, down, r) in const [(.2, -.24, .045), (.31, -.33, .065)]) {
+          c.drawPath(Path()..moveTo(k * (x - r), k * (down - r))..lineTo(k * (x + r), k * (down - r))..lineTo(k * (x - r), k * (down + r))..lineTo(k * (x + r), k * (down + r)), Paint()
+            ..color = front
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = k * .03
+            ..strokeCap = StrokeCap.round
+            ..strokeJoin = StrokeJoin.round);
+        }
+      case 9:
+        for (final (i, (x, down)) in const [(-.36, -.16), (-.28, -.32), (.3, -.3), (.37, -.12), (-.35, .2), (.34, .22)].indexed) {
+          c.drawCircle(Offset(k * x, k * down), k * .022, Paint()..color = [_rose, _gold, _sky][i % 3]);
+        }
+      case 10:
+        c.drawLine(Offset(gap - k * .07, y - k * .14), Offset(gap + k * .07, y - k * .17), line);
+        for (final (x, down, r) in const [(.24, -.25, .02), (.31, -.32, .028)]) {
+          c.drawCircle(Offset(k * x, k * down), k * r, Paint()..color = front);
+        }
+    }
   }
 
   static const _rose = Color(0xFFE5486D), _gold = Color(0xFFF2B632), _sky = Color(0xFF3E8BF0);
@@ -323,7 +424,7 @@ class FacePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(FacePainter o) => o.face != face || o.front != front || o.back != back;
+  bool shouldRepaint(FacePainter o) => o.face != face || o.front != front || o.back != back || o.mood != mood;
 }
 
 /// Gives a small bounce each time [on] changes to something new. Keeps still

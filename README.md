@@ -104,6 +104,9 @@ The app explains all of this too, under **Settings → How Tacitly works**.
 - **Edit a photo** before sending: cut it, turn it, draw on it, or rub over faces and numbers. What you rub over is replaced, not
   blurred, so nobody can work it out afterwards.
 - **Drawings:** sketch something and send it as a picture.
+- **Shared lists** that everyone in the chat can tick off and add to. In “Notes to self” it is a to-do list.
+- **Plans** with a day, a time and a place. Everyone says whether they are coming, and those who are get a reminder an hour before.
+- **Stickers** of your own drawn face in twelve moods. The app draws them, so nothing is fetched from anywhere.
 - **Polls**, with one answer or several. Everyone in the chat sees who voted for what.
 - **Answer first:** ask a question where nobody sees an answer before giving their own.
 - **Disappearing messages**, from one minute to four weeks after being read.
