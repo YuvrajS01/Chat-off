@@ -48,6 +48,8 @@ Future<Db> openDb() async {
       final f = File('${file.path}$s');
       if (await f.exists()) await f.delete();
     }
+    final files = Directory(p.join(dir.path, 'files'));
+    if (await files.exists()) await files.delete(recursive: true);
     key = randomBytes(32).map((b) => b.toRadixString(16).padLeft(2, '0')).join();
     await _keystore.write(key: 'db', value: key);
   }
@@ -103,7 +105,7 @@ Future<FileStore> openFiles(Db db) async =>
 
 /// Players need a file. It is removed again when [done] is called.
 Future<({Uri uri, Future<void> Function() done})> playable(Uint8List data, String mime) async {
-  final f = File(p.join((await getTemporaryDirectory()).path, 'play-${newId()}.${mime.contains('webm') ? 'webm' : 'm4a'}'));
+  final f = File(p.join((await getTemporaryDirectory()).path, 'play-${newId()}.${mime.contains('webm') ? 'webm' : mime == 'audio/aac' ? 'aac' : 'm4a'}'));
   await f.writeAsBytes(data);
   return (uri: f.uri, done: () async {
     if (await f.exists()) await f.delete();
@@ -235,6 +237,41 @@ class BleTransport extends MeshTransport {
   final _mtu = <String, int>{};
   StreamSubscription? _sub;
 
+  // What decides how hard we look for others.
+  int _level = 100;
+  bool _charging = false, _saver = false, _visible = true;
+  DateTime _woke = DateTime.now();
+  DateTime? _set;
+  Timer? _later;
+  Object? _last;
+
+  /// Looks harder for a while when somebody opens the app.
+  void visible(bool on) {
+    if (on && !_visible) _woke = DateTime.now();
+    _visible = on;
+    _pace();
+  }
+
+  /// Android ignores an app that starts looking five times in half a minute.
+  void _pace() {
+    if (_sub == null) return;
+    final now = DateTime.now(), age = now.difference(_woke);
+    final p = Pace.of(level: _level, charging: _charging, saver: _saver, visible: _visible, fresh: age.inSeconds < 30, near: _mtu.length);
+    meshSaving.value = p.saving;
+    _later?.cancel();
+    if (age.inSeconds < 30) _later = Timer(const Duration(seconds: 31) - age, _pace);
+    if (p == _last) return;
+    if (_set != null && now.difference(_set!).inSeconds < 8) {
+      _later = Timer(const Duration(seconds: 8), _pace);
+      return;
+    }
+    _last = p;
+    _set = now;
+    // The numbers are Android's own.
+    final scan = switch (p.pace) { Pace.rest => -1, Pace.low => 0, Pace.balanced => 1, Pace.fast => 2 };
+    unawaited(_ch.invokeMethod('pace', {'scan': scan, 'links': p.links, 'saving': p.saving}).catchError((_) {}));
+  }
+
   @override
   int mtu(String link) => _mtu[link] ?? 20;
 
@@ -247,15 +284,25 @@ class BleTransport extends MeshTransport {
         case 'up':
           _mtu[link!] = m['mtu'] as int;
           onLink?.call(link, true);
+          _pace();
         case 'down':
           _mtu.remove(link);
           onLink?.call(link!, false);
+          _pace();
+        case 'power':
+          _level = m['level'] as int;
+          _charging = m['charging'] as bool;
+          _saver = m['saver'] as bool;
+          _pace();
         case 'data':
           onChunk?.call(link!, m['data'] as Uint8List);
       }
     });
     final problem = await _ch.invokeMethod<String>('start');
     if (problem != null) throw StateError(problem);
+    _woke = DateTime.now();
+    _last = null;
+    _pace();
   }
 
   @override
@@ -263,12 +310,46 @@ class BleTransport extends MeshTransport {
 
   @override
   Future<void> stop() async {
+    _later?.cancel();
+    meshSaving.value = false;
     await _ch.invokeMethod('stop');
     await _sub?.cancel();
     _sub = null;
     _mtu.clear();
   }
 }
+
+/// Looking less for other phones, to spare the battery.
+final meshSaving = ValueNotifier(false);
+void meshVisible(MeshTransport? t, bool on) {
+  if (t is BleTransport) t.visible(on);
+}
+
+/// Plays a voice while it still comes in. Returns once it has been heard, or
+/// when [stopLive] is called.
+const _voice = MethodChannel('tacitly/voice');
+Future<void> playLive(Stream<Uint8List> pieces) async {
+  await _voice.invokeMethod('start');
+  await for (final p in pieces) {
+    await _voice.invokeMethod('feed', p);
+  }
+  await _voice.invokeMethod('end');
+}
+
+Future<void> stopLive() async {
+  if (Platform.isAndroid) await _voice.invokeMethod('stop').catchError((_) {});
+}
+
+/// Destroys the key of the database, which makes it unreadable at once, and then
+/// everything else. Android closes the app with it. False where that is not
+/// possible and the app has to clean up by itself.
+Future<bool> eraseAll() async {
+  await _keystore.delete(key: 'db').catchError((_) {});
+  return Platform.isAndroid && (await _system.invokeMethod<bool>('erase').catchError((_) => false) ?? false);
+}
+
+/// Without its key, what is here cannot be used. The next start begins anew.
+Future<void> startOver() async => exit(0);
 
 bool get canLocate => Platform.isAndroid;
 

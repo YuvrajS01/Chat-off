@@ -2,6 +2,7 @@ package io.github.yuvrajs01.tacitly
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.ActivityManager
 import android.app.KeyguardManager
 import android.app.PendingIntent
 import android.app.PictureInPictureParams
@@ -40,6 +41,7 @@ import io.flutter.plugin.common.MethodChannel
 class MainActivity : FlutterActivity() {
     private var mesh: BleMesh? = null
     private var wifi: WifiLink? = null
+    private var voice: VoicePlayer? = null
     private var unlocking: MethodChannel.Result? = null
     private var system: MethodChannel? = null
 
@@ -174,6 +176,7 @@ class MainActivity : FlutterActivity() {
         val messenger = flutterEngine.dartExecutor.binaryMessenger
         mesh = BleMesh(applicationContext, messenger)
         wifi = WifiLink(applicationContext, messenger)
+        voice = VoicePlayer(messenger)
         // Only the system can send the first. The second must come from ourselves.
         val inside = IntentFilter(PIP_ACTION)
         val present = IntentFilter(Intent.ACTION_USER_PRESENT)
@@ -192,6 +195,8 @@ class MainActivity : FlutterActivity() {
                     KeepAliveService.update(this, call.argument("mesh") ?: false, call.argument("call") ?: false)
                     result.success(null)
                 }
+                // Everything the app ever kept goes at once, and the app closes.
+                "erase" -> result.success(getSystemService(ActivityManager::class.java).clearApplicationUserData())
                 "locked" -> result.success(locked())
                 "where" -> where { l -> result.success(l?.let { listOf(it.latitude, it.longitude, it.accuracy.toDouble()) }) }
                 "battery" -> result.success(getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 0..100 })
@@ -366,6 +371,8 @@ class MainActivity : FlutterActivity() {
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         mesh?.stop()
         mesh = null
+        voice?.stop()
+        voice = null
         quiet()
         getSystemService(DisplayManager::class.java).unregisterDisplayListener(displays)
         system = null

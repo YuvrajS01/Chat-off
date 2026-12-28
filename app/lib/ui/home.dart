@@ -466,7 +466,7 @@ class TabFrame extends StatelessWidget {
         Positioned(
           top: p.top + 8, left: wide ? 18 : 20, right: wide ? 8 : 12, height: size, //
           child: Row(children: [
-            Expanded(child: Semantics(header: true, child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: wide ? x.titleMedium : x.headlineSmall))),
+            Expanded(child: _Thrice(title == 'Chats' ? () => askErase(context) : null, child: Semantics(header: true, child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: wide ? x.titleMedium : x.headlineSmall)))),
             if (tools.isNotEmpty) ...[Glass(radius: size / 2, child: Row(mainAxisSize: MainAxisSize.min, children: tools)), const SizedBox(width: 6)],
             Tooltip(
               message: 'Settings',
@@ -485,6 +485,32 @@ class TabFrame extends StatelessWidget {
       ]),
     );
   }
+}
+
+/// Listens for three quick taps, a way to something that has no button here.
+class _Thrice extends StatefulWidget {
+  const _Thrice(this.then, {required this.child});
+  final VoidCallback? then;
+  final Widget child;
+  @override
+  State<_Thrice> createState() => _ThriceState();
+}
+
+class _ThriceState extends State<_Thrice> {
+  final _at = <DateTime>[];
+  void _tap() {
+    final now = DateTime.now();
+    _at.removeWhere((t) => now.difference(t).inMilliseconds > 900);
+    _at.add(now);
+    if (_at.length < 3) return;
+    _at.clear();
+    widget.then!();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.then == null
+      ? widget.child
+      : GestureDetector(behavior: HitTestBehavior.opaque, excludeFromSemantics: true, onTap: _tap, child: widget.child);
 }
 
 /// The main parts of the app, always within reach.

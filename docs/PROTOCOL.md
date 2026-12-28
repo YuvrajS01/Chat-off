@@ -133,6 +133,14 @@ Packet: `version(1) hops(1) expiry-minute(4) destination(8) sealed-message`. At 
 - The phone a packet is for passes it on like every other phone, so keeping quiet does not give it away.
 - When two phones connect, each lists the ids it holds, once, and the other sends what is missing. A phone takes 120 packets a minute
   from a neighbour, also when that one keeps coming back.
+- **Crowds:** with more than two neighbours, a new packet goes to one of them, and the others get its id, hops and expiry half a second to a
+  second later (`have`, 14 bytes each). They ask for it (`want`) if nobody else brought it. Whoever stays silent for five seconds after being
+  asked is passed over for the next who has it. Room messages and packets at their last hop go to everyone at once. The first byte of a
+  chunk tells the kinds apart: 1 first, 2 last, 4 packet, 8 a list of ids from a phone that knows the following, 16 `have`, 32 `want`.
+- **Fair shares:** a phone carries at most 400 packets or 1 MB. When that is full, the neighbour that brought the most loses its oldest, so a
+  phone that sends without end pushes out only its own. What a phone wrote itself has no better place. One neighbour can be asked for
+  only so much, may leave five tickets, and gets its turn when packets go to the relay.
+- What is carried for others is kept in the encrypted database, so it outlives closing the app. It is deleted when it expires.
 - Each message is sealed once. The same packet is offered again, never a new one, and the internet gets the same bytes, so
   whatever comes twice is recognised by its hash.
 - The internet and the mesh work together. What the relay took goes to phones nearby as well when no receipt came within ten
@@ -162,6 +170,11 @@ Packet: `version(1) hops(1) expiry-minute(4) destination(8) sealed-message`. At 
 - **Rooms:** all rooms share one destination. Messages are AES-256-GCM under a key from the room's 128-bit key and a salt, and signed
   with an Ed25519 key made for this one stay, so people cannot speak as each other. The room's key is in its code. There is no forward
   secrecy: whoever recorded the radio and gets the code later can read what was said. Phones carry room messages for up to 35 minutes.
+- **Live voice in rooms:** type `live`, AAC with ADTS headers, 16 kbit/s, in numbered pieces of about 0.8 seconds. The last one says how many
+  there were. A piece that is missing when three later ones are there is skipped. Phones before 0.9.0 do not play these.
+- **Notices in rooms:** `note` with a text of up to 280 characters and an end at most 24 hours away, `unnote` to take it off. Members keep the
+  signed original and repeat it when somebody new appears, after a random wait and only if nobody else did. Only the key that wrote a
+  notice can take it off. At most five each and 30 in a room, and all are forgotten on leaving.
 
 ## Calls
 WebRTC (DTLS-SRTP), up to four people, everyone connected to everyone. Offers, answers and candidates are ordinary encrypted messages.

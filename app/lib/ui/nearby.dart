@@ -60,6 +60,12 @@ class Nearby extends StatelessWidget {
                 ],
               ),
               if (m.on) ...[
+                ValueListenableBuilder(
+                  valueListenable: meshSaving,
+                  builder: (c, saving, _) => saving
+                      ? const Group(children: [ListTile(leading: Patch(LucideIcons.batteryLow, 26), title: Text('Saving battery'), subtitle: Text('New phones are found more slowly until you charge'))])
+                      : const SizedBox.shrink(),
+                ),
                 if (near.isNotEmpty)
                   Group(title: 'Near you now', children: [
                     for (final p in near) ListTile(leading: Avatar(p.label, id: p.uid, size: 36), title: Text(p.label), trailing: more, onTap: () => openChat(c, p.uid)),

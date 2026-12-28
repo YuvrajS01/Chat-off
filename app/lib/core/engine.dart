@@ -107,17 +107,48 @@ class Engine {
   set mesh(MeshRouter? m) {
     _mesh?.onPassed = _mesh?.onErrand = null;
     _mesh?.onHere = _mesh?.onRoom = null;
+    _mesh?.onCarry = null;
+    _carryTimer?.cancel();
+    _carryTimer = null;
     _mesh = m;
     _sightings.clear();
     if (m == null) return leaveRoom();
     m.onPassed = _handed;
     m.onErrand = () => _errandsIn(const Duration(seconds: 1));
     m.onHere = _spotted;
+    m.onCarry = _carrySoon;
+    _carrySoon();
     m.onRoom = (b) => unawaited(room?.take(b));
     _errandsIn(const Duration(seconds: 1));
     unawaited(_reoffer(all: true));
     unawaited(_missing().catchError((_) {}));
     unawaited(pump());
+  }
+
+  /// Gives a mesh that is about to start what this phone carried before.
+  Future<void> resume(MeshRouter m) async => m.restore([
+    for (final r in await db.all('SELECT * FROM carried')) (packet: r['packet'] as Uint8List, from: r['nb'] as String, up: r['up'] == 1), //
+  ]);
+
+  Timer? _carryTimer;
+  void _carrySoon() => _carryTimer ??= Timer(const Duration(seconds: 3), () {
+    _carryTimer = null;
+    unawaited(_saveCarried().catchError((_) {}));
+  });
+
+  Future<void> _saveCarried() async {
+    final m = _mesh;
+    if (m == null || phase != Phase.ready) return;
+    final now = m.changes();
+    if (now.isEmpty) return;
+    await db.transaction(() async {
+      for (final e in now.entries) {
+        final c = e.value;
+        await (c == null
+            ? db.run('DELETE FROM carried WHERE id=?', [e.key])
+            : db.run('INSERT OR REPLACE INTO carried VALUES(?,?,?,?)', [e.key, c.packet, c.from, c.up ? 1 : 0]));
+      }
+    });
   }
 
   Timer? _telling;
@@ -167,6 +198,8 @@ class Engine {
     _telling?.cancel();
     _again?.cancel();
     _errandTimer?.cancel();
+    _carryTimer?.cancel();
+    await _saveCarried().catchError((_) {});
     for (final t in [..._draftTimers.values, ..._liveTimers.values]) {
       t.cancel();
     }
@@ -324,7 +357,7 @@ class Engine {
       _seen = DateTime.now();
       if (_seen.difference(seen).inSeconds > 20) poke();
       sweep();
-      _beat();
+      beat();
     });
   }
 
@@ -430,6 +463,16 @@ class Engine {
     _unsent.clear();
     uid = name = '';
     _setPhase(Phase.signedOut);
+  }
+
+  /// Erases everything here at once, without a word to anyone. It does not wait
+  /// for a connection, nor for what may be going on.
+  Future<void> erase() async {
+    _carryTimer?.cancel();
+    await _signOut();
+    // What was going on may have written something since.
+    await _lock.run(_signOut).timeout(const Duration(seconds: 5), onTimeout: () {});
+    _setPhase(Phase.fresh);
   }
 
   /// Deletes everything here and, for the main device, everything on the relay.
@@ -962,8 +1005,6 @@ class Engine {
     if (direct == null || !again && _wanted.containsKey(id) || _wanted.length > 200) return;
     _wanted[id] = (tries: _wanted[id]?.tries ?? 0, next: max(now, (_wanted[id]?.next ?? 0) - 30000));
     unawaited(_wantNext());
-    if (_beats % 24 == 0) unawaited(_sayHere());
-    if (_beats % 24 == 12) unawaited(room?.hello());
   }
 
   /// What did not come before the app was closed.
@@ -1158,7 +1199,7 @@ class Engine {
   int _asking = 0, _beats = 0;
 
   /// Every few seconds.
-  void _beat() {
+  void beat() {
     final mesh = _mesh;
     if (mesh == null || phase != Phase.ready) return;
     pump();
@@ -1166,6 +1207,9 @@ class Engine {
     unawaited(_wantNext());
     if (++_beats % 120 == 0) unawaited(_reoffer());
     if (mesh.neighbours == 0) return;
+    // Every two minutes.
+    if (_beats % 24 == 0) unawaited(_sayHere().catchError((_) {}));
+    if (_beats % 24 == 12) unawaited(room?.hello().catchError((_) {}));
     if (online) {
       // Tickets stay good for a while, and new messages keep coming.
       if (_beats % 3 == 0) _errandsIn(Duration.zero);

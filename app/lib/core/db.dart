@@ -11,7 +11,7 @@ class Db extends GeneratedDatabase {
   Iterable<TableInfo<Table, dynamic>> get allTables => const [];
 
   @override
-  int get schemaVersion => 10;
+  int get schemaVersion => 11;
 
   /// Keeps counting unread messages quick however long the history gets.
   static const _unread = 'CREATE INDEX msgs_unread ON msgs(chat, sender) WHERE status=0';
@@ -53,6 +53,10 @@ class Db extends GeneratedDatabase {
   static const _air = """CREATE TABLE air(i TEXT NOT NULL, device TEXT NOT NULL, uid TEXT NOT NULL, msg TEXT, pid TEXT,
        body TEXT NOT NULL, hands INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL DEFAULT 0, ts INTEGER NOT NULL, PRIMARY KEY(i,device)) WITHOUT ROWID""";
 
+  /// Sealed messages of others that this phone carries, see mesh.dart. up: 1
+  /// while the relay should still get it.
+  static const _carried = 'CREATE TABLE carried(id TEXT PRIMARY KEY, packet BLOB NOT NULL, nb TEXT NOT NULL, up INTEGER NOT NULL) WITHOUT ROWID';
+
   static const _schema = [
     'CREATE TABLE kv(k TEXT PRIMARY KEY, v TEXT NOT NULL) WITHOUT ROWID',
     // state: contact, out (we asked), in (they asked), known (group only), blocked
@@ -83,6 +87,7 @@ class Db extends GeneratedDatabase {
     _items,
     _todo,
     _air,
+    _carried,
     'CREATE INDEX msgs_expires ON msgs(expires) WHERE expires IS NOT NULL',
     'CREATE TABLE receipts(msg TEXT NOT NULL, uid TEXT NOT NULL, state INTEGER NOT NULL, PRIMARY KEY(msg,uid)) WITHOUT ROWID',
     'CREATE TABLE reacts(msg TEXT NOT NULL, uid TEXT NOT NULL, emoji TEXT NOT NULL, PRIMARY KEY(msg,uid)) WITHOUT ROWID',
@@ -144,6 +149,7 @@ class Db extends GeneratedDatabase {
         await customStatement('ALTER TABLE msgs ADD COLUMN via INTEGER NOT NULL DEFAULT 0');
         await customStatement('ALTER TABLE msgs ADD COLUMN passed INTEGER NOT NULL DEFAULT 0');
       }
+      if (from < 11) await customStatement(_carried);
     },
   );
 
@@ -168,7 +174,7 @@ class Db extends GeneratedDatabase {
     return v == null ? {} : jsonDecode(v) as Map<String, dynamic>;
   }
 
-  static const _wipe = ['kv', 'peers', 'sessions', 'chats', 'msgs', 'receipts', 'reacts', 'jobs', 'air', 'seen', 'stash', 'files', 'photos', 'votes', 'answers', 'items'];
+  static const _wipe = ['kv', 'peers', 'sessions', 'chats', 'msgs', 'receipts', 'reacts', 'jobs', 'air', 'carried', 'seen', 'stash', 'files', 'photos', 'votes', 'answers', 'items'];
 
   Future<void> wipe() async {
     await transaction(() async {

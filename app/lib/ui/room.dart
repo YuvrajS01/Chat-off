@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:just_audio/just_audio.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -19,8 +20,13 @@ class _Aloud {
   Future<void> _line = Future.value();
   bool _gone = false;
 
+  final _followed = <RoomLine>{};
+
   void play(RoomLine l) => _line = _line.then((_) async {
     if (_gone) return;
+    // Still talking: along with them. Otherwise from the start.
+    if (l.talking && _followed.add(l)) return playLive(l.live!);
+    if (l.sound == null) return;
     final f = await playable(l.sound!, l.mime);
     try {
       await _p.setAudioSource(AudioSource.uri(f.uri));
@@ -31,8 +37,15 @@ class _Aloud {
     }
   }).catchError((_) {});
 
+  /// So that others are not heard in what we say.
+  void hush() {
+    unawaited(stopLive());
+    unawaited(_p.stop().catchError((_) {}));
+  }
+
   Future<void> close() async {
     _gone = true;
+    unawaited(stopLive());
     await _p.dispose();
   }
 }
@@ -53,12 +66,18 @@ class _RoomPageState extends State<RoomPage> {
   Timer? _tick;
   String _mime = 'audio/mp4';
 
+  /// Whether others hear us while we talk, or once we let go.
+  bool _live = false;
+  Speaking? _speaking;
+  Completer<void>? _lastWord;
+
   /// Longer than this does not fit through Bluetooth in a sensible time.
   static const _most = 20;
 
   @override
   void initState() {
     super.initState();
+    App.i.engine.db.get('talk_live').then((v) => mounted ? setState(() => _live = v != null) : null).ignore();
     _voices = widget.room.voices.listen((l) => _loud && _since == null ? _aloud.play(l) : null);
   }
 
@@ -66,6 +85,7 @@ class _RoomPageState extends State<RoomPage> {
   void dispose() {
     _tick?.cancel();
     _voices.cancel();
+    unawaited(_speaking?.end());
     unawaited(_rec.dispose());
     unawaited(_aloud.close());
     _text.dispose();
@@ -76,13 +96,22 @@ class _RoomPageState extends State<RoomPage> {
     if (_held) return;
     _held = true;
     feel();
+    _aloud.hush();
     await attempt(context, () async {
       if (!await _rec.hasPermission()) throw const FormatException('Allow the microphone to talk here.');
       final aac = await _rec.isEncoderSupported(AudioEncoder.aacLc);
       _mime = aac ? 'audio/mp4' : 'audio/webm';
       if (!_held) return; // Let go while Android was asking.
-      await _rec.start(RecordConfig(encoder: aac ? AudioEncoder.aacLc : AudioEncoder.opus, bitRate: 16000, sampleRate: 16000, numChannels: 1), path: await recordingPath());
-      if (!mounted || !_held) return _rec.cancel();
+      final how = RecordConfig(encoder: aac ? AudioEncoder.aacLc : AudioEncoder.opus, bitRate: 16000, sampleRate: 16000, numChannels: 1);
+      if (_live && aac) {
+        final sound = await _rec.startStream(how), end = _lastWord = Completer<void>();
+        if (!mounted || !_held) return _rec.cancel();
+        final s = _speaking = widget.room.startSpeaking();
+        sound.listen((Uint8List b) => s.add(b), onError: (_) {}, onDone: () => end.isCompleted ? null : end.complete());
+      } else {
+        await _rec.start(how, path: await recordingPath());
+        if (!mounted || !_held) return _rec.cancel();
+      }
       setState(() => _since = DateTime.now());
       _tick = Timer.periodic(const Duration(milliseconds: 200), (_) => DateTime.now().difference(_since!).inSeconds >= _most ? _release() : setState(() {}));
     });
@@ -94,6 +123,15 @@ class _RoomPageState extends State<RoomPage> {
     _tick?.cancel();
     if (from == null) return;
     setState(() => _since = null);
+    if (_speaking case final s?) {
+      _speaking = null;
+      await attempt(context, () async {
+        await _rec.stop();
+        await _lastWord!.future.timeout(const Duration(seconds: 1), onTimeout: () {});
+        await (DateTime.now().difference(from).inMilliseconds < 500 ? s.cancel() : s.end());
+      });
+      return;
+    }
     if (DateTime.now().difference(from).inMilliseconds < 500) return _rec.cancel();
     await attempt(context, () async {
       final path = await _rec.stop();
@@ -110,6 +148,51 @@ class _RoomPageState extends State<RoomPage> {
     unawaited(widget.room.say(s));
   }
 
+  Future<void> _setLive(bool on) async {
+    if (_since != null) return;
+    setState(() => _live = on);
+    await App.i.engine.db.set('talk_live', on ? '1' : null);
+  }
+
+  Future<void> _note() async {
+    final s = await askText(context, title: 'Put up a notice', note: 'Everyone in this room sees it, also those who come later. It is gone once the room is empty.', hint: 'Water at gate 3', action: 'Next', max: 280, lines: 4);
+    if (s == null || s.isEmpty || !mounted) return;
+    final h = await pickOne<int>(context, const [
+      Pick(LucideIcons.clock1, 'Show it for an hour', 1), Pick(LucideIcons.clock6, 'Show it for 6 hours', 6), Pick(LucideIcons.sun, 'Show it for a day', 24), //
+    ]);
+    if (h != null && mounted) await attempt(context, () => widget.room.addNote(s, Duration(hours: h)));
+  }
+
+  Widget _notes(List<RoomNote> all) {
+    final t = Tone.of(context), x = Theme.of(context).textTheme;
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .26),
+      child: ListView(shrinkWrap: true, padding: const EdgeInsets.fromLTRB(16, 0, 16, 6), children: [
+        for (final n in all)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Material(
+              color: t.raised,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: t.line)),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
+                child: Row(children: [
+                  const Patch(LucideIcons.pin, 43),
+                  const SizedBox(width: 12),
+                  Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(n.text, style: x.bodyLarge),
+                    const SizedBox(height: 2),
+                    Text('${n.who == widget.room.me.uid ? 'You' : n.name}, until ${clock(n.until)}', style: x.bodySmall),
+                  ])),
+                  if (n.who == widget.room.me.uid) Tool('Take this notice off', LucideIcons.x, () => attempt(context, () => widget.room.dropNote(n)), size: 36) else const SizedBox(width: 6),
+                ]),
+              ),
+            ),
+          ),
+      ]),
+    );
+  }
+
   Future<void> _leave() async {
     if (!await confirm(context, title: 'Leave this room?', body: 'What was said here disappears from your phone.', action: 'Leave') || !mounted) return;
     App.i.engine.leaveRoom();
@@ -122,6 +205,7 @@ class _RoomPageState extends State<RoomPage> {
     return Scaffold(
       appBar: panelBar(context, r.invite.name, actions: [
         Tool(_loud ? 'Stop playing voices aloud' : 'Play voices aloud', _loud ? LucideIcons.volume2 : LucideIcons.volumeX, () => setState(() => _loud = !_loud), size: 38, color: t.ink),
+        Tool('Put up a notice', LucideIcons.pin, _note, size: 38, color: t.ink),
         Tool('Invite', LucideIcons.userPlus, () => go(context, _Invite(r)), size: 38, color: t.ink),
         Tool('Leave', LucideIcons.logOut, _leave, size: 38, color: t.ink),
       ]),
@@ -130,14 +214,15 @@ class _RoomPageState extends State<RoomPage> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 600),
             child: Live(
-              query: () async => (App.i.engine.room == r, [...r.lines], r.others),
+              query: () async => (App.i.engine.room == r, [...r.lines], r.others, r.notes),
               builder: (c, d) {
-                final (open, lines, others) = d;
+                final (open, lines, others, notes) = d;
                 return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
                   Padding(
                     padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
                     child: Text(!open ? 'This room has closed.' : others.isEmpty ? 'Nobody else is here yet' : 'With ${others.map((o) => o.name).join(', ')}', textAlign: TextAlign.center, style: x.bodySmall),
                   ),
+                  if (notes.isNotEmpty) _notes(notes),
                   Expanded(
                     child: lines.isEmpty
                         ? Center(child: Padding(padding: const EdgeInsets.all(32), child: Text('Write something, or hold the button to talk. Nothing said here is kept.', textAlign: TextAlign.center, style: x.bodyMedium!.copyWith(color: t.quiet))))
@@ -166,11 +251,13 @@ class _RoomPageState extends State<RoomPage> {
             borderRadius: BorderRadius.circular(18),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
-              onTap: l.sound == null ? null : () => _aloud.play(l),
+              onTap: l.sound == null || l.talking ? null : () => _aloud.play(l),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
-                child: l.sound == null
+                child: l.mime.isEmpty
                     ? Text(l.text, style: x.bodyLarge!.copyWith(color: fg))
+                    : l.sound == null || l.talking || mine && _speaking?.line == l
+                    ? Row(mainAxisSize: MainAxisSize.min, children: [Icon(LucideIcons.radio, size: 18, color: fg), const SizedBox(width: 9), Text('Talking now', style: x.labelLarge!.copyWith(color: fg))])
                     : Row(mainAxisSize: MainAxisSize.min, children: [Icon(LucideIcons.audioLines, size: 18, color: fg), const SizedBox(width: 9), Text('Play again', style: x.labelLarge!.copyWith(color: fg))]),
               ),
             ),
@@ -186,7 +273,7 @@ class _RoomPageState extends State<RoomPage> {
       padding: const EdgeInsets.fromLTRB(12, 4, 12, 14),
       child: Column(children: [
         Semantics(
-          button: true, label: talking ? 'Stop talking and send' : 'Talk', excludeSemantics: true, onTap: () => talking ? _release() : _press(), //
+          button: true, label: talking ? (_speaking != null ? 'Stop talking' : 'Stop talking and send') : 'Talk', excludeSemantics: true, onTap: () => talking ? _release() : _press(), //
           child: Listener(
             onPointerDown: (_) => _press(),
             onPointerUp: (_) => _release(),
@@ -201,7 +288,12 @@ class _RoomPageState extends State<RoomPage> {
           ),
         ),
         const SizedBox(height: 8),
-        Text(talking ? 'Let go to send, $left s left' : 'Hold to talk', style: x.bodySmall),
+        Text(!talking ? 'Hold to talk' : _speaking != null ? 'You are live, $left s left' : 'Let go to send, $left s left', style: x.bodySmall),
+        const SizedBox(height: 10),
+        Wrap(spacing: 6, runSpacing: 6, alignment: WrapAlignment.center, children: [
+          Pill('Send when I let go', on: !_live, small: true, onTap: () => _setLive(false)),
+          Pill('Live while I talk', on: _live, small: true, onTap: () => _setLive(true)),
+        ]),
         const SizedBox(height: 12),
         Glass(
           radius: 24,

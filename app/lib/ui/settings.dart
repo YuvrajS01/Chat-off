@@ -1,4 +1,5 @@
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -127,9 +128,28 @@ class _SettingsState extends State<Settings> {
             if (ok && context.mounted) await attempt(context, e.deleteAccount);
           },
         ),
+        ListTile(
+          leading: const Patch(LucideIcons.eraser, 0),
+          title: Text(kIsWeb ? 'Erase this browser' : 'Erase this phone', style: TextStyle(color: Tone.of(context).danger)),
+          subtitle: Text(e.isPrimary && !kIsWeb ? 'At once, also without internet. Or tap “Chats” three times' : 'At once, also without internet'),
+          onTap: () => askErase(context),
+        ),
       ]),
     ]);
   }
+}
+
+/// For when everything has to go right now.
+Future<void> askErase(BuildContext c) async {
+  final main = App.i.engine.isPrimary;
+  final ok = await confirm(
+    c,
+    title: 'Erase everything here?',
+    body: 'Every message, photo and key is erased from this ${kIsWeb ? 'browser' : 'phone'} at once${kIsWeb ? '' : ', and the app closes'}. It cannot be undone.\n\n'
+        '${main ? 'Your account stays on the server. Only your recovery phrase brings it back, without your messages.' : 'Your main phone keeps its copy.'}',
+    action: 'Erase now',
+  );
+  if (ok) await App.i.erase();
 }
 
 Widget _toggle(String key, IconData i, String title, String sub, {bool inverted = false, void Function(bool)? also, Future<bool> Function(bool)? may}) => Live(

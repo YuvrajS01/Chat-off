@@ -18,7 +18,7 @@ import 'harness.dart';
 /// Phones in a room: each can reach only the ones it is linked to.
 class Air {
   final nodes = <String, FakeRadio>{};
-  int chunks = 0;
+  int chunks = 0, bytes = 0;
   void join(String a, String b) {
     nodes[a]!.peers.add(b);
     nodes[b]!.peers.add(a);
@@ -48,6 +48,7 @@ class FakeRadio extends MeshTransport {
     if (!peers.contains(link)) throw StateError('gone');
     if (c.length > 100) throw StateError('chunk too big');
     air.chunks++;
+    air.bytes += c.length;
     await Future<void>.delayed(Duration.zero);
     air.nodes[link]!.onChunk!(me, c);
   }
@@ -68,10 +69,10 @@ class _No implements Random {
   double nextDouble() => 0;
 }
 
-({MeshRouter r, List<String> got}) node(Air air, String name, {DateTime Function()? clock, Random? lot}) {
+({MeshRouter r, List<String> got}) node(Air air, String name, {DateTime Function()? clock, Random? lot, Duration? pause}) {
   final got = <String>[];
   return (
-    r: MeshRouter(transport: FakeRadio(air, name), device: 'dev-$name', deliver: (b) async => got.add(b), clock: clock, lot: lot),
+    r: MeshRouter(transport: FakeRadio(air, name), device: 'dev-$name', deliver: (b) async => got.add(b), clock: clock, lot: lot, pause: () => pause ?? const Duration(milliseconds: 30)),
     got: got,
   );
 }
@@ -203,6 +204,132 @@ void main() {
     s.link(true);
     await settle();
     expect({for (final p in s.heard) b64(p)}.length, inInclusiveRange(100, 120));
+  });
+
+  test('one phone that sends without end pushes out only its own', () async {
+    final air = Air();
+    var t = DateTime(2027);
+    final a = node(air, 'a', clock: () => t), b = node(air, 'b', clock: () => t), z = node(air, 'z', clock: () => t);
+    final e = node(air, 'e', clock: () => t);
+    air.join('a', 'b');
+    await a.r.send('dev-z', b64(randomBytes(300)));
+    await settle();
+    air.part('a', 'b');
+    await b.r.send('dev-z', b64(randomBytes(300))); // Its own does no better and no worse.
+    air.join('e', 'b');
+    for (var m = 0; m < 6; m++) {
+      for (var i = 0; i < 110; i++) {
+        await e.r.send('dev-q', b64(randomBytes(60)));
+      }
+      await settle();
+      t = t.add(const Duration(minutes: 1));
+    }
+    final up = b.r.errands(10).map((e) => e.to).toList();
+    expect(up, contains(b64(MeshRouter.hint('dev-z', t.millisecondsSinceEpoch ~/ 86400000))), reason: 'nor does it hold up what goes to the internet');
+    air.part('e', 'b');
+    air.join('b', 'z');
+    await until(() => z.got.length == 2, 'both came through');
+  });
+
+  test('in a crowd everyone gets it, without hearing it from everybody', () async {
+    for (final (n, links) in [(30, 5), (60, 8)]) {
+      final air = Air(), lot = Random(4), body = b64(randomBytes(900));
+      final all = [for (var i = 0; i < n; i++) node(air, 'n$i', lot: Random(i))];
+      final has = <String>{};
+      void join(int x, int y) {
+        if (x != y && has.add('${min(x, y)}-${max(x, y)}')) air.join('n$x', 'n$y');
+      }
+
+      for (var i = 1; i < n; i++) {
+        join(i, lot.nextInt(i));
+      }
+      while (has.length * 2 < n * links) {
+        join(lot.nextInt(n), lot.nextInt(n));
+      }
+      await settle();
+      air.bytes = 0;
+      await all[0].r.send('dev-n${n - 1}', body);
+      await until(() => all.every((p) => p.r.carries(MeshRouter.idOf(all[0].r.hintNow('dev-n${n - 1}'), unb64(body)))), 'with everyone');
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(all[n - 1].got, [body]);
+      final copies = air.bytes / n / 924;
+      printOnFailure('$n phones: $copies');
+      expect(copies, lessThan(3.3), reason: 'it was 5 and 10 when everyone sent it to everyone');
+    }
+  });
+
+  test('who says to have something and does not send it holds nothing up', () async {
+    final air = Air();
+    var t = DateTime(2027);
+    final a = node(air, 'a', clock: () => t), b = node(air, 'b', clock: () => t);
+    final liar = FakeRadio(air, 'liar')
+      ..onLink = ((_, _) {})
+      ..onChunk = (_, _) {};
+    air.join('liar', 'b');
+    b.r.transport.onChunk!('liar', Uint8List.fromList([11])); // speaks as we do
+    final body = b64(randomBytes(300));
+    await a.r.send('dev-b', body);
+    final id = unb64(MeshRouter.idOf(a.r.hintNow('dev-b'), unb64(body)));
+    b.r.transport.onChunk!('liar', Uint8List.fromList([19, ...id, 7, ...(ByteData(4)..setUint32(0, t.millisecondsSinceEpoch ~/ 60000 + 300)).buffer.asUint8List()]));
+    for (var i = 0; i < 5; i++) {
+      await a.r.send('dev-x', b64(randomBytes(60))); // Enough for a to name them first.
+    }
+    air.join('a', 'b');
+    await settle();
+    expect(b.got, isEmpty, reason: 'asked the other one');
+    t = t.add(const Duration(seconds: 6));
+    await until(() => b.got.length == 1, 'then asked a');
+    await liar.stop();
+    await a.r.stop();
+    await b.r.stop();
+  });
+
+  test('what is carried for others outlives a restart', () async {
+    final air = Air();
+    final a = node(air, 'a'), b = node(air, 'b'), z = node(air, 'z');
+    var told = 0;
+    b.r.onCarry = () => told++;
+    air.join('a', 'b');
+    await a.r.send('dev-z', b64(randomBytes(300)));
+    await settle();
+    final kept = b.r.changes();
+    expect((told, kept.length, kept.values.single!.up), (1, 1, true));
+    b.r.done(kept.keys);
+    expect(b.r.changes().values.single!.up, isFalse, reason: 'the relay has it');
+    air.part('a', 'b');
+    final again = node(air, 'b');
+    again.r.restore([kept.values.single!, (packet: Uint8List(80), from: 'x', up: true)]);
+    expect(again.r.errands(9).length, 1);
+    air.join('b', 'z');
+    await until(() => z.got.length == 1, 'delivered');
+  });
+
+  test('voices keep their order when a link is busy', () async {
+    final air = Air();
+    final a = node(air, 'a'), b = node(air, 'b');
+    final heard = <int>[];
+    b.r.onRoom = (x) => heard.add(x[0]);
+    air.join('a', 'b');
+    for (var i = 0; i < 20; i++) {
+      await a.r.send('dev-q', b64(randomBytes(900)));
+    }
+    for (var i = 0; i < 6; i++) {
+      a.r.inRoom(Uint8List.fromList([i, ...randomBytes(300)]), first: true);
+    }
+    await until(() => heard.length == 6, 'all');
+    expect(heard, [0, 1, 2, 3, 4, 5]);
+  });
+
+  test('looks less for others when the battery is low', () {
+    Pace p({int level = 80, bool charging = false, bool saver = false, bool visible = false, bool fresh = false, int near = 0}) =>
+        Pace.of(level: level, charging: charging, saver: saver, visible: visible, fresh: fresh, near: near).pace;
+    expect(p(fresh: true), Pace.fast);
+    expect(p(visible: true), Pace.balanced);
+    expect(p(), Pace.low);
+    expect(p(charging: true, level: 5, saver: true), Pace.balanced);
+    expect(p(level: 10, fresh: true, visible: true), Pace.low);
+    expect(p(level: 10, near: 1), Pace.rest);
+    expect(p(saver: true, near: 1), Pace.rest);
   });
 
   test('expired, oversized, flooding and malformed traffic is dropped', () async {
@@ -522,6 +649,97 @@ void main() {
     expect(b.lines, isEmpty);
     expect(await w.b.db.all('SELECT * FROM msgs'), isEmpty);
     expect(RoomKey.parse('tacitly:room#e30'), isNull);
+  });
+
+  test('voices can be heard while someone talks', () async {
+    Room.pause = () => const Duration(milliseconds: 60);
+    final w = await strangers();
+    final a = await w.a.enterRoom(RoomKey.fresh('Camp')), b = await w.b.enterRoom(RoomKey.parse(a.invite.code)!);
+    await until(() => a.others.isNotEmpty && b.others.isNotEmpty, 'together');
+    final said = randomBytes(4000), first = b.voices.first;
+    final s = a.startSpeaking()..add(Uint8List.sublistView(said, 0, 1700));
+    final line = await first.timeout(const Duration(seconds: 5));
+    expect((line.talking, line.sound), (true, null), reason: 'heard before the end');
+    final heard = line.live!.fold(<int>[], (l, x) => l..addAll(x));
+    s
+      ..add(Uint8List.sublistView(said, 1700, 3400))
+      ..add(Uint8List.sublistView(said, 3400));
+    await s.end();
+    expect(await heard.timeout(const Duration(seconds: 5)), said);
+    expect(line.talking, isFalse);
+    expect(line.sound, said);
+    expect(a.lines.single.sound, said);
+    await a.startSpeaking().cancel();
+    expect(a.lines.length, 1, reason: 'a touch is not a message');
+
+    // One piece got lost, and the rest is heard all the same.
+    final sealed = <Uint8List>[], c = Room(a.invite, 'Cat', await Room.newMe(), (x, {required first}) => sealed.add(x), () => w.a.now, () {});
+    final t = c.startSpeaking();
+    for (var i = 0; i < 6; i++) {
+      t.add(Uint8List(1600)..[0] = i);
+    }
+    await t.end();
+    final next = b.voices.first;
+    for (final i in [1, 0, 3, 4, 5, 6]) {
+      await b.take(sealed[i]);
+    }
+    final l = await next, got = <int>[];
+    l.live!.listen((x) => x.isEmpty ? null : got.add(x[0]));
+    await settle();
+    expect(got, [0, 1, 3, 4, 5]);
+    w.b.leaveRoom();
+    expect(l.talking, isFalse);
+  });
+
+  test('says every two minutes that we are still here', () async {
+    final w = await strangers();
+    final a = await w.a.enterRoom(RoomKey.fresh('Camp')), b = await w.b.enterRoom(RoomKey.parse(a.invite.code)!);
+    await until(() => b.others.isNotEmpty, 'together');
+    skew = const Duration(minutes: 6);
+    addTearDown(() => skew = Duration.zero);
+    expect(b.others, isEmpty);
+    for (var i = 0; i < 24; i++) {
+      w.a.beat();
+    }
+    await until(() => b.others.isNotEmpty, 'still there');
+  });
+
+  test('notices wait for those who come later', () async {
+    Room.pause = () => const Duration(milliseconds: 60);
+    final w = await strangers();
+    final a = await w.a.enterRoom(RoomKey.fresh('Camp'));
+    await a.addNote('Water at gate 3', const Duration(hours: 6));
+    await a.addNote('Wrong', const Duration(hours: 1));
+    await a.dropNote(a.notes.firstWhere((n) => n.text == 'Wrong'));
+    expect(a.notes.map((n) => n.text), ['Water at gate 3']);
+    skew = const Duration(hours: 2); // Long after any phone still carries it.
+    addTearDown(() => skew = Duration.zero);
+    final b = await w.b.enterRoom(RoomKey.parse(a.invite.code)!);
+    await until(() => b.notes.length == 1, 'told');
+    expect((b.notes.single.name, b.notes.single.text), ('Ann', 'Water at gate 3'));
+    await b.dropNote(b.notes.single);
+    await settle();
+    expect(a.notes.length, 1, reason: 'only who wrote it can take it off');
+    await a.dropNote(a.notes.single);
+    await until(() => b.notes.isEmpty, 'taken off');
+    for (var i = 0; i < 5; i++) {
+      await b.addNote('n$i', const Duration(hours: 1));
+    }
+    await expectLater(b.addNote('one more', const Duration(hours: 1)), throwsFormatException);
+    skew = const Duration(hours: 4);
+    expect(b.notes, isEmpty, reason: 'over');
+  });
+
+  test('erasing works without a server and leaves nothing', () async {
+    final w = await strangers();
+    await w.a.addContact(Invite.parse((await w.b.invite()).code)!);
+    await eventually(() async => (await w.a.peer(w.b.uid))?.state == 'contact', 'met');
+    await w.a.sendText(w.b.uid, 'secret');
+    await w.a.erase();
+    expect(w.a.phase, Phase.fresh);
+    for (final t in ['kv', 'msgs', 'peers', 'sessions', 'carried', 'air', 'jobs']) {
+      expect(await w.a.db.all('SELECT * FROM $t'), isEmpty, reason: t);
+    }
   });
 
   test('a check-in reaches people nearby, with where we are', () async {

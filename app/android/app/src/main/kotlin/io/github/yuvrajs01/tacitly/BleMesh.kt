@@ -20,11 +20,16 @@ import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelUuid
+import android.os.PowerManager
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
@@ -69,6 +74,7 @@ class BleMesh(private val context: Context, messenger: BinaryMessenger) {
             when (call.method) {
                 "start" -> result.success(start())
                 "stop" -> { stop(); result.success(null) }
+                "pace" -> { pace(call.argument("scan")!!, call.argument("links")!!, call.argument("saving")!!); result.success(null) }
                 "send" -> send(call.argument("link")!!, call.argument("data")!!, result)
                 else -> result.notImplemented()
             }
@@ -105,9 +111,12 @@ class BleMesh(private val context: Context, messenger: BinaryMessenger) {
             advertise(advertiser)
             running = true
             main.postDelayed(rename, RENAME)
-            scan(ScanSettings.SCAN_MODE_LOW_LATENCY)
-            // Look hard at first, then settle into a mode that is gentle on the battery.
-            main.postDelayed(relax, 30_000)
+            scan(scanning)
+            // How hard to look from here on is decided in Dart (Pace in mesh.dart).
+            val power = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
+            power.addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+            context.registerReceiver(battery, power) // Only the system can send these.
+            listening = true
         } catch (e: SecurityException) {
             stop()
             return "permission"
@@ -122,7 +131,7 @@ class BleMesh(private val context: Context, messenger: BinaryMessenger) {
         advertising = callback
         advertiser.startAdvertising(
             AdvertiseSettings.Builder()
-                .setAdvertiseMode(AdvertiseSettings.ADVERTISE_MODE_BALANCED)
+                .setAdvertiseMode(if (saving) AdvertiseSettings.ADVERTISE_MODE_LOW_POWER else AdvertiseSettings.ADVERTISE_MODE_BALANCED)
                 .setTxPowerLevel(AdvertiseSettings.ADVERTISE_TX_POWER_HIGH)
                 .setConnectable(true).build(),
             AdvertiseData.Builder().addServiceData(ParcelUuid(SERVICE), nonce).build(),
@@ -150,14 +159,50 @@ class BleMesh(private val context: Context, messenger: BinaryMessenger) {
         }
     }
 
-    private val relax = Runnable {
-        if (running) {
-            stopScan()
-            scan(ScanSettings.SCAN_MODE_LOW_POWER)
+    private var scanning = ScanSettings.SCAN_MODE_LOW_LATENCY
+    private var maxLinks = MAX_LINKS
+    private var saving = false
+    private var listening = false
+    private var power = ""
+
+    private val battery = object : BroadcastReceiver() {
+        private var level = 100
+        private var charging = false
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == Intent.ACTION_BATTERY_CHANGED) {
+                val of = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+                if (of > 0) level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, 100) * 100 / of
+                charging = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+            }
+            val saver = context.getSystemService(PowerManager::class.java).isPowerSaveMode
+            val now = "$level $charging $saver"
+            if (now == power) return
+            power = now
+            emit("t" to "power", "level" to level, "charging" to charging, "saver" to saver)
+        }
+    }
+
+    /** [mode] is one of Android's, or -1 to leave finding to others. */
+    private fun pace(mode: Int, links: Int, save: Boolean) {
+        maxLinks = links
+        if (mode != scanning) {
+            scanning = mode
+            if (running) {
+                stopScan()
+                scan(mode)
+            }
+        }
+        if (save != saving) {
+            saving = save
+            if (running) {
+                stopAdvertising()
+                try { manager?.adapter?.bluetoothLeAdvertiser?.let { advertise(it) } } catch (_: Exception) {}
+            }
         }
     }
 
     private fun scan(mode: Int) {
+        if (mode < 0) return
         manager?.adapter?.bluetoothLeScanner?.startScan(
             listOf(ScanFilter.Builder().setServiceData(ParcelUuid(SERVICE), ByteArray(0)).build()),
             ScanSettings.Builder().setScanMode(mode).build(),
@@ -170,7 +215,9 @@ class BleMesh(private val context: Context, messenger: BinaryMessenger) {
     }
 
     fun stop() {
-        main.removeCallbacks(relax)
+        if (listening) try { context.unregisterReceiver(battery) } catch (_: Exception) {}
+        listening = false
+        power = ""
         main.removeCallbacks(rename)
         running = false
         stopScan()
@@ -195,7 +242,7 @@ class BleMesh(private val context: Context, messenger: BinaryMessenger) {
 
     private fun found(device: BluetoothDevice, theirs: ByteArray) {
         val id = hex(theirs)
-        if (!running || id == hex(nonce) || linked(id) || clients.containsKey(device.address) || clients.size >= MAX_LINKS) return
+        if (!running || id == hex(nonce) || linked(id) || clients.containsKey(device.address) || clients.size >= maxLinks) return
         val now = System.currentTimeMillis()
         if (firstSeen.size > 200) firstSeen.clear()
         val since = now - firstSeen.getOrPut(id) { now }

@@ -485,6 +485,7 @@ class App with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _visible = state == AppLifecycleState.resumed;
+    meshVisible(_mesh?.transport, _visible);
     if (_visible) {
       engine.poke();
       // It may have been allowed to be on time while we were away.
@@ -586,6 +587,16 @@ class App with WidgetsBindingObserver {
 
   // --------------------------------------------------------------- nearby mode
 
+  /// Erases everything on this device, whether or not there is a connection.
+  Future<void> erase() async {
+    // The key first. Whatever happens after that, nothing can be read again.
+    if (await eraseAll()) return;
+    if (calls.phase != CallPhase.idle) unawaited(calls.hangUp().catchError((_) {}));
+    await setMesh(false).catchError((_) {});
+    await engine.erase().catchError((_) {});
+    await startOver();
+  }
+
   bool get meshSupported => isAndroid;
 
   Future<void> setMesh(bool on) async {
@@ -618,6 +629,7 @@ class App with WidgetsBindingObserver {
       unawaited(engine.pump());
     };
     try {
+      await engine.resume(m);
       await m.start();
     } catch (e) {
       await engine.db.set('mesh', null);

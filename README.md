@@ -92,7 +92,7 @@ There is no app yet. You can open the web address in Safari, but this has not be
 | **Nickname** | Your own name for a contact. Only you see it. |
 | **Linked device** | A browser that uses the same account as your phone. |
 | **Nearby mode** | Chats over Bluetooth when there is no internet, and one phone with signal serves the others. |
-| **Without internet** | Add people, send photos and files over Wi-Fi, talk in rooms with hold to talk, check in, and pass the app on. |
+| **Without internet** | Add people, send photos and files over Wi-Fi, talk in rooms with hold to talk (live, or sent when you let go), put up notices there, check in, and pass the app on. |
 
 The app explains all of this too, under **Settings → How Tacitly works**.
 
@@ -177,7 +177,9 @@ The app explains all of this too, under **Settings → How Tacitly works**.
 - **App lock** with your fingerprint, face or screen lock, and a blank preview in the app switcher.
 - **Lock a single chat** the same way. What is in it stays out of notices, search and the list of chats.
 - **Nearby mode** (experimental): messages travel by Bluetooth and hop through other phones with Tacitly. One of them having
-  internet is enough to send and collect for all. Photos and files go straight between phones over Wi-Fi.
+  internet is enough to send and collect for all. Photos and files go straight between phones over Wi-Fi. It looks for
+  others less often when your battery is low.
+- **Erase everything** by tapping “Chats” three times and confirming. It needs no internet and leaves nothing on the phone.
 
 **On a computer**
 
@@ -270,6 +272,8 @@ A few more things worth knowing:
   equipment could recognise it again later by the locked messages it carries, though not read them. While “Share internet for
   messages” is on, the server can tell which accounts were near each other. You can turn that off.
 - **Rooms** are open to everyone who has the code, also to someone who recorded the radio and gets the code later.
+- **Erasing your phone** does not remove your account from the server, or what others have received. “Delete account” does
+  the first, and needs internet.
 - **Ringing:** the person calling you learns that your phone rings, or that you are on another call. Nobody else does.
 - **Screen sharing** shows everything on the screen you pick, notifications too. On Android, Tacitly itself stays black.
 - **Nobody independent has checked the security of this project.** Version 0.5.0 fixed nine problems found in a review

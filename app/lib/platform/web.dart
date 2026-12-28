@@ -192,6 +192,13 @@ Future<({double lat, double lon, int acc})?> whereAmI() {
   return out.future;
 }
 
+final meshSaving = ValueNotifier(false);
+void meshVisible(MeshTransport? t, bool on) {}
+Future<void> playLive(Stream<Uint8List> pieces) => pieces.drain();
+Future<void> stopLive() async {}
+Future<bool> eraseAll() async => false;
+Future<void> startOver() async => web.window.location.reload();
+
 Future<int?> batteryLeft() async => null;
 Future<String?> appFile() async => null;
 
