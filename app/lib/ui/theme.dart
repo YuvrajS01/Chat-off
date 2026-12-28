@@ -62,6 +62,12 @@ class Tone extends ThemeExtension<Tone> {
     ink: dark ? Colors.white : Colors.black, quiet: Color(dark ? 0xFFDADADA : 0xFF3D3D3D), signal: signal, danger: danger, mine: mine, onMine: onMine, main: main, onMain: onMain, dark: dark,
   );
 
+  /// For text that stands on a photo: darker small print, and lines as they were.
+  Tone get clear => Tone(
+    paper: paper, side: side, raised: raised, fill: fill, line: line, ink: strong.ink, quiet: strong.quiet, //
+    signal: signal, danger: danger, mine: mine, onMine: onMine, main: main, onMain: onMain, dark: dark,
+  );
+
   static Tone of(BuildContext c) => Theme.of(c).extension<Tone>()!;
 
   /// A quiet tint that stays the same for one person or group, so two people
@@ -133,8 +139,8 @@ class _Ring extends OutlineInputBorder {
       : super.lerpFrom(a, t);
 }
 
-ThemeData buildTheme(Brightness b, Accent accent, {bool strong = false}) {
-  final base = (b == Brightness.light ? Tone.light : Tone.night).tinted(accent), t = strong ? base.strong : base;
+ThemeData buildTheme(Brightness b, Accent accent, {bool strong = false, bool clear = false}) {
+  final base = (b == Brightness.light ? Tone.light : Tone.night).tinted(accent), t = strong ? base.strong : clear ? base.clear : base;
   final scheme = ColorScheme(
     brightness: b, primary: t.main, onPrimary: t.onMain, secondary: t.signal, onSecondary: Colors.white, //
     error: t.danger, onError: t.paper, surface: t.paper, onSurface: t.ink, onSurfaceVariant: t.quiet,

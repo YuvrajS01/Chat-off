@@ -39,6 +39,15 @@ by the same rules. Their `n` is the JSON array `[what, hundredths, payer, [share
 from the payer to one other person. Balances are worked out
 on each device. Anyone in the chat can write that anyone paid, so the app shows who wrote it.
 
+**Words to guess** are messages of kind `word`: `{word}`, four to six letters from a to z. Guesses are `vote`s with the whole list so far, each
+word written as a number in base 26. As with moves in a game, they are only ever added to, six at most. The app does not show the word, but it is in
+the message, so a modified app could.
+
+**Rock, paper, scissors** is an `ask` with `hands: 1`. The answers are `0`, `1` and `2`, and are kept back in the same way as any other.
+
+**Contacts** are messages of kind `card`: `{who, name}`, with someone's account key and the name they gave themselves. Adding them sends an ordinary
+`hello` without a token, so it reaches them as a request.
+
 **Stickers** are messages of kind `face`: `{f: [eyes, mouth, cheeks, wearing, colour], m}` with a mood `m`. The app draws them from these six numbers.
 
 **Pinned messages.** `{t: pin, id, g?}` keeps a message of that same chat on top, for everyone. An empty `id` takes it down.

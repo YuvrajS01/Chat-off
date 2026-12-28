@@ -25,8 +25,24 @@ Future<ui.Image> decodeWithin(Uint8List raw, int side) async {
   return (await c.getNextFrame()).image;
 }
 
-/// A picture as a JPEG small enough for a profile.
-Future<Uint8List> jpegOf(ui.Image p) async {
+/// One of our pictures to put behind messages, or null when none was picked.
+/// Redrawn from its pixels, so nothing hidden in the original is kept.
+Future<Uint8List?> pickBehind() async {
+  final f = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 2048, maxHeight: 2048, requestFullMetadata: false);
+  if (f == null) return null;
+  try {
+    final p = await decodeWithin(await f.readAsBytes(), 1200), data = await jpegOf(p, most: 320 << 10);
+    p.dispose();
+    return data;
+  } catch (_) {
+    throw const FormatException('That picture cannot be opened. Try another one.');
+  } finally {
+    unawaited(forgetPicked());
+  }
+}
+
+/// A picture as a JPEG small enough for a profile, or for [most] bytes.
+Future<Uint8List> jpegOf(ui.Image p, {int most = maxPhoto}) async {
   final raw = (await p.toByteData(format: ui.ImageByteFormat.rawRgba))!;
   final pixels = img.Image.fromBytes(width: p.width, height: p.height, bytes: raw.buffer, numChannels: 4);
   Uint8List data;
@@ -34,7 +50,7 @@ Future<Uint8List> jpegOf(ui.Image p) async {
   do {
     data = img.encodeJpg(pixels, quality: quality);
     quality -= 12;
-  } while (data.length > maxPhoto && quality > 10);
+  } while (data.length > most && quality > 10);
   return data;
 }
 

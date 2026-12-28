@@ -95,5 +95,12 @@ const answers = [
   'Maybe tomorrow', 'I would sleep on it', 'Not today', 'No', 'Absolutely not', 'You already know',
 ];
 
+/// Rock, paper, scissors: a question with three answers, which stay hidden until
+/// everyone who reads them has given their own.
+const handsGame = 'Rock, paper, scissors', hands = ['Rock', 'Paper', 'Scissors'];
+
+/// Above zero when the hand [a] beats [b], below when it loses.
+int beats(int a, int b) => a == b ? 0 : ((a - b) % 3 == 1 ? 1 : -1);
+
 /// What can fly over a chat when a message arrives.
 const effects = {'confetti': 'confetti', 'hearts': 'hearts', 'balloons': 'balloons', 'faces': 'faces', 'nudge': 'a nudge'};

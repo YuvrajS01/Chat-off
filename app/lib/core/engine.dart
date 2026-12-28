@@ -11,6 +11,7 @@ import 'costs.dart';
 import 'crypto.dart';
 import 'db.dart';
 import 'games.dart';
+import 'guess.dart';
 import 'marks.dart';
 import 'models.dart';
 import 'relay.dart';
@@ -1151,16 +1152,16 @@ class Engine {
         ]);
 
   /// Everything people can say, as opposed to notes the app makes itself.
-  static const _said = "('text','file','poll','ask','game','luck','list','plan','face','costs')";
+  static const _said = "('text','file','poll','ask','game','luck','list','plan','face','costs','word','card')";
 
   /// A vote in a poll, or all of someone's moves in a game so far.
   Future<void> _vote(String id, String who, Object? picks) async {
-    final r = await db.one("SELECT * FROM msgs WHERE id=? AND kind IN ('poll','plan','game')", [id]);
+    final r = await db.one("SELECT * FROM msgs WHERE id=? AND kind IN ('poll','plan','game','word')", [id]);
     if (r == null) return;
     final m = Msg(r);
-    if (m.board case final b?) {
-      if (who != m.sender && who != m.rival || m.sender == m.rival) return;
-      final p = cleanMoves(picks, b.game), was = await db.one('SELECT picks FROM votes WHERE msg=? AND uid=?', [id, who]);
+    if (m.board != null || m.secret.isNotEmpty) {
+      if (m.board != null ? who != m.sender && who != m.rival || m.sender == m.rival : who == m.sender) return;
+      final p = m.board != null ? cleanMoves(picks, m.board!.game) : cleanGuesses(picks, m.secret), was = await db.one('SELECT picks FROM votes WHERE msg=? AND uid=?', [id, who]);
       final had = was == null ? const <int>[] : _picks(was);
       // Moves are only ever added. Nobody can take one back.
       if (p.length <= had.length || had.indexed.any((h) => p[h.$1] != h.$2)) return;
@@ -1843,7 +1844,7 @@ class Engine {
   /// have settled on theirs get to read it.
   Future<void> answer(String id, String text) => _act(() async {
     final m = await message(id), s = cut(text.trim(), maxAnswer);
-    if (m == null || m.kind != 'ask' || s.isEmpty || m.given.containsKey(uid)) return;
+    if (m == null || m.kind != 'ask' || s.isEmpty || m.given.containsKey(uid) || m.isHands && !const {'0', '1', '2'}.contains(s)) return;
     final salt = b64(randomBytes(16)), hash = await _bound(id, uid, salt, s);
     await db.run('INSERT INTO answers VALUES(?,?,?,?,?)', [id, uid, hash, salt, s]);
     await _broadcast(m.chat, {'t': 'ans', 'id': id, 'h': hash}, sync: {'k': 'ans', 'id': id, 's': salt, 'text': s});
@@ -1864,6 +1865,33 @@ class Engine {
     await _vote(id, uid, p);
     await _broadcast(m.chat, {'t': 'vote', 'id': id, 'p': p}, sync: {'k': 'vote', 'id': id, 'p': p}, wake: 'msg');
   });
+
+  /// A word for the others to guess.
+  Future<String> sendWord(String chat, String word) {
+    final body = cleanBody('word', {'word': word.trim().toLowerCase()}, maxText);
+    if (body == null) throw const FormatException('Pick one word of four to six letters, from A to Z.');
+    return _post(chat, 'word', body);
+  }
+
+  /// Our next guess. Does nothing when we are done, or it is not a word that fits.
+  Future<void> guess(String id, String word) => _act(() async {
+    final m = await message(id);
+    if (m == null || m.solved(uid) || !isWord(word) || word.length != m.secret.length) return;
+    final p = [...?m.votes[uid], numberOf(word)];
+    await _vote(id, uid, p);
+    await _broadcast(m.chat, {'t': 'vote', 'id': id, 'p': p}, sync: {'k': 'vote', 'id': id, 'p': p});
+  });
+
+  /// Rock, paper, scissors. Everyone answers it with [answer].
+  Future<String> sendHands(String chat) => _post(chat, 'ask', cleanBody('ask', {'hands': 1}, maxText)!);
+
+  /// Passes on someone we know, by the name they gave themselves. Whoever gets
+  /// it can ask to be added, which is still up to them.
+  Future<String> sendPerson(String chat, String who) async {
+    final p = await peer(who), body = p == null || p.state != 'contact' ? null : cleanBody('card', {'who': who, 'name': p.name.isEmpty ? p.label : p.name}, maxText);
+    if (body == null) throw const FormatException('You can share people who have accepted you.');
+    return _post(chat, 'card', body);
+  }
 
   /// Lets chance decide, and shows everyone how it went.
   Future<String> tryLuck(String chat, Luck l, {String text = '', List<String> choices = const []}) {
@@ -1905,8 +1933,8 @@ class Engine {
   /// Photos passed on together stay together when they share a new [album].
   Future<void> forward(Msg m, String chat, {String? album}) async {
     if (m.sealed || m.once) return;
-    if (m.kind == 'face') {
-      await _post(chat, 'face', m.body);
+    if (m.kind == 'face' || m.kind == 'card') {
+      await _post(chat, m.kind, m.body);
     } else if (m.kind == 'text') {
       await _post(chat, 'text', {'text': m.text, 'fwd': 1});
     } else if (m.kind == 'file') {
@@ -2364,6 +2392,7 @@ class Engine {
     if ((await group(id))?.has(uid) ?? false) return;
     await db.run('DELETE FROM chats WHERE id=?', [id]);
     await db.set('look:$id', null);
+    await db.set('bg:$id', null);
     if (!isGroupId(id)) return;
     await db.run('DELETE FROM photos WHERE id=?', [id]);
     _photos.remove(id);
@@ -2445,7 +2474,7 @@ class Engine {
       for (final r in await db.all(
         "SELECT m.* FROM msgs m LEFT JOIN peers p ON p.uid=m.chat WHERE m.kind IN $_said AND coalesce(p.state,'')<>'blocked' ${chat != null ? 'AND m.chat=?2 ' : without.isEmpty ? '' : 'AND m.chat NOT IN (${[for (var i = 0; i < without.length; i++) '?${i + 2}'].join(',')}) '}"
         "AND (json_extract(m.body,'\$.text') LIKE ?1 ESCAPE '\\' OR m.kind='plan' AND json_extract(m.body,'\$.place') LIKE ?1 ESCAPE '\\' "
-        "OR m.kind IN ('list','costs') AND (json_extract(m.body,'\$.items') LIKE ?1 ESCAPE '\\' OR EXISTS(SELECT 1 FROM items i WHERE i.msg=m.id AND i.state<2 AND i.text LIKE ?1 ESCAPE '\\'))) AND (json_extract(m.body,'\$.opens') IS NULL OR json_extract(m.body,'\$.opened')=1) ORDER BY m.ts DESC LIMIT $limit",
+        "OR m.kind='card' AND json_extract(m.body,'\$.name') LIKE ?1 ESCAPE '\\' OR m.kind IN ('list','costs') AND (json_extract(m.body,'\$.items') LIKE ?1 ESCAPE '\\' OR EXISTS(SELECT 1 FROM items i WHERE i.msg=m.id AND i.state<2 AND i.text LIKE ?1 ESCAPE '\\'))) AND (json_extract(m.body,'\$.opens') IS NULL OR json_extract(m.body,'\$.opened')=1) ORDER BY m.ts DESC LIMIT $limit",
         ['%$like%', if (chat != null) chat else ...without],
       ))
         Msg(r),
@@ -2456,7 +2485,7 @@ class Engine {
   static const _listed = {'list', 'costs'};
 
   /// Messages with something of each person beside them.
-  static const _counted = {'poll', 'plan', 'game'};
+  static const _counted = {'poll', 'plan', 'game', 'word'};
 
   static List<int> _picks(Json v) => [for (final i in (v['picks'] as String).split(',')) int.parse(i)];
 
@@ -2595,7 +2624,7 @@ class Engine {
   static const _chatSql = '''
     SELECT c.*, p.name AS pname, p.nick AS pnick, p.state AS pstate, p.verified AS pver, p.about AS pabout, p.about_until AS puntil,
       (SELECT count(*) FROM msgs WHERE chat=c.id AND status=0 AND sender<>?1 AND sender<>'') AS unread,
-      c.kind='group' AND EXISTS(SELECT 1 FROM msgs WHERE chat=c.id AND status=0 AND sender<>?1 AND instr(body,'"u":"'||?1||'"')>0) AS named,
+      c.kind='group' AND EXISTS(SELECT 1 FROM msgs WHERE chat=c.id AND status=0 AND sender<>?1 AND kind IN ('text','file') AND instr(body,'"u":"'||?1||'"')>0) AS named,
       (SELECT id FROM msgs WHERE chat=c.id ORDER BY ts DESC, rowid DESC LIMIT 1) AS lastid
     FROM chats c LEFT JOIN peers p ON p.uid=c.id''';
 

@@ -11,6 +11,7 @@ import '../core/models.dart';
 import 'effects.dart';
 import 'play.dart';
 import 'glass.dart';
+import 'guess.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -25,6 +26,8 @@ Future<bool> openPlay(BuildContext c, Chat chat) async {
     final rival = chat.group == null ? chat.id : await _pickRival(c, chat.group!);
     return rival != null && c.mounted && await attempt(c, () => e.startGame(chat.id, pick, rival));
   }
+  if (pick == _Extra.word) return newWord(c, chat.id);
+  if (pick == _Extra.hands) return attempt(c, () => e.sendHands(chat.id));
   return tryLuck(c, chat, pick as Luck);
 }
 
@@ -63,31 +66,33 @@ class _Shelf extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Tone.of(context), x = Theme.of(context).textTheme;
-    final all = <(Object, String, CustomPainter)>[
-      if (games) (Game.tic, 'Tic-tac-toe', _MiniPainter(Game.tic, t)),
-      if (games) (Game.four, 'Four in a row', _MiniPainter(Game.four, t)),
-      (Luck.coin, 'Flip a coin', const _CoinPainter(0)), (Luck.dice, 'Roll dice', _DiePainter(4, t)), //
-      (Luck.pick, 'Pick one', _MiniPainter(null, t)), (Luck.ball, 'Ask the ball', const _BallPainter(0)),
+    final all = <(Object, String, Widget)>[
+      if (games) (Game.tic, 'Tic-tac-toe', _toy(_MiniPainter(Game.tic, t))),
+      if (games) (Game.four, 'Four in a row', _toy(_MiniPainter(Game.four, t))),
+      if (games) (_Extra.word, 'Guess my word', _toy(const _LetterPainter())),
+      if (games) (_Extra.hands, 'Rock, paper, scissors', const Center(child: Text('✌️', textScaler: TextScaler.noScaling, style: TextStyle(fontSize: 31, height: 1.2)))),
+      (Luck.coin, 'Flip a coin', _toy(const _CoinPainter(0))), (Luck.dice, 'Roll dice', _toy(_DiePainter(4, t))), //
+      (Luck.pick, 'Pick one', _toy(_MiniPainter(null, t))), (Luck.ball, 'Ask the ball', _toy(const _BallPainter(0))),
     ];
     return Padding(
       padding: EdgeInsets.fromLTRB(12, isWide(context) ? 10 : 4, 12, 14),
       child: LayoutBuilder(builder: (c, k) {
-        final w = (k.maxWidth - 16) / 3;
+        final w = (k.maxWidth - 8) / 2;
         return Wrap(spacing: 8, runSpacing: 8, children: [
           for (final (v, label, toy) in all)
             SizedBox(
               width: w,
               child: Semantics(
                 button: true, label: label, excludeSemantics: true, onTap: () => Navigator.pop(c, v), //
-                child: Squish(to: .93, child: Material(
+                child: Squish(to: .95, child: Material(
                   color: t.fill.withValues(alpha: .6), borderRadius: BorderRadius.circular(18), clipBehavior: Clip.antiAlias, //
                   child: InkWell(
                     onTap: () => Navigator.pop(c, v),
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(6, 16, 6, 12),
-                      child: Column(children: [
-                        Spring(on: true, first: true, from: .5, child: CustomPaint(size: const Size.square(46), painter: toy)), const SizedBox(height: 11), //
-                        FittedBox(fit: BoxFit.scaleDown, child: Text(label, style: x.labelMedium)),
+                      padding: const EdgeInsets.fromLTRB(12, 12, 8, 12),
+                      child: Row(children: [
+                        Spring(on: true, first: true, from: .5, child: SizedBox.square(dimension: 38, child: toy)), const SizedBox(width: 11), //
+                        Expanded(child: Text(label, maxLines: 2, style: x.labelMedium!.copyWith(height: 1.25))),
                       ]),
                     ),
                   ),
@@ -98,6 +103,26 @@ class _Shelf extends StatelessWidget {
       }),
     );
   }
+
+  static Widget _toy(CustomPainter p) => CustomPaint(size: const Size.square(38), painter: p);
+}
+
+/// Played by everyone in the chat at once, so there is nobody to choose.
+enum _Extra { word, hands }
+
+/// A few letters as the guessing game shows them.
+class _LetterPainter extends CustomPainter {
+  const _LetterPainter();
+  @override
+  void paint(Canvas c, Size s) {
+    final k = s.width, d = k * .46;
+    for (final (i, (color, round)) in const [(0xFF2E7D4F, .26), (0xFFB45309, .5), (0xFF71717A, .26), (0xFF2E7D4F, .26)].indexed) {
+      c.drawRRect(RRect.fromRectAndRadius(Rect.fromLTWH((i % 2) * k * .54, (i ~/ 2) * k * .54, d, d), Radius.circular(d * round)), Paint()..color = Color(color));
+    }
+  }
+
+  @override
+  bool shouldRepaint(_LetterPainter o) => false;
 }
 
 /// A game in the chat. The pieces are the players themselves.

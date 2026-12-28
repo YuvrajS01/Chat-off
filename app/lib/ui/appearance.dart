@@ -5,6 +5,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app.dart';
+import 'photo.dart';
 import 'reveal.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -17,7 +18,8 @@ enum Backdrop {
   sea('Sea'),
   dots('Dots'),
   grid('Grid'),
-  plain('Plain');
+  plain('Plain'),
+  photo('Your photo');
 
   const Backdrop(this.label);
   final String label;
@@ -37,13 +39,40 @@ class ChatBackdrop extends StatelessWidget {
       child: ListenableBuilder(
         listenable: Listenable.merge([App.i.backdrop, App.i.looks]),
         builder: (c, _) {
-          final b = App.i.looks.value[chat]?.backdrop ?? App.i.backdrop.value;
+          final own = App.i.looks.value[chat]?.backdrop, b = own ?? App.i.backdrop.value;
+          if (b == Backdrop.photo) return Behind(own == null ? '' : chat!);
           return b == Backdrop.plain ? const SizedBox.shrink() : RepaintBoundary(child: CustomPaint(painter: _Pattern(b, Tone.of(c).ink.withValues(alpha: switch (b) { Backdrop.dots => .13, Backdrop.grid => .05, _ => .06 }))));
         },
       ),
     ),
     child,
   ]);
+}
+
+/// A photo of our own, faded into the page so that everything on it can be read.
+class Behind extends StatelessWidget {
+  const Behind(this.chat, {super.key, this.fade = true});
+
+  /// Whose, or empty for all chats without one.
+  final String chat;
+  final bool fade;
+  @override
+  Widget build(BuildContext context) {
+    final t = Tone.of(context);
+    return ValueListenableBuilder(valueListenable: App.i.behindSet, builder: (_, _, _) => FutureBuilder(
+      future: App.i.behind(chat),
+      builder: (c, s) => s.data == null
+          ? const SizedBox.shrink()
+          : RepaintBoundary(
+              child: ExcludeSemantics(
+                child: Image.memory(
+                  s.data!, fit: BoxFit.cover, width: double.infinity, height: double.infinity, gaplessPlayback: true, filterQuality: FilterQuality.medium, //
+                  color: fade ? t.paper.withValues(alpha: App.i.contrast.value ? .85 : .7) : null, colorBlendMode: fade ? BlendMode.srcOver : null,
+                ),
+              ),
+            ),
+    ));
+  }
 }
 
 class _Pattern extends CustomPainter {
@@ -125,7 +154,7 @@ class _Pattern extends CustomPainter {
       s = s * 2;
     }
     switch (kind) {
-      case Backdrop.plain:
+      case Backdrop.plain || Backdrop.photo:
         return;
       case Backdrop.doodles || Backdrop.space || Backdrop.snacks || Backdrop.sea:
         final all = _sets[kind]!;
@@ -256,7 +285,7 @@ class Appearance extends StatelessWidget {
           ),
         ]),
         Group(title: 'Chat background', children: [
-          _Backdrops(a.backdrop.value, (b) => a.setBackdrop(b!)),
+          _Backdrops('', a.backdrop.value, (b) => a.setBackdrop(b!)),
         ]),
       ]);
     },
@@ -301,12 +330,27 @@ class _Colours extends StatelessWidget {
 
 /// Backgrounds to choose from, each shown as it is.
 class _Backdrops extends StatelessWidget {
-  const _Backdrops(this.now, this.onPick, {this.none = false});
+  const _Backdrops(this.chat, this.now, this.onPick, {this.none = false});
+
+  /// Whose background it is, or empty for all chats.
+  final String chat;
   final Backdrop? now;
   final void Function(Backdrop?) onPick;
 
   /// Offers leaving it to the setting for all chats.
   final bool none;
+
+  /// Our own photo is asked for each time, so that it can be changed.
+  Future<void> _pick(BuildContext c, Backdrop? b) async {
+    if (b != Backdrop.photo) return onPick(b);
+    await attempt(c, () async {
+      final d = await pickBehind();
+      if (d == null) return;
+      await App.i.setBehind(chat, d);
+      if (now != b) onPick(b);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final t = Tone.of(context), x = Theme.of(context).textTheme;
@@ -317,10 +361,10 @@ class _Backdrops extends StatelessWidget {
         return Wrap(spacing: 8, runSpacing: 10, children: [
           for (final b in [if (none) null, ...Backdrop.values])
             Semantics(
-              button: true, selected: b == now, label: b?.label ?? 'Same as other chats', excludeSemantics: true, onTap: () => onPick(b), //
+              button: true, selected: b == now, label: b?.label ?? 'Same as other chats', excludeSemantics: true, onTap: () => _pick(context, b), //
               child: InkWell(
                 borderRadius: BorderRadius.circular(10),
-                onTap: () => onPick(b),
+                onTap: () => _pick(context, b),
                 child: SizedBox(
                   width: w,
                   child: Column(children: [
@@ -328,7 +372,7 @@ class _Backdrops extends StatelessWidget {
                       height: 64, clipBehavior: Clip.antiAlias, alignment: Alignment.center, //
                       decoration: BoxDecoration(color: t.paper, borderRadius: BorderRadius.circular(10)),
                       foregroundDecoration: BoxDecoration(borderRadius: BorderRadius.circular(10), border: Border.all(color: b == now ? t.ink : t.line, width: b == now ? 2 : 1)),
-                      child: b == null ? Icon(LucideIcons.equal, size: 18, color: t.quiet) : RepaintBoundary(child: CustomPaint(size: Size.infinite, painter: _Pattern(b, t.ink.withValues(alpha: b == Backdrop.dots ? .3 : b == Backdrop.grid ? .12 : .4), small: true))),
+                      child: b == null ? Icon(LucideIcons.equal, size: 18, color: t.quiet) : b == Backdrop.photo ? (now == b ? Behind(chat, fade: false) : Icon(LucideIcons.imagePlus, size: 19, color: t.quiet)) : RepaintBoundary(child: CustomPaint(size: Size.infinite, painter: _Pattern(b, t.ink.withValues(alpha: b == Backdrop.dots ? .3 : b == Backdrop.grid ? .12 : .4), small: true))),
                     ),
                     const SizedBox(height: 5),
                     Text(b?.label ?? 'Same', maxLines: 1, overflow: TextOverflow.ellipsis, style: x.labelSmall!.copyWith(color: b == now ? t.ink : t.quiet, fontWeight: b == now ? FontWeight.w600 : null)),
@@ -347,17 +391,19 @@ class Looked extends StatelessWidget {
   const Looked(this.chat, {super.key, required this.child});
   final String chat;
   final Widget child;
-  static final _made = <(Brightness, Accent, bool), ThemeData>{};
+  static final _made = <(Brightness, Accent, bool, bool), ThemeData>{};
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder(
-    valueListenable: App.i.looks,
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([App.i.looks, App.i.backdrop, App.i.accent]),
     child: child,
-    builder: (c, all, child) {
-      final a = all[chat]?.accent;
+    builder: (c, child) {
+      final look = App.i.looks.value[chat], photo = (look?.backdrop ?? App.i.backdrop.value) == Backdrop.photo;
+      // Small print needs to stand out more when there is a photo behind it.
+      final a = look?.accent ?? (photo ? App.i.accent.value : null);
       // The same shape either way, so a change does not start the page over.
       if (a == null) return Theme(data: Theme.of(c), child: child!);
       final b = Theme.of(c).brightness, strong = App.i.contrast.value || MediaQuery.highContrastOf(c);
-      return Theme(data: _made[(b, a, strong)] ??= buildTheme(b, a, strong: strong), child: child!);
+      return Theme(data: _made[(b, a, strong, photo)] ??= buildTheme(b, a, strong: strong, clear: photo), child: child!);
     },
   );
 }
@@ -377,7 +423,7 @@ class ChatLookPage extends StatelessWidget {
           _Colours(now.accent, (a) => App.i.setLook(chat, (accent: a, backdrop: now.backdrop))),
         ]),
         Group(title: 'Background', note: 'Only you see this, and only on this device.', children: [
-          _Backdrops(now.backdrop, (b) => App.i.setLook(chat, (accent: now.accent, backdrop: b)), none: true),
+          _Backdrops(chat, now.backdrop, (b) => App.i.setLook(chat, (accent: now.accent, backdrop: b)), none: true),
         ]),
         if (now.accent != null || now.backdrop != null)
           Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: OutlinedButton(onPressed: () => Reveal.change(() => App.i.setLook(chat, const (accent: null, backdrop: null))), child: const Text('Same as other chats'))),

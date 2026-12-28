@@ -30,6 +30,10 @@ import 'emoji.dart';
 import 'face.dart';
 import 'games.dart';
 import 'glass.dart';
+import 'guess.dart';
+import 'hands.dart';
+import 'person.dart';
+import 'phrases.dart';
 import 'home.dart';
 import 'keep.dart';
 import 'list.dart';
@@ -173,7 +177,7 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
     ]))))]);
   }
 
-  static bool _canForward(Msg m) => !m.once && !m.sealed && (m.kind == 'text' || m.kind == 'face' || m.kind == 'file' && m.body['blob'] != null);
+  static bool _canForward(Msg m) => !m.once && !m.sealed && (m.kind == 'text' || m.kind == 'face' || m.kind == 'card' || m.kind == 'file' && m.body['blob'] != null);
 
   /// While choosing, a message is one big button with a mark in front.
   Widget _choice(BuildContext c, Msg m, List<Msg> all, Widget child) {
@@ -756,7 +760,7 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
     final e = App.i.engine;
     final often = [
       const Pick(LucideIcons.reply, 'Reply', 'reply'),
-      if (m.text.isNotEmpty && m.kind != 'game') const Pick(LucideIcons.copy, 'Copy text', 'copy'),
+      if (m.text.isNotEmpty && m.kind != 'game' && !m.isHands) const Pick(LucideIcons.copy, 'Copy text', 'copy'),
       if (all.every(_canForward)) Pick(LucideIcons.forward, one ? 'Forward' : 'Forward all', 'fwd'),
       all.any((p) => !p.starred) ? const Pick(LucideIcons.star, 'Star', 'star') : const Pick(LucideIcons.starOff, 'Remove star', 'unstar'),
     ];
@@ -1124,7 +1128,7 @@ class Bubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Tone.of(context), x = Theme.of(context).textTheme, wide = isWide(context);
     final fg = mine ? t.onMine : t.ink;
-    final deleted = m.kind == 'deleted', poll = m.kind == 'poll', toy = m.board != null || m.luck != null || m.sealed || const {'ask', 'list', 'plan', 'face', 'costs'}.contains(m.kind), card = poll || toy || m.kind == 'file' && !m.isVoice, faces = group && !mine;
+    final deleted = m.kind == 'deleted', poll = m.kind == 'poll', toy = m.board != null || m.luck != null || m.sealed || const {'ask', 'list', 'plan', 'face', 'costs', 'word', 'card'}.contains(m.kind), card = poll || toy || m.kind == 'file' && !m.isVoice, faces = group && !mine;
     final large = m.kind == 'text' && !m.sealed && m.reply == null && m.text.trim().characters.length <= 3 && onlyEmoji(m.text);
     final width = Pane.of(context), side = mine ? CrossAxisAlignment.end : CrossAxisAlignment.start;
     final most = (width * .78 - (faces ? _gutter : 0)).clamp(180.0, 520.0);
@@ -1174,6 +1178,12 @@ class Bubble extends StatelessWidget {
             ),
           if (poll)
             PollCard(m, width: most.clamp(0, 340), names: names, onVoters: onReacts, canVote: canVote)
+          else if (m.isHands)
+            HandsCard(m, width: most.clamp(0, 300), names: names, canPlay: canVote)
+          else if (m.secret.isNotEmpty)
+            WordCard(m, width: most.clamp(0, 280), names: names, canPlay: canVote)
+          else if (m.person != null)
+            PersonCard(m, width: most.clamp(0, 280))
           else if (m.kind == 'ask')
             AskCard(m, width: most.clamp(0, 340), names: names, group: group, canAnswer: canVote)
           else if (m.kind == 'list')
@@ -1235,7 +1245,7 @@ class Bubble extends StatelessWidget {
       // opens the menu with an ordinary press there: holding is not always possible.
       child: Semantics(container: true, button: true, onTap: onMenu, onLongPress: onMenu, onTapHint: 'open options', child: Container(
         width: double.infinity,
-        padding: EdgeInsets.only(top: first ? 14 : 3),
+        padding: EdgeInsets.only(top: first ? 14 : card && !deleted ? 8 : 3),
         child: Column(crossAxisAlignment: side, children: [
           if (faces && first) Padding(padding: const EdgeInsets.fromLTRB(_gutter + 12, 0, 0, 5), child: Text(who, style: x.labelSmall!.copyWith(fontWeight: FontWeight.w500))),
           if (faces)
@@ -1814,6 +1824,7 @@ class _ComposerState extends State<Composer> {
   @override
   void initState() {
     super.initState();
+    if (phrases.value.isEmpty) unawaited(loadPhrases());
     _text.addListener(() {
       _suggest();
       if (_text.text == _was) return; // Only the cursor moved.
@@ -1859,7 +1870,29 @@ class _ComposerState extends State<Composer> {
   Map<String, String> _labels = const {};
   static final _at = RegExp(r'(?:^|[\s(])@([^\n@]{0,40})$');
 
+  /// Quick phrases that fit what follows a slash. Null while there is none.
+  List<String>? _ready;
+
+  void _slash() {
+    final s = _text.text, open = widget.editing == null && s.startsWith('/') && s.length < 30 && !s.contains('\n');
+    final q = open ? s.substring(1).toLowerCase() : '';
+    final found = !open ? null : [for (final p in phrases.value) if (p.toLowerCase().contains(q)) p].take(5).toList();
+    // Only offered on its own, or it would be in the way of someone writing "/s".
+    final now = found == null || found.isEmpty && (q.isNotEmpty || phrases.value.isNotEmpty) ? null : found;
+    if (now == null && _ready == null) return;
+    setState(() {
+      if (now?.length != _ready?.length) _chosen = 0;
+      _ready = now;
+    });
+  }
+
+  void _phrase(String s) {
+    _text.value = TextEditingValue(text: s, selection: TextSelection.collapsed(offset: s.length));
+    _focus.requestFocus();
+  }
+
   void _suggest() {
+    _slash();
     final g = widget.chat.group, v = _text.selection;
     var found = const <({String uid, String name, String label})>[];
     if (g != null && v.isCollapsed && v.start >= 0 && v.start <= _text.text.length) {
@@ -1899,18 +1932,22 @@ class _ComposerState extends State<Composer> {
   KeyEventResult _key(FocusNode n, KeyEvent e) {
     final desktop = kIsWeb || defaultTargetPlatform == TargetPlatform.linux;
     if (!desktop || e is! KeyDownEvent && e is! KeyRepeatEvent) return KeyEventResult.ignored;
-    if (_meant.isNotEmpty) {
+    if (_meant.isNotEmpty || (_ready?.isNotEmpty ?? false)) {
+      final count = _meant.isNotEmpty ? _meant.length : _ready!.length;
       final by = switch (e.logicalKey) { LogicalKeyboardKey.arrowDown => 1, LogicalKeyboardKey.arrowUp => -1, _ => 0 };
       if (by != 0) {
-        setState(() => _chosen = (_chosen + by) % _meant.length);
+        setState(() => _chosen = (_chosen + by) % count);
         return KeyEventResult.handled;
       }
       if (e.logicalKey == LogicalKeyboardKey.enter || e.logicalKey == LogicalKeyboardKey.tab) {
-        _name(_meant[_chosen]);
+        _meant.isNotEmpty ? _name(_meant[_chosen]) : _phrase(_ready![_chosen]);
         return KeyEventResult.handled;
       }
       if (e.logicalKey == LogicalKeyboardKey.escape) {
-        setState(() => _meant = const []);
+        setState(() {
+          _meant = const [];
+          _ready = null;
+        });
         return KeyEventResult.handled;
       }
     }
@@ -2101,6 +2138,7 @@ class _ComposerState extends State<Composer> {
       const Pick(LucideIcons.chartBarBig, 'Poll', 3, hue: 190),
       if (!widget.chat.isNotes) const Pick(LucideIcons.messagesSquare, 'Question', 7, hue: 284),
       const Pick(LucideIcons.smilePlus, 'Sticker', 10, hue: 43),
+      Pick(LucideIcons.contactRound, wide ? 'Share a contact' : 'Contact', 12, hue: 96),
       Pick(LucideIcons.gamepad2, wide ? 'Play something' : 'Play', 5, hue: 166),
       if (_text.text.trim().isNotEmpty && widget.editing == null) Pick(LucideIcons.partyPopper, wide ? 'Other ways to send' : 'Send as', 6, hue: 318),
     ]);
@@ -2117,6 +2155,10 @@ class _ComposerState extends State<Composer> {
     }
     if (pick == 8) {
       if (await go<bool>(context, NewList(widget.chat.id, own: widget.chat.isNotes)) ?? false) widget.onSent();
+      return;
+    }
+    if (pick == 12) {
+      if (await sharePerson(context, widget.chat)) widget.onSent();
       return;
     }
     if (pick == 9) {
@@ -2199,6 +2241,21 @@ class _ComposerState extends State<Composer> {
     });
   }
 
+  Widget _line(IconData icon, String s, bool on, VoidCallback tap, Tone t, TextTheme x) => InkWell(
+    borderRadius: BorderRadius.circular(9),
+    canRequestFocus: false,
+    onTap: tap,
+    child: Container(
+      height: 42, padding: const EdgeInsets.symmetric(horizontal: 12), //
+      decoration: BoxDecoration(color: on && isWide(context) ? t.fill : null, borderRadius: BorderRadius.circular(9)),
+      child: Row(children: [
+        Icon(icon, size: 16, color: t.quiet),
+        const SizedBox(width: 12),
+        Expanded(child: Text(s.replaceAll('\n', ' '), maxLines: 1, overflow: TextOverflow.ellipsis, style: x.labelLarge)),
+      ]),
+    ),
+  );
+
   Widget _person(({String uid, String name, String label}) p, bool on, Tone t, TextTheme x) => InkWell(
     borderRadius: BorderRadius.circular(9),
     canRequestFocus: false,
@@ -2231,6 +2288,10 @@ class _ComposerState extends State<Composer> {
           builder: (_, child) => Glass(radius: 24, focused: _focus.hasFocus, child: Padding(padding: const EdgeInsets.all(4), child: child)),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             for (final (i, p) in _meant.indexed) _person(p, i == _chosen, t, x),
+            if (_ready case final all? when _meant.isEmpty) ...[
+              for (final (i, s) in all.indexed) _line(LucideIcons.messageSquareQuote, s, i == _chosen, () => _phrase(s), t, x),
+              if (all.isEmpty) _line(LucideIcons.plus, 'Add a quick phrase', false, () => go(context, const PhrasesPage()), t, x),
+            ],
             if (ctx != null)
               Container(
                 margin: const EdgeInsets.only(bottom: 4),

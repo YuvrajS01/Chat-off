@@ -5,6 +5,7 @@ import 'costs.dart';
 import 'crypto.dart';
 import 'emoji.dart';
 import 'games.dart';
+import 'guess.dart';
 import 'models.dart';
 import 'photo.dart';
 
@@ -86,8 +87,15 @@ Map<String, dynamic>? cleanBody(Object? kind, Object? body, int maxText) {
     return {'text': cleanLine(body['text'], 300), 'g': l.name, 'v': [...v], if (opts.isNotEmpty) 'opts': opts};
   }
   if (kind == 'ask') {
+    if (body['hands'] == 1) return {'text': handsGame, 'hands': 1};
     final q = cleanLine(body['text'], 300);
     return q.isEmpty ? null : {'text': q};
+  }
+  // Not called text, so that no list, quote or search gives it away.
+  if (kind == 'word') return isWord(body['word']) ? {'text': '', 'word': body['word']} : null;
+  if (kind == 'card') {
+    final n = cleanName(body['name']);
+    return !isKey(body['who']) || n.isEmpty ? null : {'text': '', 'who': body['who'], 'name': n};
   }
   if (kind == 'list') {
     final t = cleanLine(body['text'], 300), given = body['items'];

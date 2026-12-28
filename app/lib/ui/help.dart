@@ -6,8 +6,20 @@ import 'theme.dart';
 import 'widgets.dart';
 
 /// Answers in plain words. Keep them in step with README.md.
-class Help extends StatelessWidget {
+class Help extends StatefulWidget {
   const Help({super.key});
+  @override
+  State<Help> createState() => _HelpState();
+}
+
+class _HelpState extends State<Help> {
+  final _find = TextEditingController();
+
+  @override
+  void dispose() {
+    _find.dispose();
+    super.dispose();
+  }
 
   static const _all = <(String, List<(IconData, String, String)>)>[
     ('Getting started', [
@@ -31,6 +43,8 @@ class Help extends StatelessWidget {
       (LucideIcons.messageCircleMore, 'Can people see when I am typing?', 'Yes, unless you turn off “Typing indicator” in Settings, under “Privacy”. Then you will not see it for others either.'),
     ]),
     ('Handy to know', [
+      (LucideIcons.contactRound, 'Can I introduce two people?', 'Yes. Tap the plus next to the message field, then “Contact”, and pick someone. Whoever gets it can ask to be added, and the other person decides. Your nickname for them is not passed on.'),
+      (LucideIcons.messageSquareQuote, 'Can I save things I write often?', 'Yes, in Settings under “Quick phrases”. Then type / at the start of a message and pick one. They stay on this device.'),
       (LucideIcons.atSign, 'How do I get someone’s attention in a group?', 'Write @ and pick their name. They are notified even if they muted the group, and an @ appears beside the chat in their list.'),
       (LucideIcons.messagesSquare, 'What is a question to answer first?', 'Tap the plus next to the message field, then “Question”. Nobody can read an answer before giving their own. Your phone keeps yours back and sends it only to people who have answered, and an answer cannot be changed afterwards.'),
       (LucideIcons.chartBarBig, 'How do polls work?', 'Tap the plus next to the message field, then “Poll”. Tap an answer to vote, and tap it again to take your vote back. Everyone in the chat can see who voted for what.'),
@@ -62,11 +76,13 @@ class Help extends StatelessWidget {
       (LucideIcons.archive, 'How do I tidy my chats?', 'Hold a chat, or right-click it, to pin, mute or archive it, or to mark it as unread so you come back to it. You can mute for an hour, 8 hours or a week. On a phone you can also swipe it: right to pin it or mark it as read, left to archive it. An archived chat comes back when someone writes, unless it is muted.'),
     ]),
     ('Just for fun', [
-      (LucideIcons.gamepad2, 'What can we play?', 'Open a chat, tap ⋮ at the top, then “Play something”. There is tic-tac-toe and four in a row, a coin, dice, a ball that answers questions, and a way to let luck pick. Whoever is invited to a game goes first.\n\nCoins and dice are thrown on the device of whoever taps, so they are for fun and not for settling a bet with a stranger.'),
+      (LucideIcons.spellCheck, 'How does “Guess my word” work?', 'Pick a word of four to six letters. Everyone else gets six tries. A green square is the right letter in the right place, an orange circle is a letter that belongs somewhere else in the word. In a group each person guesses alone, and sees the others’ letters once done.\n\nThe app keeps the word hidden, but it does travel with the message, so someone with a modified app could peek.'),
+      (LucideIcons.hand, 'Can anyone cheat at rock, paper, scissors?', 'No. Your phone only sends proof that you have picked. What you picked is passed on once the other person has settled on theirs.'),
+      (LucideIcons.gamepad2, 'What can we play?', 'Open a chat, tap ⋮ at the top, then “Play something”. There is tic-tac-toe, four in a row, a word to guess, rock, paper, scissors, a coin, dice, a ball that answers questions, and a way to let luck pick. Whoever is invited to a game goes first.\n\nCoins and dice are thrown on the device of whoever taps, so they are for fun and not for settling a bet with a stranger.'),
       (LucideIcons.partyPopper, 'How do I send confetti?', 'Write something, then hold the send button, or right-click it. Pick confetti, hearts, balloons, faces or a nudge. It is under the plus too. Nothing flies about for people who asked for less motion.'),
       (LucideIcons.smile, 'Can I make my own face?', 'Yes. Open Settings, tap your picture and choose “Make a face”. It becomes your photo.'),
       (LucideIcons.smilePlus, 'Are there stickers?', 'Yes, and they are you. Tap the plus, then “Sticker”, to send your face in one of twelve moods. “Change my face” there leaves your photo as it is. Tacitly draws them itself, so nothing is fetched from anywhere.'),
-      (LucideIcons.palette, 'Can one chat look different?', 'Yes. Open it, tap ⋮, then “Look of this chat”. Only you see it.'),
+      (LucideIcons.palette, 'Can one chat look different?', 'Yes. Open it, tap ⋮, then “Look of this chat”. Give it a colour, a pattern or a photo of your own as its background. The photo stays on this device, and only you see it.'),
       (LucideIcons.chartColumn, 'Who counts our messages?', 'Only your own device. “In numbers”, under ⋮, adds up what is stored on it and sends nothing anywhere.'),
     ]),
     ('When something is not working', [
@@ -79,13 +95,30 @@ class Help extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final x = Theme.of(context).textTheme, t = Tone.of(context);
-    return Panel(title: 'How Tacitly works', children: [
+    final words = _find.text.toLowerCase().split(RegExp(r'\s+')).where((w) => w.isNotEmpty).toList();
+    final shown = [
       for (final (title, items) in _all)
+        if ([for (final i in items) if (words.every('${i.$2} ${i.$3}'.toLowerCase().contains)) i] case final some when some.isNotEmpty) (title, some),
+    ];
+    return Panel(title: 'How Tacitly works', children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+        child: TextField(
+          controller: _find, onChanged: (_) => setState(() {}), //
+          decoration: InputDecoration(
+            hintText: 'Search for an answer', prefixIcon: Icon(LucideIcons.search, size: 16, color: t.quiet), prefixIconConstraints: const BoxConstraints(minWidth: 38), //
+            suffixIcon: words.isEmpty ? null : Tool('Clear', LucideIcons.x, () => setState(_find.clear), size: 32),
+          ),
+        ),
+      ),
+      if (shown.isEmpty) Padding(padding: const EdgeInsets.fromLTRB(28, 8, 28, 28), child: Text('Nothing about that here. Try another word.', textAlign: TextAlign.center, style: x.bodyMedium!.copyWith(color: t.quiet))),
+      for (final (title, items) in shown)
         Group(title: title, children: [
           for (final (icon, q, a) in items)
             Theme(
               // The rows already have lines between them.
               data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+              key: ValueKey(q),
               child: ExpansionTile(
                 leading: Icon(icon, size: 18), iconColor: t.quiet, collapsedIconColor: t.quiet, textColor: t.ink, //
                 title: Text(q),

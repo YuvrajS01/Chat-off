@@ -20,6 +20,7 @@ import 'core/models.dart';
 import 'core/tones.dart';
 import 'platform/platform.dart';
 import 'ui/appearance.dart' show Backdrop;
+import 'ui/phrases.dart' show phrases;
 import 'ui/theme.dart' show Accent;
 
 /// Runs apart from everything else when Decline is tapped on a notification.
@@ -101,6 +102,7 @@ class App with WidgetsBindingObserver {
 
   final backdrop = ValueNotifier(Backdrop.doodles);
   Future<void> setBackdrop(Backdrop b) async {
+    if (b != Backdrop.photo) await setBehind('', null);
     backdrop.value = b;
     await engine.db.set('backdrop', b.name);
   }
@@ -110,7 +112,24 @@ class App with WidgetsBindingObserver {
   Future<void> setLook(String chat, ChatLook v) async {
     final plain = v.accent == null && v.backdrop == null;
     looks.value = {...looks.value, chat: v}..removeWhere((k, _) => plain && k == chat);
+    if (v.backdrop != Backdrop.photo) await setBehind(chat, null);
     await engine.db.set('look:$chat', plain ? null : '${v.accent?.name ?? ''},${v.backdrop?.name ?? ''}');
+  }
+
+  /// Photos of our own behind messages, by chat, with all others under ''. Read
+  /// when they are first needed.
+  final _behind = <String, Future<Uint8List?>>{};
+
+  /// Goes up whenever one of them changes.
+  final behindSet = ValueNotifier(0);
+  Future<Uint8List?> behind(String chat) => _behind[chat] ??= () async {
+    final s = await engine.db.get('bg:$chat');
+    return s == null ? null : base64Decode(s);
+  }();
+  Future<void> setBehind(String chat, Uint8List? d) async {
+    await engine.db.set('bg:$chat', d == null ? null : base64Encode(d));
+    _behind[chat] = Future.value(d);
+    behindSet.value++;
   }
 
   static ChatLook _look(String s) {
@@ -427,6 +446,13 @@ class App with WidgetsBindingObserver {
     a.engine.changes.listen((_) {
       // The next account must not carry on with the packets of this one.
       if (a._mesh != null && a.engine.phase == Phase.signedOut) unawaited(a.setMesh(false));
+      // Nor see what was only meant for the eyes of this one.
+      if (a.engine.phase == Phase.signedOut && (a._behind.isNotEmpty || a.looks.value.isNotEmpty || phrases.value.isNotEmpty)) {
+        a._behind.clear();
+        a.looks.value = const {};
+        phrases.value = const [];
+        if (a.backdrop.value == Backdrop.photo) a.backdrop.value = Backdrop.doodles;
+      }
       if (isAndroid) {
         soon ??= Timer(const Duration(seconds: 1), () {
           soon = null;

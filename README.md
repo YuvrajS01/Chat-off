@@ -107,6 +107,8 @@ The app explains all of this too, under **Settings → How Tacitly works**.
 - **Shared lists** that everyone in the chat can tick off and add to. In “Notes to self” it is a to-do list.
 - **Plans** with a day, a time and a place. Everyone says whether they are coming, and those who are get a reminder an hour before.
 - **Shared costs:** write down who paid what, and see who owes whom. It only keeps count, so no payment company is involved.
+- **Share a contact.** They get a request and decide for themselves. Your nickname for them is not passed on.
+- **Quick phrases:** type / and pick something you write often.
 - **Stickers** of your own drawn face in twelve moods. The app draws them, so nothing is fetched from anywhere.
 - **Polls**, with one answer or several. Everyone in the chat sees who voted for what.
 - **Answer first:** ask a question where nobody sees an answer before giving their own.
@@ -154,7 +156,8 @@ The app explains all of this too, under **Settings → How Tacitly works**.
 
 **Have some fun**
 
-- **Games in the chat:** tic-tac-toe and four in a row, with your own faces as the pieces.
+- **Games in the chat:** tic-tac-toe and four in a row, with your own faces as the pieces, a word to guess in six tries, and
+  rock, paper, scissors that nobody can cheat at.
 - **Luck:** a coin, dice, a ball that answers questions, or a pick from your own list.
 - **Effects:** hold the send button for confetti, hearts, balloons or faces, or nudge someone so their chat shakes.
 - **Quick hearts:** tap a message twice on a phone.
@@ -163,7 +166,7 @@ The app explains all of this too, under **Settings → How Tacitly works**.
 **Make it yours**
 
 - **Light and dark**, matching your device or set by hand, with seven accent colours.
-- **A look for each chat**, with its own colour and background.
+- **A look for each chat**, with its own colour, and a pattern or a photo of yours behind it.
 - **Glass bars** that float over messages and lists. One switch turns them solid, and so does high contrast.
 - **Easier to see and use:** high contrast, less motion, larger text, and the main buttons within reach of a thumb.
 

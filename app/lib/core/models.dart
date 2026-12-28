@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'costs.dart';
 import 'games.dart';
+import 'guess.dart';
 import 'marks.dart';
 
 /// What our own chat is called.
@@ -217,6 +218,22 @@ class Msg {
   String? get turn => board == null || board!.over ? null : [rival, sender][board!.turn];
   String? get winner => board?.winner == null ? null : [rival, sender][board!.winner!];
 
+  /// A word to guess, and everyone's guesses so far.
+  String get secret => kind == 'word' ? body['word'] as String? ?? '' : '';
+  List<String> guesses(String uid) => [for (final n in votes[uid] ?? const <int>[]) wordOf(n, secret.length)];
+  bool found(String uid) => guesses(uid).lastOrNull == secret && secret.isNotEmpty;
+
+  /// Nothing left to guess, or nothing to begin with as it is their own word.
+  bool solved(String uid) => uid == sender || found(uid) || guesses(uid).length >= maxTries;
+
+  /// A game of rock, paper, scissors, and what someone chose. Null while that is
+  /// hidden, or when it was none of the three.
+  bool get isHands => kind == 'ask' && body['hands'] == 1;
+  int? hand(String uid) => switch (given[uid]) { '0' => 0, '1' => 1, '2' => 2, _ => null };
+
+  /// Someone's account, passed on so that others can add them.
+  ({String uid, String name})? get person => kind == 'card' ? (uid: '${body['who']}', name: '${body['name']}') : null;
+
   Luck? get luck => kind == 'luck' ? Luck.values.asNameMap()[body['g']] : null;
   List<int> get rolled => (body['v'] as List? ?? const []).cast<int>();
 
@@ -269,7 +286,9 @@ class Msg {
     'text' => plainOf(text.substring(0, cutAt(text, 400))),
     'info' => text,
     'poll' => 'Poll: $text',
-    'ask' => 'Question: $text',
+    'ask' => isHands ? text : 'Question: $text',
+    'word' => 'Guess my word',
+    'card' => 'Contact: ${body['name']}',
     'list' => 'List: $text',
     'plan' => 'Plan: $text',
     'costs' => 'Costs: $text',

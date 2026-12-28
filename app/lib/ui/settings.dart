@@ -11,6 +11,7 @@ import 'appearance.dart';
 import 'details.dart' show EditBadge;
 import 'help.dart';
 import 'photo.dart';
+import 'phrases.dart';
 import 'starred.dart';
 import 'storage.dart';
 import 'theme.dart';
@@ -72,6 +73,7 @@ class _SettingsState extends State<Settings> {
         if (isAndroid || canNotify) ListTile(leading: const Patch(LucideIcons.bell, 344), title: const Text('Notifications'), trailing: more, onTap: () => go(context, const NoticesPage())),
         ListTile(leading: const Patch(LucideIcons.calendarHeart, 8), title: const Text('Coming up'), trailing: more, onTap: () => go(context, const Agenda())),
         ListTile(leading: const Patch(LucideIcons.star, 43), title: const Text('Starred messages'), trailing: more, onTap: () => go(context, const Starred())),
+        ListTile(leading: const Patch(LucideIcons.messageSquareQuote, 140), title: const Text('Quick phrases'), trailing: more, onTap: () => go(context, const PhrasesPage())),
         ListTile(leading: const Patch(LucideIcons.hardDrive, 190), title: const Text('Storage'), trailing: more, onTap: () => go(context, const Storage())),
       ]),
       if (App.i.meshSupported)

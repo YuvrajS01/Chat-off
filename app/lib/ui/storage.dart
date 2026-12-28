@@ -31,6 +31,18 @@ class Storage extends StatelessWidget {
       builder: (c, d) {
         final (use, chats) = d;
         final t = Tone.of(c), x = Theme.of(c).textTheme, total = use.fold(0, (a, u) => a + u.bytes);
+        if (use.isEmpty) {
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(32, 40, 32, 20),
+            child: Column(children: [
+              const Patch(LucideIcons.hardDrive, 190),
+              const SizedBox(height: 14),
+              Text('Nothing to tidy up', style: x.titleMedium),
+              const SizedBox(height: 6),
+              Text('Photos, voice messages and files you open are kept on this device. Once there are some, you can see here which chats take up the most room.', textAlign: TextAlign.center, style: x.bodyMedium!.copyWith(color: t.quiet)),
+            ]),
+          );
+        }
         String title(String id) => chats[id]?.title ?? 'Blocked';
         return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           Padding(
