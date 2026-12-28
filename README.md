@@ -106,6 +106,7 @@ The app explains all of this too, under **Settings → How Tacitly works**.
 - **Drawings:** sketch something and send it as a picture.
 - **Shared lists** that everyone in the chat can tick off and add to. In “Notes to self” it is a to-do list.
 - **Plans** with a day, a time and a place. Everyone says whether they are coming, and those who are get a reminder an hour before.
+- **Shared costs:** write down who paid what, and see who owes whom. It only keeps count, so no payment company is involved.
 - **Stickers** of your own drawn face in twelve moods. The app draws them, so nothing is fetched from anywhere.
 - **Polls**, with one answer or several. Everyone in the chat sees who voted for what.
 - **Answer first:** ask a question where nobody sees an answer before giving their own.
@@ -145,6 +146,8 @@ The app explains all of this too, under **Settings → How Tacitly works**.
 - **Pinned messages** stay at the top of a chat for everyone in it. **Starred messages** are only for you.
 - **Pin, archive or mute** a chat, mark it as unread, or show only unread chats or groups. On a phone, swipe a chat to pin or archive it.
 - **Select several messages** to copy, star, forward or delete them together.
+- **Coming up:** plans, reminders, capsules and unfinished lists from every chat on one page.
+- **Folders** for your chats, kept on your device.
 - **Remind me:** pick a message and a time, and it comes back to you. Only your device knows.
 - **Notes to self:** a chat with only you in it, on all your devices.
 - **Storage:** see which chats take up space and free some. Save a chat as plain text.

@@ -500,6 +500,21 @@ class Quick extends StatelessWidget {
   }
 }
 
+/// A card in a chat. What is pressed on it lights up within its own corners.
+class Paper extends StatelessWidget {
+  const Paper({super.key, required this.width, required this.child});
+  final double width;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) {
+    final t = Tone.of(context);
+    return SizedBox(
+      width: width,
+      child: Material(color: t.raised, clipBehavior: Clip.antiAlias, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18), side: BorderSide(color: t.line)), child: child),
+    );
+  }
+}
+
 /// Related rows in one outlined block, with an optional heading.
 class Group extends StatelessWidget {
   const Group({super.key, this.title, this.note, required this.children});

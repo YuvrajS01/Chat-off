@@ -34,6 +34,9 @@ class Db extends GeneratedDatabase {
   /// Who chose what in a poll, as numbers with commas between them.
   static const _votes = 'CREATE TABLE votes(msg TEXT NOT NULL, uid TEXT NOT NULL, picks TEXT NOT NULL, PRIMARY KEY(msg,uid)) WITHOUT ROWID';
 
+  /// Plans and lists, to find those that are still to come or not done.
+  static const _todo = "CREATE INDEX msgs_todo ON msgs(ts) WHERE kind IN ('plan','list')";
+
   /// What became of each thing on a shared list. state: 0 open, 1 done, 2 taken
   /// off. The highest rev holds. text is empty for what the list began with.
   static const _items = 'CREATE TABLE items(msg TEXT NOT NULL, item TEXT NOT NULL, uid TEXT NOT NULL, rev INTEGER NOT NULL, state INTEGER NOT NULL, at INTEGER NOT NULL, text TEXT NOT NULL, PRIMARY KEY(msg,item)) WITHOUT ROWID';
@@ -71,6 +74,7 @@ class Db extends GeneratedDatabase {
     _votes,
     _answers,
     _items,
+    _todo,
     'CREATE INDEX msgs_expires ON msgs(expires) WHERE expires IS NOT NULL',
     'CREATE TABLE receipts(msg TEXT NOT NULL, uid TEXT NOT NULL, state INTEGER NOT NULL, PRIMARY KEY(msg,uid)) WITHOUT ROWID',
     'CREATE TABLE reacts(msg TEXT NOT NULL, uid TEXT NOT NULL, emoji TEXT NOT NULL, PRIMARY KEY(msg,uid)) WITHOUT ROWID',
@@ -126,6 +130,7 @@ class Db extends GeneratedDatabase {
       if (from < 10) {
         await customStatement(_answers);
         await customStatement(_items);
+        await customStatement(_todo);
         await customStatement(_reminders);
       }
     },

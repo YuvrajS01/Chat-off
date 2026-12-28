@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'costs.dart';
 import 'games.dart';
 import 'marks.dart';
 
@@ -182,6 +183,21 @@ class Msg {
     return out;
   }();
 
+  /// Who shares the costs written down here, with their names from back then.
+  List<({String uid, String name})> get sharing => [if (kind == 'costs') for (final p in body['people'] as List) (uid: '${(p as Map)['u']}', name: '${p['n']}')];
+  String get unit => body['unit'] as String? ?? '';
+
+  /// What was paid so far, oldest first.
+  late final List<Cost> costs = () {
+    if (kind != 'costs') return const <Cost>[];
+    final all = changes.where((c) => c['state'] == 0).toList()
+      ..sort((a, b) => a['at'] != b['at'] ? (a['at'] as int).compareTo(b['at'] as int) : (a['item'] as String).compareTo(b['item'] as String));
+    return [
+      for (final c in all)
+        if (jsonDecode(c['text'] as String) case [final String what, final int cents, final int payer, final List sharers]) Cost(c['item'] as String, what, cents, payer, sharers.cast<int>(), c['uid'] as String),
+    ];
+  }();
+
   /// When a plan is for, or 0, and where.
   int get planned => kind == 'plan' ? (body['at'] as num? ?? 0).toInt() : 0;
   String get place => kind == 'plan' ? body['place'] as String? ?? '' : '';
@@ -256,6 +272,7 @@ class Msg {
     'ask' => 'Question: $text',
     'list' => 'List: $text',
     'plan' => 'Plan: $text',
+    'costs' => 'Costs: $text',
     'face' => 'Sticker: ${moods[body['m'] as int? ?? 0]}',
     'game' => text,
     // Not how it went, or a notification would give it away.

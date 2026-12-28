@@ -42,12 +42,11 @@ class _ListCardState extends State<ListCard> {
   Widget build(BuildContext context) {
     final ListCard(:m, :width, :names, :canChange) = widget;
     final t = Tone.of(context), x = Theme.of(context).textTheme, all = m.entries, done = all.where((i) => i.done).length, shown = _shown(all);
-    return Container(
-      width: width, padding: const EdgeInsets.fromLTRB(0, 13, 0, 4), //
-      decoration: BoxDecoration(color: t.raised, borderRadius: BorderRadius.circular(18), border: Border.all(color: t.line)),
+    return Paper(
+      width: width,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, mainAxisSize: MainAxisSize.min, children: [
         Padding(
-          padding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+          padding: const EdgeInsets.fromLTRB(14, 13, 14, 8),
           child: Row(children: [
             Expanded(child: Text(m.text, style: x.titleMedium)),
             const SizedBox(width: 10),
@@ -61,7 +60,7 @@ class _ListCardState extends State<ListCard> {
         InkWell(
           onTap: () => go(context, ListPage(m.id, canChange: canChange)),
           child: SizedBox(
-            height: 40,
+            height: 42,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 14),
               child: Row(children: [

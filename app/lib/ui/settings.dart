@@ -6,6 +6,7 @@ import '../app.dart';
 import '../platform/platform.dart';
 import 'about.dart';
 import 'add.dart';
+import 'agenda.dart';
 import 'appearance.dart';
 import 'details.dart' show EditBadge;
 import 'help.dart';
@@ -69,6 +70,7 @@ class _SettingsState extends State<Settings> {
         ListTile(leading: const Patch(LucideIcons.palette, 284), title: const Text('Appearance'), trailing: more, onTap: () => go(context, const Appearance())),
         ListTile(leading: const Patch(LucideIcons.shieldCheck, 212), title: const Text('Privacy'), trailing: more, onTap: () => go(context, const PrivacyPage())),
         if (isAndroid || canNotify) ListTile(leading: const Patch(LucideIcons.bell, 344), title: const Text('Notifications'), trailing: more, onTap: () => go(context, const NoticesPage())),
+        ListTile(leading: const Patch(LucideIcons.calendarHeart, 8), title: const Text('Coming up'), trailing: more, onTap: () => go(context, const Agenda())),
         ListTile(leading: const Patch(LucideIcons.star, 43), title: const Text('Starred messages'), trailing: more, onTap: () => go(context, const Starred())),
         ListTile(leading: const Patch(LucideIcons.hardDrive, 190), title: const Text('Storage'), trailing: more, onTap: () => go(context, const Storage())),
       ]),

@@ -22,6 +22,7 @@ import '../platform/platform.dart';
 import 'ask.dart';
 import 'appearance.dart' show ChatBackdrop, ChatLookPage, Looked;
 import 'calls.dart';
+import 'costs.dart';
 import 'details.dart';
 import 'draw.dart';
 import 'effects.dart';
@@ -1128,7 +1129,7 @@ class Bubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Tone.of(context), x = Theme.of(context).textTheme, wide = isWide(context);
     final fg = mine ? t.onMine : t.ink;
-    final deleted = m.kind == 'deleted', poll = m.kind == 'poll', toy = m.board != null || m.luck != null || m.sealed || const {'ask', 'list', 'plan', 'face'}.contains(m.kind), card = poll || toy || m.kind == 'file' && !m.isVoice, faces = group && !mine;
+    final deleted = m.kind == 'deleted', poll = m.kind == 'poll', toy = m.board != null || m.luck != null || m.sealed || const {'ask', 'list', 'plan', 'face', 'costs'}.contains(m.kind), card = poll || toy || m.kind == 'file' && !m.isVoice, faces = group && !mine;
     final large = m.kind == 'text' && !m.sealed && m.reply == null && m.text.trim().characters.length <= 3 && onlyEmoji(m.text);
     final width = Pane.of(context), side = mine ? CrossAxisAlignment.end : CrossAxisAlignment.start;
     final most = (width * .78 - (faces ? _gutter : 0)).clamp(180.0, 520.0);
@@ -1184,6 +1185,8 @@ class Bubble extends StatelessWidget {
             ListCard(m, width: most.clamp(0, 320), names: names, canChange: canVote)
           else if (m.kind == 'plan')
             PlanCard(m, width: most.clamp(0, 320), names: names, onWho: onReacts, canAnswer: canVote)
+          else if (m.kind == 'costs')
+            CostsCard(m, width: most.clamp(0, 320), names: names, canChange: canVote)
           else if (m.kind == 'face')
             StickerCard(m, fresh: fresh)
           else if (m.board != null)
@@ -2099,6 +2102,7 @@ class _ComposerState extends State<Composer> {
       const Pick(LucideIcons.brush, 'Drawing', 4, hue: 26),
       const Pick(LucideIcons.listChecks, 'List', 8, hue: 140),
       if (!widget.chat.isNotes) const Pick(LucideIcons.calendarHeart, 'Plan', 9, hue: 8),
+      if (!widget.chat.isNotes) const Pick(LucideIcons.receiptText, 'Costs', 11, hue: 234),
       const Pick(LucideIcons.chartBarBig, 'Poll', 3, hue: 190),
       if (!widget.chat.isNotes) const Pick(LucideIcons.messagesSquare, 'Question', 7, hue: 284),
       const Pick(LucideIcons.smilePlus, 'Sticker', 10, hue: 43),
@@ -2122,6 +2126,10 @@ class _ComposerState extends State<Composer> {
     }
     if (pick == 9) {
       if (await go<bool>(context, NewPlan(widget.chat.id)) ?? false) widget.onSent();
+      return;
+    }
+    if (pick == 11) {
+      if (await go<bool>(context, NewCosts(widget.chat.id)) ?? false) widget.onSent();
       return;
     }
     if (pick == 10) {

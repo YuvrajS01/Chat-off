@@ -34,6 +34,11 @@ a thing in `items`, as text, or a random id for one added later, which also carr
 2 for taken off. The highest `r` holds, and between equal ones the highest account. So everyone ends up with the same list, in whatever order changes
 arrive. An `r` more than 1000 ahead is dropped, and so is anything past 200 things. The name of a thing never changes.
 
+**Shared costs** are messages of kind `costs`: `{text, unit, people: [{u, n}]}`, with the people fixed when it is sent. Costs are added and taken off with `items`,
+by the same rules. Their `n` is the JSON array `[what, hundredths, payer, [sharers]]`, with people given by their place in `people`. An empty `what` is money given back,
+from the payer to one other person. Balances are worked out
+on each device. Anyone in the chat can write that anyone paid, so the app shows who wrote it.
+
 **Stickers** are messages of kind `face`: `{f: [eyes, mouth, cheeks, wearing, colour], m}` with a mood `m`. The app draws them from these six numbers.
 
 **Pinned messages.** `{t: pin, id, g?}` keeps a message of that same chat on top, for everyone. An empty `id` takes it down.

@@ -7,6 +7,7 @@ import 'package:http/http.dart' as http;
 import 'package:vodozemac/vodozemac.dart' as vod;
 
 import 'checks.dart';
+import 'costs.dart';
 import 'crypto.dart';
 import 'db.dart';
 import 'games.dart';
@@ -1150,7 +1151,7 @@ class Engine {
         ]);
 
   /// Everything people can say, as opposed to notes the app makes itself.
-  static const _said = "('text','file','poll','ask','game','luck','list','plan','face')";
+  static const _said = "('text','file','poll','ask','game','luck','list','plan','face','costs')";
 
   /// A vote in a poll, or all of someone's moves in a game so far.
   Future<void> _vote(String id, String who, Object? picks) async {
@@ -1175,11 +1176,11 @@ class Engine {
   /// number, so everyone ends up with the same list in whatever order they arrive.
   Future<void> _items(String id, String who, List all) async {
     final m = await message(id);
-    if (m == null || m.kind != 'list') return;
-    final first = (m.body['items'] as List).length, had = {for (final c in m.changes) c['item'] as String: c};
+    if (m == null || !_listed.contains(m.kind)) return;
+    final first = (m.body['items'] as List? ?? const []).length, had = {for (final c in m.changes) c['item'] as String: c};
     var more = m.changes.where((c) => c['text'] != '').length;
     for (final v in all.take(maxItems)) {
-      final c = cleanItem(v, first, now), was = had[c?.item];
+      final c = cleanItem(v, first, now, people: m.sharing.length), was = had[c?.item];
       if (c == null) continue;
       final rev = was?['rev'] as int? ?? 0;
       // A number far ahead would put a thing out of everyone else's reach.
@@ -1762,9 +1763,9 @@ class Engine {
   /// Puts [add] on a list, and ticks, unticks or takes off what is in [set].
   Future<void> changeList(String id, {List<String> add = const [], Map<String, int> set = const {}}) => _act(() async {
     final m = await message(id);
-    if (m == null || m.kind != 'list') return;
-    final had = {for (final c in m.changes) c['item'] as String: c}, first = (m.body['items'] as List).length;
-    final fresh = [for (final s in add) if (cleanLine(s, maxItem) case final t when t.isNotEmpty) t];
+    if (m == null || !_listed.contains(m.kind)) return;
+    final had = {for (final c in m.changes) c['item'] as String: c}, first = (m.body['items'] as List? ?? const []).length, people = m.sharing.length;
+    final fresh = [for (final s in add) if (people > 0 ? cleanCost(s, people) : cleanLine(s, maxItem) case final t when t.isNotEmpty) t];
     if (first + had.values.where((c) => c['text'] != '').length + fresh.length > maxItems) throw const FormatException('This list is full. Start a new one.');
     final all = [
       for (final MapEntry(:key, :value) in set.entries) _change({'item': key, 'text': '', 'at': 0, ...?had[key], 'state': value, 'rev': (had[key]?['rev'] as int? ?? 0) + 1}),
@@ -1774,6 +1775,50 @@ class Engine {
     await _items(id, uid, all);
     await _broadcast(m.chat, {'t': 'items', 'id': id, 'all': all}, sync: {'k': 'items', 'id': id, 'all': all});
   });
+
+  /// A place to write down who paid what, for everyone in the chat.
+  Future<String> sendCosts(String chat, String title, String unit) async {
+    final g = await group(chat), p = g == null ? await peer(chat) : null;
+    final people = g == null ? [(uid, name), (chat, p?.name ?? '')] : [for (final m in g.members) (m.uid, m.name)];
+    final body = cleanBody('costs', {'text': title, 'unit': unit, 'people': [for (final (u, n) in people) {'u': u, 'n': n}]}, maxText);
+    if (body == null) throw const FormatException('Give it a name first.');
+    return _post(chat, 'costs', body);
+  }
+
+  /// Writes down what [payer] paid for [sharers], by their places in the list.
+  Future<void> addCost(String id, String what, int cents, int payer, List<int> sharers) => changeList(id, add: [jsonEncode([what, cents, payer, sharers])]);
+
+  /// What is still to come, soonest first: plans we did not turn down, reminders
+  /// and time capsules. Then lists with something left to do, newest first.
+  /// Only the plans, which is quicker, with [plans].
+  Future<({List<({int at, Msg m})> soon, List<Msg> lists})> agenda({bool plans = false}) async {
+    final soon = <({int at, Msg m})>[], lists = <Msg>[], from = now - 3 * 3600000;
+    final rows = await db.all(
+      "SELECT m.* FROM msgs m INDEXED BY msgs_todo LEFT JOIN peers p ON p.uid=m.chat WHERE m.kind IN ('plan','list') AND coalesce(p.state,'') NOT IN ('blocked','in') "
+      "AND (m.kind='list' AND ${plans ? 0 : 1} OR m.kind='plan' AND json_extract(m.body,'\$.at')>?) ORDER BY m.ts DESC LIMIT 200",
+      [from],
+    );
+    for (final r in rows) {
+      final m = (await message(r['id'] as String))!;
+      if (m.kind == 'list') {
+        if (m.entries.any((i) => !i.done)) lists.add(m);
+      } else if (m.votes[uid]?.firstOrNull != 2) {
+        soon.add((at: m.planned, m: m));
+      }
+    }
+    if (plans) return (soon: soon..sort((a, b) => a.at.compareTo(b.at)), lists: lists);
+    for (final r in await db.all("SELECT * FROM msgs WHERE json_extract(body,'\$.remind') IS NOT NULL ORDER BY ts DESC LIMIT 200")) {
+      final m = Msg(r);
+      if (m.planned == 0 || !soon.any((s) => s.m.id == m.id)) soon.add((at: m.remind, m: m));
+    }
+    for (final r in await db.all(
+      "SELECT m.* FROM msgs m LEFT JOIN peers p ON p.uid=m.chat WHERE m.kind='text' AND json_extract(m.body,'\$.opens') IS NOT NULL AND json_extract(m.body,'\$.opened') IS NULL AND coalesce(p.state,'') NOT IN ('blocked','in') ORDER BY m.ts DESC LIMIT 200",
+    )) {
+      final m = Msg(r);
+      if (!soon.any((s) => s.m.id == m.id)) soon.add((at: m.opens, m: m));
+    }
+    return (soon: soon..sort((a, b) => a.at.compareTo(b.at)), lists: lists);
+  }
 
   /// Something to do together, at a time. We are going, or we would not ask.
   Future<String> sendPlan(String chat, String title, DateTime at, {String place = ''}) async {
@@ -2353,7 +2398,7 @@ class Engine {
       for (final e in await db.all('SELECT uid,emoji FROM reacts WHERE msg=?', [id])) e['uid'] as String: e['emoji'] as String, //
     }, votes: {
       if (_counted.contains(r['kind'])) for (final v in await db.all('SELECT uid,picks FROM votes WHERE msg=?', [id])) v['uid'] as String: _picks(v), //
-    }, given: r['kind'] == 'ask' ? _given(await db.all('SELECT uid,text FROM answers WHERE msg=? ORDER BY uid', [id])) : const {}, changes: r['kind'] == 'list' ? await db.all('SELECT * FROM items WHERE msg=?', [id]) : const []);
+    }, given: r['kind'] == 'ask' ? _given(await db.all('SELECT uid,text FROM answers WHERE msg=? ORDER BY uid', [id])) : const {}, changes: _listed.contains(r['kind']) ? await db.all('SELECT * FROM items WHERE msg=?', [id]) : const []);
   }
 
   static String _marks(int n) => List.filled(n, '?').join(',');
@@ -2400,12 +2445,15 @@ class Engine {
       for (final r in await db.all(
         "SELECT m.* FROM msgs m LEFT JOIN peers p ON p.uid=m.chat WHERE m.kind IN $_said AND coalesce(p.state,'')<>'blocked' ${chat != null ? 'AND m.chat=?2 ' : without.isEmpty ? '' : 'AND m.chat NOT IN (${[for (var i = 0; i < without.length; i++) '?${i + 2}'].join(',')}) '}"
         "AND (json_extract(m.body,'\$.text') LIKE ?1 ESCAPE '\\' OR m.kind='plan' AND json_extract(m.body,'\$.place') LIKE ?1 ESCAPE '\\' "
-        "OR m.kind='list' AND (json_extract(m.body,'\$.items') LIKE ?1 ESCAPE '\\' OR EXISTS(SELECT 1 FROM items i WHERE i.msg=m.id AND i.state<2 AND i.text LIKE ?1 ESCAPE '\\'))) AND (json_extract(m.body,'\$.opens') IS NULL OR json_extract(m.body,'\$.opened')=1) ORDER BY m.ts DESC LIMIT $limit",
+        "OR m.kind IN ('list','costs') AND (json_extract(m.body,'\$.items') LIKE ?1 ESCAPE '\\' OR EXISTS(SELECT 1 FROM items i WHERE i.msg=m.id AND i.state<2 AND i.text LIKE ?1 ESCAPE '\\'))) AND (json_extract(m.body,'\$.opens') IS NULL OR json_extract(m.body,'\$.opened')=1) ORDER BY m.ts DESC LIMIT $limit",
         ['%$like%', if (chat != null) chat else ...without],
       ))
         Msg(r),
     ];
   }
+
+  /// Messages with things on them that anyone can change.
+  static const _listed = {'list', 'costs'};
 
   /// Messages with something of each person beside them.
   static const _counted = {'poll', 'plan', 'game'};
@@ -2429,7 +2477,7 @@ class Engine {
       (said[a['msg'] as String] ??= []).add(a);
     }
     final items = <String, List<Json>>{};
-    for (final c in await _in('SELECT * FROM items WHERE msg IN', [for (final r in rows) if (r['kind'] == 'list') r['id'] as String])) {
+    for (final c in await _in('SELECT * FROM items WHERE msg IN', [for (final r in rows) if (_listed.contains(r['kind'])) r['id'] as String])) {
       (items[c['msg'] as String] ??= []).add(c);
     }
     return [for (final r in rows) Msg(r, reacts: rs[r['id']] ?? const {}, votes: vs[r['id']] ?? const {}, given: _given(said[r['id']] ?? const []), changes: items[r['id']] ?? const [])];
@@ -2487,7 +2535,7 @@ class Engine {
   /// are left out.
   Future<String> transcript(Chat c) async {
     final rows = await db.all("SELECT * FROM msgs WHERE chat=? AND ttl=0 AND kind<>'deleted' ORDER BY ts, rowid", [c.id]), things = <String, List<Json>>{};
-    for (final i in await _in('SELECT * FROM items WHERE msg IN', [for (final r in rows) if (r['kind'] == 'list') r['id'] as String])) {
+    for (final i in await _in('SELECT * FROM items WHERE msg IN', [for (final r in rows) if (_listed.contains(r['kind'])) r['id'] as String])) {
       (things[i['msg'] as String] ??= []).add(i);
     }
     final all = [for (final r in rows) Msg(r, changes: things[r['id']] ?? const [])];
@@ -2502,6 +2550,9 @@ class Engine {
       if (m.sender.isNotEmpty && m.sender != uid && !names.containsKey(m.sender)) names[m.sender] = (await peer(m.sender))?.label ?? 'Someone';
       final who = m.kind == 'info' || m.sender.isEmpty ? '' : '${m.sender == uid ? name : names[m.sender]}: ';
       out.writeln('${stamp(m.ts)}  $who${m.kind == 'text' && !m.sealed ? m.text : [m.summary, if (m.luck != null) m.outcome, if (m.planned > 0) stamp(m.planned), if (m.place.isNotEmpty) m.place].join(', ')}');
+      for (final k in m.costs) {
+        out.writeln('    ${k.label}, ${money(k.cents, m.unit)}, paid by ${m.sharing[k.payer].name}${k.back ? ' to ${m.sharing[k.sharers[0]].name}' : ''}');
+      }
       for (final i in m.entries) {
         out.writeln('    [${i.done ? 'x' : ' '}] ${i.text}');
       }

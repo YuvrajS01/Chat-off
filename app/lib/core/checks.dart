@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'costs.dart';
 import 'crypto.dart';
 import 'emoji.dart';
 import 'games.dart';
@@ -93,6 +94,16 @@ Map<String, dynamic>? cleanBody(Object? kind, Object? body, int maxText) {
     final items = [if (given is List) for (final i in given.take(maxItems)) cleanLine(i, maxItem)]..removeWhere((i) => i.isEmpty);
     return t.isEmpty ? null : {'text': t, 'items': items};
   }
+  if (kind == 'costs') {
+    final t = cleanLine(body['text'], 300), unit = cleanLine(body['unit'], 4), all = body['people'];
+    if (t.isEmpty || unit.isEmpty || all is! List || all.length < 2 || all.length > 100) return null;
+    final people = <Map<String, dynamic>>[], seen = <String>{};
+    for (final p in all) {
+      if (p is! Map || !isKey(p['u']) || !seen.add(p['u'] as String)) return null;
+      people.add({'u': p['u'], 'n': cleanName(p['n'])});
+    }
+    return {'text': t, 'unit': unit, 'people': people};
+  }
   if (kind == 'plan') {
     final t = cleanLine(body['text'], 300), at = intIn(body['at'], 0, _latest), place = cleanLine(body['place'], 100);
     return t.isEmpty || at == 0 ? null : {'text': t, 'at': at, if (place.isNotEmpty) 'place': place};
@@ -149,14 +160,14 @@ const maxChoices = 10;
 /// long the name of each can be.
 const maxItems = 200, maxItem = 100;
 
-/// A change to one thing on a list that began with [n] of them. Null when it
-/// makes no sense.
-({String item, int state, int rev, int at, String text})? cleanItem(Object? v, int n, int now) {
+/// A change to one thing on a list that began with [n] of them, or to a cost
+/// shared by [people]. Null when it makes no sense.
+({String item, int state, int rev, int at, String text})? cleanItem(Object? v, int n, int now, {int people = 0}) {
   if (v is! Map) return null;
   final i = v['i'], s = v['s'], r = v['r'], first = i is String ? int.tryParse(i) : null;
   if (s is! int || s < 0 || s > 2 || r is! int || r < 1) return null;
   if (first != null && '$first' == i && first >= 0 && first < n) return (item: i as String, state: s, rev: r, at: 0, text: '');
-  final text = cleanLine(v['n'], maxItem);
+  final text = people > 0 ? cleanCost(v['n'], people) : cleanLine(v['n'], maxItem);
   return !isId(i) || text.isEmpty ? null : (item: i as String, state: s, rev: r, at: intIn(v['a'], 1, now + 1000, now), text: text);
 }
 

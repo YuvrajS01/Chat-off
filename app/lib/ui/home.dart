@@ -18,6 +18,8 @@ import 'glass.dart';
 import 'help.dart';
 import 'people.dart';
 import 'reveal.dart';
+import 'agenda.dart';
+import 'folders.dart';
 import 'settings.dart';
 import 'shortcuts.dart';
 import 'starred.dart';
@@ -240,6 +242,7 @@ Future<void> openCommands(BuildContext c, {Chat? within}) async {
     if (!chats.any((k) => k.isNotes)) _Command('Notes to self', () => openNotes(c), icon: LucideIcons.bookmark),
     _Command('New call', () => go(c, const NewCall()), icon: LucideIcons.phoneCall),
     _Command('About you', () => go(c, const AboutPage()), icon: LucideIcons.smile),
+    _Command('Coming up', () => go(c, const Agenda()), icon: LucideIcons.calendarHeart),
     _Command('Starred messages', () => go(c, const Starred()), icon: LucideIcons.star),
     _Command(dark ? 'Switch to light' : 'Switch to dark', () => Reveal.change(() => App.i.setThemeMode(dark ? ThemeMode.light : ThemeMode.dark)), icon: dark ? LucideIcons.sun : LucideIcons.moon),
     _Command('Settings', () => go(c, const Settings()), icon: LucideIcons.settings),
@@ -590,14 +593,31 @@ class _ChatListState extends State<ChatList> {
   bool get wide => widget.wide;
   _Show _show = _Show.all;
 
+  /// The name of the folder being shown, if one is.
+  String? _folder;
+
   /// Only worth its space once there is something to sort out.
-  Widget _filters(BuildContext c, List<Chat> all) {
+  Widget _filters(BuildContext c, List<Chat> all, List<Folder> own) {
     final n = all.where((k) => k.waiting).length;
+    Future<void> change(String? name) async {
+      final now = await go<String>(c, FolderPage(name: name));
+      if (now != null && mounted) setState(() => _folder = now.isEmpty ? null : now);
+    }
+
     return Padding(
-      padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
-      child: Wrap(spacing: 6, runSpacing: 6, children: [
-        for (final (s, label) in [(_Show.all, 'All'), (_Show.unread, n == 0 ? 'Unread' : 'Unread $n'), (_Show.groups, 'Groups')]) Pill(label, on: s == _show, small: wide, onTap: () => setState(() => _show = s)),
-      ]),
+      padding: const EdgeInsets.only(bottom: 8),
+      child: SingleChildScrollView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 4), child: Row(spacing: 6, children: [
+        for (final (s, label) in [(_Show.all, 'All'), (_Show.unread, n == 0 ? 'Unread' : 'Unread $n'), (_Show.groups, 'Groups')]) Pill(label, on: _folder == null && s == _show, small: wide, onTap: () => setState(() {
+          _show = s;
+          _folder = null;
+        })),
+        for (final f in own)
+          GestureDetector(
+            onLongPress: () => change(f.name), onSecondaryTap: () => change(f.name), //
+            child: Pill(switch (all.where((k) => k.waiting && f.chats.contains(k.id)).length) { 0 => f.name, final w => '${f.name} $w' }, on: _folder == f.name, small: wide, onTap: () => _folder == f.name ? change(f.name) : setState(() => _folder = f.name)),
+          ),
+        Tool('New folder', LucideIcons.folderPlus, () => change(null), size: wide ? 30 : 36),
+      ])),
     );
   }
 
@@ -635,21 +655,22 @@ class _ChatListState extends State<ChatList> {
         const _StatusLine(),
         const _SavePhrase(),
         const _AllowNotices(),
+        const NextUp(),
       ],
     );
     return Live(
-      query: () async => (await App.i.engine.chats(), await App.i.engine.peers('in')),
+      query: () async => (await App.i.engine.chats(), await App.i.engine.peers('in'), await folders()),
       empty: frame(),
       builder: (c, d) {
-        final (all, requests) = d;
+        final (all, requests, own) = d;
         final chats = [for (final k in all) if (k.peer?.state != 'in') k];
         if (chats.isEmpty && requests.isEmpty) return frame(empty: const _Empty());
         final here = [for (final k in chats) if (!k.archived) k];
         // Counts archived ones too, so archiving never makes the filters vanish.
-        final sort = chats.length > 3 && chats.any((k) => k.isGroup);
-        final by = sort ? _show : _Show.all;
+        final sort = chats.length > 3 || own.isNotEmpty, folder = own.where((f) => f.name == _folder).firstOrNull;
+        final by = sort && folder == null ? _show : _Show.all;
         // The open chat stays in place while it is being read.
-        final shown = switch (by) {
+        final shown = folder != null ? [for (final k in chats) if (folder.chats.contains(k.id)) k] : switch (by) {
           _Show.all => here,
           _Show.unread => [for (final k in here) if (k.waiting || k.id == selected) k],
           _Show.groups => [for (final k in here) if (k.isGroup) k],
@@ -659,12 +680,12 @@ class _ChatListState extends State<ChatList> {
         return frame(list: SliverList.builder(
           itemCount: 2 + requests.length + shown.length,
           itemBuilder: (c, i) {
-            if (i == 0) return sort ? _filters(c, here) : const SizedBox.shrink();
+            if (i == 0) return sort ? _filters(c, here, own) : const SizedBox.shrink();
             i--;
             if (i < requests.length) return _Request(requests[i]);
             i -= requests.length;
             if (i < shown.length) return _Row(shown[i], key: ValueKey(shown[i].id), selected: shown[i].id == selected, wide: wide);
-            if (shown.isEmpty && by != _Show.all) {
+            if (shown.isEmpty && (by != _Show.all || folder != null)) {
               return Padding(
                 padding: const EdgeInsets.all(28),
                 child: Column(children: [
@@ -673,7 +694,7 @@ class _ChatListState extends State<ChatList> {
                 ]),
               );
             }
-            return away.isEmpty || by != _Show.all ? const SizedBox.shrink() : _Away(away, wide: wide);
+            return away.isEmpty || by != _Show.all || folder != null ? const SizedBox.shrink() : _Away(away, wide: wide);
           },
         ));
       },
