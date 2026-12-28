@@ -9,12 +9,12 @@ video calls, on Android and on your computer. No phone number, no email, no ads,
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/computer-dark.png">
-  <img src="docs/img/computer.png" alt="Tacitly on a computer: a list of chats on the left and a group conversation on the right">
+  <img src="docs/img/computer.png" alt="Tacitly on a computer: a list of chats, a group conversation and its details side by side">
 </picture>
 
 | Your chats | A group, in dark mode | A game in the chat |
 |---|---|---|
-| ![The chat list on a phone](docs/img/chats.png) | ![A group chat in dark mode, with a photo and a pinned message](docs/img/chat-dark.png) | ![Tic-tac-toe inside a chat, with profile pictures as the pieces](docs/img/game.png) |
+| ![The chat list on a phone](docs/img/chats.png) | ![A group chat in dark mode, with a photo](docs/img/chat-dark.png) | ![Tic-tac-toe inside a chat, with profile pictures as the pieces](docs/img/game.png) |
 
 | Make it yours | A call | Add a friend |
 |---|---|---|
