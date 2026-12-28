@@ -56,6 +56,21 @@ class Photo extends StatefulWidget {
 
 class _PhotoState extends State<Photo> {
   late Future<Uint8List> _f = _load(widget.m);
+  // It may still be on its way from a phone nearby.
+  late final _sub = App.i.engine.arrived.where((id) => id == widget.m.id).listen((_) => mounted ? setState(() => _f = _load(widget.m)) : null);
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.m.body['near'] == 1) _sub;
+  }
+
+  @override
+  void dispose() {
+    if (widget.m.body['near'] == 1) _sub.cancel();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final b = widget.m.body, t = Tone.of(context), alone = widget.shape == PhotoShape.alone;

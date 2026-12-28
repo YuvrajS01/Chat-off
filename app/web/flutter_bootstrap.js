@@ -20,3 +20,10 @@ _flutter.loader.load({
     ...(base && { entrypointBaseUrl: base, assetBase: base }),
   },
 });
+// Opens without internet from the second visit on. See sw.js.
+if (base && navigator.serviceWorker) {
+  navigator.serviceWorker.register('/sw.js').then(() => navigator.serviceWorker.ready).then((r) => {
+    const tell = () => r.active?.postMessage({ base, files: performance.getEntriesByType('resource').map((f) => new URL(f.name)).filter((u) => u.origin === location.origin).map((u) => u.pathname) });
+    setTimeout(tell, 5000);
+  }, () => {});
+}

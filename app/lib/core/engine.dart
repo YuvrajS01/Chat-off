@@ -10,6 +10,7 @@ import 'checks.dart';
 import 'costs.dart';
 import 'crypto.dart';
 import 'db.dart';
+import 'direct.dart';
 import 'games.dart';
 import 'guess.dart';
 import 'marks.dart';
@@ -110,6 +111,7 @@ class Engine {
     m.onErrand = () => _errandsIn(const Duration(seconds: 1));
     _errandsIn(const Duration(seconds: 1));
     unawaited(_reoffer(all: true));
+    unawaited(_missing().catchError((_) {}));
     unawaited(pump());
   }
 
@@ -172,6 +174,8 @@ class Engine {
     await _missed.close();
     await _incoming.close();
     await _typing.close();
+    await _arrived.close();
+    _hosting?.cancel();
     await db.close();
   }
 
@@ -721,18 +725,24 @@ class Engine {
     for (final j in jobs) {
       await db.run('UPDATE jobs SET meshed=? WHERE id=?', [now, j['id']]);
       final m = jsonDecode(j['m'] as String) as Json;
+      final List<Json> devs;
       try {
-        for (final d in await _devicesOf(j['uid'] as String)) {
-          final dev = d['id'] as String;
-          if (dev == device || (j['device'] != '' && dev != j['device'])) continue;
-          if (await _sealed(m['i'], dev) != null) continue;
+        devs = await _devicesOf(j['uid'] as String);
+      } catch (_) {
+        continue; // Somebody we know nothing about yet.
+      }
+      for (final d in devs) {
+        final dev = d['id'] as String;
+        if (dev == device || (j['device'] != '' && dev != j['device'])) continue;
+        if (await _sealed(m['i'], dev) != null) continue;
+        try {
           final body = await _encrypt(j['uid'] as String, d, m);
           if (!MeshRouter.fits(body.length * 3 ~/ 4)) continue;
           await _keepSealed(j, m['i'] as String, dev, body);
           await _fly(m['i'] as String, dev, body, first: j['wake'] == 'sos');
+        } catch (_) {
+          continue; // Never talked to this device, so there is no session.
         }
-      } catch (_) {
-        continue; // Never talked to this device online, so there is no session.
       }
     }
     return jobs.length == 20;
@@ -777,6 +787,265 @@ class Engine {
     _changed();
   }).catchError((_) {}));
 
+  // ------------------------------------------------------ files between phones
+
+  /// Carries files straight to a phone nearby. Null where that is not possible.
+  Direct? direct;
+
+  /// Ids of messages whose file has just come from a phone nearby.
+  Stream<String> get arrived => _arrived.stream;
+  final _arrived = StreamController<String>.broadcast();
+
+  /// Files we would like from phones nearby: how often we asked, when to again.
+  final _wanted = <String, ({int tries, int next})>{};
+  final _parts = <String, Map<int, Uint8List>>{};
+  final _served = <String, int>{};
+  bool _collecting = false;
+
+  /// So much fits into one packet, and so many packets are no burden to others.
+  static const _partSize = 5500, _maxParts = 30;
+
+  /// Asked for or answered within the last few minutes. Phones carry messages
+  /// for hours, and nobody is still waiting then.
+  bool _recent(Json m) => m['at'] is int && (now - (m['at'] as int)).abs() < 5 * 60000;
+
+  /// Files written without internet are told about at once. They follow by
+  /// themselves, over Wi-Fi to those who are near and over the server to others.
+  Future<void> _airFiles() async {
+    if (_mesh == null || direct == null || online || phase != Phase.ready) return;
+    await _act(() async {
+      for (final r in await db.all("SELECT id FROM msgs WHERE kind='file' AND json_extract(body,'\$.up')=1 AND sender=? AND json_extract(body,'\$.aired') IS NULL AND json_extract(body,'\$.once') IS NULL LIMIT 20", [uid])) {
+        await db.run("UPDATE msgs SET body=json_set(body,'\$.aired',1) WHERE id=?", [r['id']]);
+        await _dispatch(r['id'] as String);
+      }
+    });
+  }
+
+  /// A file we already know about has reached the server. True when it was that.
+  Future<bool> _uploaded(String from, String chat, Json m, List<void Function()> after) async {
+    if (m['kind'] != 'file' || !isId(m['id'])) return false;
+    final was = await message(await _stored(from, m['id']));
+    if (was == null || was.sender != from || was.chat != chat || was.kind != 'file' || was.body['blob'] != null || was.body['near'] != 1) return false;
+    final b = cleanBody('file', m['body'], maxText);
+    if (b?['blob'] != null && '${b!['key']}' == '${was.body['key']}') {
+      await db.run("UPDATE msgs SET body=json_remove(json_set(body,'\$.blob',?),'\$.near') WHERE id=?", [b['blob'], was.id]);
+      if (await files.read(was.id) == null && intIn(b['size'], 0, 100 << 20) <= 10 << 20) {
+        final msg = (await message(was.id))!;
+        after.add(() => _fetchSoon(msg));
+      }
+      after.add(_changed);
+    }
+    // The first receipt may have been lost. As ever, strangers get none.
+    if (from != uid && (chat != from || ((await peer(from))?.isContact ?? false))) await _job(from, {'t': 'rcpt', 's': 2, 'ids': [m['id']]});
+    return true;
+  }
+
+  /// Sent by radio alone. Nobody needs it later, and the server never does.
+  Future<void> _whisper(String to, Json m, {String dev = ''}) => _lock.run(() async {
+    final mesh = _mesh;
+    if (mesh == null) return;
+    for (final d in await _devicesOf(to)) {
+      final id = d['id'] as String;
+      if (id == device || dev != '' && id != dev || (await _sessions(id, limit: 1)).isEmpty) continue;
+      await mesh.send(id, await _encrypt(to, d, {'i': newId(), 'at': now, ...m}));
+    }
+  });
+
+  void _want(String id, {bool again = false}) {
+    if (direct == null || !again && _wanted.containsKey(id) || _wanted.length > 200) return;
+    _wanted[id] = (tries: _wanted[id]?.tries ?? 0, next: max(now, (_wanted[id]?.next ?? 0) - 30000));
+    unawaited(_wantNext());
+  }
+
+  /// What did not come before the app was closed.
+  Future<void> _missing() async {
+    for (final r in await db.all("SELECT id FROM msgs WHERE kind='file' AND json_extract(body,'\$.near')=1 AND sender<>? AND ts>? ORDER BY ts DESC LIMIT 50", [uid, now - 14 * _day])) {
+      if (await files.read(r['id'] as String) == null) _want(r['id'] as String);
+    }
+  }
+
+  Future<void> _wantNext() async {
+    if (_wanted.isEmpty || _collecting || (_mesh?.neighbours ?? 0) == 0) return;
+    for (final e in _wanted.entries.toList()) {
+      if (e.value.next > now) continue;
+      final m = await message(e.key);
+      if (m == null || m.kind != 'file' || await files.read(m.id) != null) {
+        _wanted.remove(e.key);
+        continue;
+      }
+      if (!_isNear(m.sender)) continue;
+      final n = e.value.tries;
+      // Patient after a few tries: they may have closed the app.
+      _wanted[e.key] = (tries: n + 1, next: now + min(30000 << min(n ~/ 2, 5), 900000));
+      return _whisper(m.sender, {'t': 'want', 'id': m.id, 'n': n, 'ip': await direct!.addresses(), if (direct!.canHost) 'w': 1}).catchError((_) {});
+    }
+  }
+
+  /// Someone in the chat asks for a file of ours. Each try goes another way.
+  Future<void> _serve(String from, String dev, Json m) async {
+    final id = m['id'] as String, d = direct, last = _served['$dev$id'] ?? 0;
+    if (d == null || now - last < 15000) return;
+    final msg = await message(id);
+    if (msg == null || msg.sender != uid || msg.kind != 'file' || msg.once || !(await _audience(msg.chat)).contains(from)) return;
+    if (msg.chat == from && !((await peer(from))?.isContact ?? false)) return;
+    final data = await files.read(id);
+    if (data == null) return;
+    if (_served.length > 500) _served.clear();
+    _served['$dev$id'] = now;
+
+    final ours = await d.addresses(), theirs = [for (final a in m['ip'] as List? ?? const []) if (isLocal(a)) a as String];
+    final shared = [for (final a in ours) if (theirs.any((b) => sameNet(a, b))) a];
+    final ways = [
+      if (shared.isNotEmpty) 'lan',
+      if (data.length <= _partSize * 4) 'parts', // Sooner there than any network is up.
+      if (d.canHost && m['w'] == 1) 'wifi',
+      if (data.length > _partSize * 4 && data.length <= _partSize * _maxParts) 'parts',
+    ];
+    if (ways.isEmpty) return;
+    switch (ways[intIn(m['n'], 0, 1000) % ways.length]) {
+      case 'lan':
+        final o = await d.offer(id, data);
+        await _whisper(from, {'t': 'here', 'id': id, 'ip': shared, 'p': o.port, 'k': o.key}, dev: dev);
+      case 'wifi':
+        final w = await d.host();
+        if (w == null) return;
+        final o = await d.offer(id, data);
+        await _whisper(from, {'t': 'here', 'id': id, 'ip': [w.host], 'p': o.port, 'k': o.key, 'net': [w.name, w.pass]}, dev: dev);
+        _hosting?.cancel();
+        _hosting = Timer(const Duration(minutes: 2), d.leave);
+      default:
+        final of = (data.length + _partSize - 1) ~/ _partSize;
+        for (var i = 0; i < of; i++) {
+          await _whisper(from, {'t': 'part', 'id': id, 'n': i, 'of': of, 'd': b64(Uint8List.sublistView(data, i * _partSize, min(data.length, (i + 1) * _partSize)))}, dev: dev);
+        }
+    }
+  }
+
+  Timer? _hosting;
+
+  /// The message a file was wanted for, if [from] is who we asked.
+  Future<Msg?> _expected(String from, Json m) async {
+    final msg = await message(m['id'] as String);
+    return msg == null || msg.sender != from || msg.kind != 'file' ? null : msg;
+  }
+
+  Future<void> _collect(String from, Json m) async {
+    final msg = await _expected(from, m), d = direct, net = m['net'];
+    if (msg == null || d == null || _collecting) return;
+    _collecting = true;
+    final most = intIn(msg.body['size'], 0, 100 << 20), port = intIn(m['p'], 0, 65535), key = '${m['k']}';
+    try {
+      if (net is List) {
+        if (net.length != 2 || net.any((s) => s is! String || s.length < 8 || s.length > 63) || !await d.join(net[0] as String, net[1] as String)) return;
+      }
+      for (final ip in (m['ip'] as List).take(4)) {
+        if (!isLocal(ip) || port == 0 || !isId(key)) continue;
+        final data = await d.take(ip as String, port, key, max: most);
+        if (data != null && await _landed(msg, data)) break;
+      }
+    } finally {
+      _collecting = false;
+      if (net is List) unawaited(d.leave());
+    }
+  }
+
+  Future<void> _part(String from, Json m) async {
+    final msg = await _expected(from, m), of = intIn(m['of'], 0, 1 << 20), n = intIn(m['n'], 0, 1 << 20);
+    if (msg == null || of < 1 || of > _maxParts || n >= of || _parts.length > 20 && !_parts.containsKey(msg.id)) return;
+    final d = unb64(m['d'] as String);
+    if (d.length > _partSize) return;
+    final all = _parts[msg.id] ??= {};
+    all[n] = d;
+    // More are on their way, so there is no need to ask again yet.
+    _wanted[msg.id] = (tries: _wanted[msg.id]?.tries ?? 1, next: now + 30000);
+    if (all.length < of || [for (var i = 0; i < of; i++) all[i]].contains(null)) return;
+    _parts.remove(msg.id);
+    await _landed(msg, Uint8List.fromList([for (var i = 0; i < of; i++) ...all[i]!]));
+  }
+
+  /// Keeps a file if it is the one that was promised.
+  Future<bool> _landed(Msg m, Uint8List data) async {
+    if (b64(sha256(data)) != (m.body['key'] as Map)['h'] || await message(m.id) == null) return false;
+    await files.write(m.id, data);
+    _wanted.remove(m.id);
+    if (!_arrived.isClosed) _arrived.add(m.id);
+    _changed(m.chat);
+    unawaited(_wantNext());
+    return true;
+  }
+
+  // ------------------------------------------------- meeting without internet
+
+  static const _meeting = 8;
+
+  /// What the two sides sign, so that neither card is any good elsewhere.
+  static String _meetText(String to, String toDev, String token, String key) => 'tacitly-meet-v1|$to|$toDev|$token|$key';
+
+  /// Introduces us to the phone whose code we scanned. Normally the server hands
+  /// out device lists and one-time keys. Here each brings its own.
+  Future<void> _meet(Invite i) async {
+    await db.set('meet:${i.uid}', jsonEncode({'d': i.device, 'k': i.token}));
+    await _introduce(i.uid, i.device, i.seal, i.token);
+  }
+
+  Future<void> _introduce(String to, String dev, String seal, String token, {Json? key}) async {
+    final row = (await db.one('SELECT list FROM peers WHERE uid=?', [uid]))!;
+    final list = jsonDecode(row['list'] as String) as Json;
+    final card = jsonEncode({
+      'l': list['l'], 's': list['s'], 'k': token, 'o': ?key, //
+      'g': b64(_account.sign(_meetText(to, dev, token, key?['k'] as String? ?? '')).toBytes()),
+    });
+    final body = b64(await Seal.seal(seal, utf8.encode(jsonEncode({'u': uid, 'd': device, 'c': _curve, 'y': _meeting, 'b': card}))));
+    final i = newId();
+    await db.run('INSERT INTO air(i,device,uid,body,ts) VALUES(?,?,?,?,?)', [i, dev, to, body, now]);
+    await _fly(i, dev, body, first: true);
+  }
+
+  Future<void> _openMeeting(String from, String dev, String curve, String card) async {
+    if (from == uid) return;
+    final m = jsonDecode(card) as Json;
+    final list = m['l'] as String, token = m['k'] as String, key = m['o'] as Json?;
+    final p = parseList(list);
+    if (p?.uid != from || !verifySig(from, 'tacitly-list-v1|$list', m['s'] as String)) return;
+    final d = _devices(list).where((d) => d['id'] == dev && d['c'] == curve).firstOrNull;
+    if (d == null || !verifySig(dev, _meetText(uid, device, token, key?['k'] as String? ?? ''), m['g'] as String)) return;
+    final known = await db.one('SELECT ver,state FROM peers WHERE uid=?', [from]);
+    if (known?['state'] == 'blocked' || p!.ver < (known?['ver'] as int? ?? 0)) return;
+
+    if (key == null) {
+      // They scanned our code. Only that tells anyone the token in it.
+      if (token.isEmpty || token != await db.get('invite') || !_mayAsk()) return;
+      final before = {..._account.oneTimeKeys.values.map((k) => k.toBase64())};
+      _account.generateOneTimeKeys(1);
+      final k = _account.oneTimeKeys.values.map((k) => k.toBase64()).firstWhere((k) => !before.contains(k));
+      // Given to nobody else, so the server must not hand it out as well.
+      _account.markKeysAsPublished();
+      await _saveAccount();
+      await _setPeer(from);
+      await _storeList(from, list, m['s'] as String, p.ver);
+      _heardNear[from] = now;
+      await _introduce(from, dev, d['s'] as String, token, key: {'k': k, 's': b64(_account.sign('tacitly-otk-v1|$k').toBytes())});
+      return;
+    }
+    final asked = await db.getJson('meet:$from');
+    if (asked['d'] != dev || asked['k'] != token || !verifySig(dev, 'tacitly-otk-v1|${key['k']}', key['s'] as String)) return;
+    await db.transaction(() async {
+      await db.set('meet:$from', null);
+      await _storeList(from, list, m['s'] as String, p.ver);
+      await _saveSession(dev, _account.createOutboundSession(
+        identityKey: vod.Curve25519PublicKey.fromBytes(unb64(curve)),
+        oneTimeKey: vod.Curve25519PublicKey.fromBase64(key['k'] as String),
+      ));
+      // What waited for a way to lock it can go now. Said again, in case the
+      // server already has the first one and they do not.
+      await _job(from, {'t': 'hello', 'n': name, 'k': token});
+      await db.run('UPDATE jobs SET meshed=0 WHERE uid=?', [from]);
+    });
+    _heardNear[from] = now;
+    _changed();
+    unawaited(pump());
+  }
+
   int _asking = 0, _beats = 0;
 
   /// Every few seconds.
@@ -784,6 +1053,8 @@ class Engine {
     final mesh = _mesh;
     if (mesh == null || phase != Phase.ready) return;
     pump();
+    unawaited(_airFiles());
+    unawaited(_wantNext());
     if (++_beats % 120 == 0) unawaited(_reoffer());
     if (mesh.neighbours == 0) return;
     if (online) {
@@ -965,6 +1236,7 @@ class Engine {
     if (phase == Phase.linking) return _openLink(o);
     if (phase != Phase.ready) return;
     if (o['y'] == _live) return _openLive(from, dev, curve, o);
+    if (o['y'] == _meeting) return _openMeeting(from, dev, curve, o['b'] as String);
 
     final p = await db.one('SELECT state,list FROM peers WHERE uid=?', [from]), list = p?['list'] as String? ?? '';
     if (p?['state'] == 'blocked') return;
@@ -1117,6 +1389,7 @@ class Engine {
         final chat = await _chatFor(from, m);
         if (chat == null) return after;
         if (chat == from && state == 'known') await _setPeer(from, state: 'in');
+        if (await _uploaded(from, chat, m, after)) return after;
         final id = await _insert(m['id'], chat, from, m, status: 0);
         if (id == null) return after;
         final msg = await message(id);
@@ -1130,9 +1403,15 @@ class Engine {
           // Someone we have not accepted cannot make us download anything.
           final known = state == 'contact' || state == 'out' || chat != from;
           if (known && msg.kind == 'file' && !msg.once && (msg.body['size'] as int? ?? 0) <= 10 << 20) {
-            after.add(() => _fetchSoon(msg));
+            after.add(() => msg.body['blob'] == null ? _want(msg.id) : _fetchSoon(msg));
           }
         }
+      case 'want':
+        if (mesh && _recent(m) && isId(m['id'])) after.add(() => unawaited(_serve(from, dev, m).catchError((_) {})));
+      case 'here':
+        if (mesh && _recent(m) && _wanted.containsKey(m['id'])) after.add(() => unawaited(_collect(from, m).catchError((_) {})));
+      case 'part':
+        if (mesh && _wanted.containsKey(m['id'])) after.add(() => unawaited(_part(from, m).catchError((_) {})));
       case 'rcpt':
         for (final id in (m['ids'] as List).take(1000)) {
           await _receipt(from, id as String, m['s'] == 3 ? 3 : 2, mesh: mesh);
@@ -1450,11 +1729,14 @@ class Engine {
   }
 
   Json _content(Json r) => {
-    't': 'msg', 'id': r['id'], 'ts': r['ts'], 'kind': r['kind'], 'body': jsonDecode(r['body'] as String), //
+    't': 'msg', 'id': r['id'], 'ts': r['ts'], 'kind': r['kind'], 'body': _shared(jsonDecode(r['body'] as String) as Json), //
     if (r['reply'] != null) 'reply': r['reply'],
     if (r['ttl'] != 0) 'ttl': r['ttl'],
     if ((r['chat'] as String).startsWith('g:')) 'g': r['chat'],
   };
+
+  /// Without what only we need to know about a file that is still on this phone.
+  static Json _shared(Json b) => b['up'] == null ? b : ({...b, 'near': 1}..remove('up')..remove('aired'));
 
   // -------------------------------------------------------------------- peers
 
@@ -1722,7 +2004,7 @@ class Engine {
     return db.set('drafts', all.isEmpty ? null : jsonEncode(all));
   }
 
-  Future<Invite> invite() async => Invite(uid, name, '$server', await db.get('invite') ?? '');
+  Future<Invite> invite() async => Invite(uid, name, '$server', await db.get('invite') ?? '', device: device, seal: _sealPub);
 
   /// Old links stop adding people automatically; they arrive as requests instead.
   /// Our other devices switch to the same new one, so theirs stop working too.
@@ -1744,6 +2026,7 @@ class Engine {
       await _ensureChat(i.uid);
       await _job(i.uid, {'t': 'hello', 'n': name, 'k': i.token}, wake: 'msg');
       await _syncPeer(i.uid);
+      if (_mesh != null && i.device != '') await _meet(i);
     });
     _changed();
     unawaited(pump());
@@ -1830,6 +2113,7 @@ class Engine {
       case 'msg':
         final c = m['chat'] as String, x = m['m'] as Json;
         if (!c.startsWith('g:')) await _ensureChat(c);
+        if (await _uploaded(uid, c, x, [])) return;
         final id = await _insert(x['id'], c, uid, x, status: c == uid ? 3 : 1);
         if (id != null) await _startTimers([id]);
       case 'edit':
@@ -2136,6 +2420,7 @@ class Engine {
       if (caption.isNotEmpty) 'text': caption,
     }, reply: reply, id: id);
     unawaited(_resumeUploads());
+    unawaited(_airFiles());
     return id;
   }
 
@@ -2157,7 +2442,7 @@ class Engine {
         }
         await _act(() async {
           if (blob == null) return db.run('DELETE FROM msgs WHERE id=?', [id]);
-          await db.run("UPDATE msgs SET body=json_remove(json_set(body,'\$.blob',?),'\$.up') WHERE id=? AND kind='file'", [blob, id]);
+          await db.run("UPDATE msgs SET body=json_remove(json_set(body,'\$.blob',?),'\$.up','\$.aired') WHERE id=? AND kind='file'", [blob, id]);
           final still = await db.one("SELECT json_extract(body,'\$.once') AS o FROM msgs WHERE id=? AND kind='file'", [id]);
           if (still != null) await _dispatch(id);
           // We chose the photo ourselves, so we need no second copy of it.
@@ -2205,8 +2490,13 @@ class Engine {
   Future<Uint8List> fetchFile(Msg m) async {
     var data = await files.read(m.id);
     if (data == null) {
-      final blob = m.body['blob'] as String?;
-      if (blob == null || relay == null) throw RelayError('gone');
+      final blob = (await message(m.id))?.body['blob'] as String? ?? m.body['blob'] as String?;
+      final near = _mesh != null && direct != null && m.sender != uid && !m.once;
+      if (blob == null && m.body['near'] != 1 || relay == null) throw RelayError('gone');
+      if (blob == null || near && !online) {
+        if (near) _want(m.id, again: true);
+        throw RelayError(blob == null ? 'near' : 'offline');
+      }
       data = await relay!.download(blob, max: intIn(m.body['size'], 0, 100 << 20));
       final plain = FileCipher.decrypt(data, m.body['key'] as Map);
       if (!m.once && await message(m.id) != null) await files.write(m.id, data);

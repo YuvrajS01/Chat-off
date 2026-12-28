@@ -33,6 +33,7 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private var mesh: BleMesh? = null
+    private var wifi: WifiLink? = null
     private var unlocking: MethodChannel.Result? = null
     private var system: MethodChannel? = null
 
@@ -130,6 +131,7 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
         mesh = BleMesh(applicationContext, messenger)
+        wifi = WifiLink(applicationContext, messenger)
         // Only the system can send the first. The second must come from ourselves.
         val inside = IntentFilter(PIP_ACTION)
         val present = IntentFilter(Intent.ACTION_USER_PRESENT)

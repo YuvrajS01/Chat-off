@@ -1636,7 +1636,7 @@ class FileCard extends StatelessWidget {
   final String? note;
   @override
   Widget build(BuildContext context) {
-    final t = Tone.of(context), x = Theme.of(context).textTheme, up = m.body['up'] == 1;
+    final t = Tone.of(context), x = Theme.of(context).textTheme, aired = m.body['aired'] == 1, up = m.body['up'] == 1 && !aired;
     return Material(
       color: t.raised,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: BorderSide(color: t.line)),
@@ -1656,7 +1656,7 @@ class FileCard extends StatelessWidget {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                 Text(m.fileName, maxLines: 1, overflow: TextOverflow.ellipsis, style: x.labelLarge),
                 const SizedBox(height: 4),
-                Text('${fileSize(m.body['size'] as int? ?? 0)}${up ? ', uploading' : ''}${note == null ? '' : ', $note'}', style: x.labelSmall),
+                Text('${fileSize(m.body['size'] as int? ?? 0)}${up ? ', uploading' : aired ? ', for phones nearby' : ''}${note == null ? '' : ', $note'}', style: x.labelSmall),
               ]),
             ),
             const SizedBox(width: 16),

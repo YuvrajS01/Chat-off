@@ -599,8 +599,9 @@ class App with WidgetsBindingObserver {
     if (_mesh != null) return;
     final t = bleTransport();
     if (t == null) return;
-    final ok = await [Permission.bluetoothScan, Permission.bluetoothAdvertise, Permission.bluetoothConnect].request();
-    if (ok.values.any((s) => !s.isGranted)) {
+    // Wi-Fi only makes files possible. Without it everything else still works.
+    final ok = await [Permission.bluetoothScan, Permission.bluetoothAdvertise, Permission.bluetoothConnect, Permission.nearbyWifiDevices].request();
+    if (ok.entries.any((s) => s.key != Permission.nearbyWifiDevices && !s.value.isGranted)) {
       await engine.db.set('mesh', null);
       meshState.value = (on: false, near: 0, problem: 'Allow nearby devices in system settings to use this.');
       return;
@@ -623,6 +624,8 @@ class App with WidgetsBindingObserver {
       return;
     }
     _mesh = m;
+    engine.direct = lanDirect();
+    await checkDirect(engine.direct);
     engine.mesh = m;
     meshState.value = (on: true, near: 0, problem: null);
     _keepAlive();

@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'checks.dart' show isKey;
 import 'costs.dart';
 import 'games.dart';
 import 'guess.dart';
@@ -339,15 +340,21 @@ List<CallSignal> stillTrue(List<CallSignal> all) {
 /// Invite links carry the account key itself, so adding someone from one does
 /// not depend on the relay telling the truth.
 class Invite {
-  Invite(this.uid, this.name, this.server, this.token);
+  Invite(this.uid, this.name, this.server, this.token, {this.device = '', this.seal = ''});
   final String uid, name, server, token;
 
-  String get _payload => base64Url
-      .encode(utf8.encode(jsonEncode({'u': uid, 'n': name, 's': server, 'k': token})))
+  /// This very phone and the key to reach it, to meet without internet.
+  final String device, seal;
+
+  String _payload(bool here) => base64Url
+      .encode(utf8.encode(jsonEncode({'u': uid, 'n': name, 's': server, 'k': token, if (here && device != '') ...{'d': device, 'x': seal}})))
       .replaceAll('=', '');
 
   /// The payload follows a #, which browsers never send to the server.
-  String get link => '$server/i#$_payload';
+  String get link => '$server/i#${_payload(false)}';
+
+  /// For the code on our screen. Only somebody in front of it needs the rest.
+  String get code => '$server/i#${_payload(true)}';
 
   static Invite? parse(String s) {
     try {
@@ -355,7 +362,8 @@ class Invite {
       final j = jsonDecode(utf8.decode(base64Url.decode(base64Url.normalize(p)))) as Map;
       final uid = j['u'] as String;
       if (base64Url.decode(base64Url.normalize(uid)).length != 32) return null;
-      return Invite(uid, j['n'] as String? ?? '', j['s'] as String, j['k'] as String? ?? '');
+      final d = j['d'], x = j['x'], here = isKey(d) && isKey(x);
+      return Invite(uid, j['n'] as String? ?? '', j['s'] as String, j['k'] as String? ?? '', device: here ? d as String : '', seal: here ? x as String : '');
     } catch (_) {
       return null;
     }

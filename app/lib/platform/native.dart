@@ -13,9 +13,13 @@ import 'package:path_provider/path_provider.dart';
 
 import '../core/crypto.dart';
 import '../core/db.dart';
+import '../core/direct.dart';
 import '../core/engine.dart';
 import '../core/mesh.dart';
 import '../core/tones.dart';
+import 'lan.dart';
+
+export 'lan.dart';
 
 Future<void> initCrypto() => fvod.init();
 
@@ -263,6 +267,11 @@ class BleTransport extends MeshTransport {
     _sub = null;
     _mtu.clear();
   }
+}
+
+Direct? lanDirect() => Platform.isAndroid ? LanDirect() : null;
+Future<void> checkDirect(Direct? d) async {
+  if (d is LanDirect) await d.check();
 }
 
 MeshTransport? bleTransport() => Platform.isAndroid ? BleTransport() : null;

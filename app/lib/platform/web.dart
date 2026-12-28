@@ -10,6 +10,7 @@ import 'package:vodozemac/vodozemac.dart' as vod;
 import 'package:web/web.dart' as web;
 
 import '../core/db.dart';
+import '../core/direct.dart';
 import '../core/engine.dart';
 import '../core/mesh.dart';
 import '../core/tones.dart';
@@ -180,6 +181,8 @@ void openInApp(String link) =>
     web.window.location.href = 'intent://i#${link.split('#').last}#Intent;scheme=tacitly;package=io.github.yuvrajs01.tacitly;end';
 
 void onSystem(void Function(String what, Object? value) f) {}
+Direct? lanDirect() => null;
+Future<void> checkDirect(Direct? d) async {}
 MeshTransport? bleTransport() => null;
 
 /// Tabs share one database, and only one may use it at a time.

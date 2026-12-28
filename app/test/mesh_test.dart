@@ -4,8 +4,12 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tacitly/core/crypto.dart';
+import 'package:tacitly/core/direct.dart';
 import 'package:tacitly/core/engine.dart';
 import 'package:tacitly/core/mesh.dart';
+import 'package:tacitly/core/models.dart';
+import 'package:tacitly/core/relay.dart';
+import 'package:tacitly/platform/lan.dart';
 
 import 'harness.dart';
 
@@ -326,5 +330,102 @@ void main() {
     await eventually(() async => (await texts(w.b, w.a.uid)).contains('patience'), 'after a restart');
     await eventually(() async => await status(w.a, id) == 2, 'receipt');
     expect(await w.a.db.all('SELECT * FROM air WHERE msg=?', [id]), isEmpty);
+  });
+
+  /// Two phones that never had anything to do with each other, without internet.
+  Future<({Engine a, Engine b, Air air, TestServer s})> strangers() async {
+    final s = await TestServer.start();
+    addTearDown(s.stop);
+    skew = Duration.zero;
+    final a = await join(s, 'Ann'), b = await join(s, 'Ben');
+    await s.down();
+    await until(() => !a.online && !b.online, 'offline');
+    final air = Air();
+    for (final (e, n) in [(a, 'a'), (b, 'b')]) {
+      e.mesh = MeshRouter(transport: FakeRadio(air, n), device: e.device, deliver: (x) async {
+        await e.receive(x, mesh: true);
+        unawaited(e.pump());
+      });
+    }
+    air.join('a', 'b');
+    return (a: a, b: b, air: air, s: s);
+  }
+
+  test('two people meet and chat without any internet', () async {
+    final w = await strangers();
+    final code = Invite.parse((await w.b.invite()).code)!;
+    expect(Invite.parse((await w.b.invite()).link)!.device, '', reason: 'a link to send around says less');
+    await w.a.addContact(code);
+    final early = await w.a.sendText(w.b.uid, 'hello there');
+    await eventually(() async => (await w.a.peer(w.b.uid))?.state == 'contact' && (await w.b.peer(w.a.uid))?.state == 'contact', 'both are contacts');
+    expect((await w.b.peer(w.a.uid))!.name, 'Ann');
+    await eventually(() async => (await texts(w.b, w.a.uid)).contains('hello there'), 'what was written meanwhile');
+    await w.b.sendText(w.a.uid, 'nice to meet you');
+    await eventually(() async => (await texts(w.a, w.b.uid)).contains('nice to meet you') && await status(w.a, early) == 2, 'and back');
+    // Later, with internet, nothing has to be done again.
+    await w.s.up();
+    w.a.reconnect();
+    w.b.reconnect();
+    await until(() => w.a.online && w.b.online, 'online');
+    await w.a.sendText(w.b.uid, 'home now');
+    await eventually(() async => (await texts(w.b, w.a.uid)).contains('home now'), 'over the server');
+    expect(await texts(w.b, w.a.uid), ['hello there', 'nice to meet you', 'home now']);
+  }, timeout: const Timeout(Duration(seconds: 60)));
+
+  test('an old or made up code opens no door nearby', () async {
+    final w = await strangers();
+    final real = await w.b.invite();
+    await w.a.addContact(Invite(real.uid, real.name, real.server, 'guessed', device: real.device, seal: real.seal));
+    await settle();
+    await settle();
+    expect(await w.b.peer(w.a.uid), isNull);
+    expect((await w.a.peer(w.b.uid))!.state, 'out');
+    expect(await w.a.db.all('SELECT * FROM sessions'), isEmpty);
+  });
+
+  test('photos and files go straight to a phone nearby', () async {
+    final w = await strangers();
+    // Both in one Wi-Fi network, which for a test is this computer.
+    w.a.direct = LanDirect(own: ['192.168.7.2'], reach: (_) => '127.0.0.1');
+    w.b.direct = LanDirect(own: ['192.168.7.3'], reach: (_) => '127.0.0.1');
+    await w.a.addContact(Invite.parse((await w.b.invite()).code)!);
+    await eventually(() async => (await w.b.peer(w.a.uid))?.state == 'contact' && (await w.a.peer(w.b.uid))?.state == 'contact', 'met');
+    final data = randomBytes(700000);
+    final id = await w.a.sendFile(w.b.uid, data, fileName: 'view.jpg', mime: 'image/jpeg', extra: {'w': 4, 'h': 3});
+    await eventually(() async => await w.b.files.read(id) != null, 'over wi-fi');
+    expect(await w.b.fetchFile((await w.b.message(id))!), data);
+    // Uploaded later, which neither shows it twice nor asks for it again.
+    await w.s.up();
+    w.a.reconnect();
+    w.b.reconnect();
+    await eventually(() async => (await w.b.message(id))!.body['blob'] != null && (await w.a.message(id))!.body['up'] == null, 'on the server too');
+    expect((await w.b.message(id))!.body['near'], isNull);
+    expect((await w.b.messages(w.a.uid)).where((m) => m.kind == 'file').length, 1);
+  }, timeout: const Timeout(Duration(seconds: 60)));
+
+  test('something small needs no wi-fi, and only who it is for may ask', () async {
+    final w = await strangers();
+    w.a.direct = LanDirect(own: []);
+    w.b.direct = LanDirect(own: []);
+    await w.a.addContact(Invite.parse((await w.b.invite()).code)!);
+    await eventually(() async => (await w.b.peer(w.a.uid))?.state == 'contact' && (await w.a.peer(w.b.uid))?.state == 'contact', 'met');
+    final data = randomBytes(60000);
+    final id = await w.a.sendFile(w.b.uid, data, fileName: 'note.m4a', mime: 'audio/mp4', extra: {'voice': 1, 'secs': 9, 'wave': [1, 2]});
+    await eventually(() async => await w.b.files.read(id) != null, 'in pieces by radio');
+    expect(await w.b.fetchFile((await w.b.message(id))!), data);
+    // A file in our own notes is nobody's business.
+    final mine = await w.a.sendFile(await w.a.notes(), data, fileName: 'diary', mime: 'text/plain');
+    final n = w.air.chunks;
+    await w.b.db.run("INSERT INTO msgs(id,chat,sender,ts,kind,body) VALUES(?,?,?,?,'file',?)", [mine, w.a.uid, w.a.uid, w.b.now, '{"near":1,"size":60000,"key":{"k":"","iv":"","h":""}}']);
+    await expectLater(w.b.fetchFile((await w.b.message(mine))!), throwsA(isA<RelayError>()));
+    await settle();
+    await settle();
+    expect(await w.b.files.read(mine), isNull);
+    expect(w.air.chunks - n, lessThan(60), reason: 'one question, no answer');
+  }, timeout: const Timeout(Duration(seconds: 60)));
+
+  test('only private addresses are ever tried', () {
+    expect(['192.168.1.4', '10.0.0.9', '172.20.3.4'].every(isLocal), isTrue);
+    expect(['8.8.8.8', '127.0.0.1', '192.168.1', '192.168.1.999', '10.evil.com', 'evil.com', '172.32.0.1', 7, null].any(isLocal), isFalse);
   });
 }

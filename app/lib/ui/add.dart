@@ -51,7 +51,7 @@ class AddPerson extends StatelessWidget {
       builder: (c, i) => Padding(
         padding: const EdgeInsets.symmetric(horizontal: 20),
         child: Column(children: [
-          QrCard(i.link),
+          QrCard(i.code),
           const SizedBox(height: 18),
           Text('If you are together, let them scan this from “Add someone” in Tacitly. If not, send them your link.', textAlign: TextAlign.center, style: Theme.of(c).textTheme.bodyMedium!.copyWith(color: Tone.of(c).quiet)),
           const SizedBox(height: 16),

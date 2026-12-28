@@ -642,6 +642,7 @@ String explain(Object e) => switch (e) {
   FormatException f when f.message.isNotEmpty => f.message,
   RelayError r => switch (r.code) {
     'offline' || 'timeout' => 'You are offline. Try again when connected.',
+    'near' => 'This comes over by itself when you are close to each other, or both online.',
     'gone' => 'This file is no longer available.',
     'too_large' => 'That file is too large to send.',
     'full' => 'The server is out of space. Try again later.',

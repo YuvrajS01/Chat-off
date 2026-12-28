@@ -128,10 +128,12 @@ Map<String, dynamic>? cleanBody(Object? kind, Object? body, int maxText) {
   }
   if (kind != 'file') return null;
   final k = body['key'];
-  if (body['blob'] is! String || !_blob.hasMatch(body['blob'] as String) || k is! Map) return null;
+    // Written without internet: the file itself comes from the phone it is on.
+  final near = body['blob'] == null && body['near'] == 1;
+  if (!near && (body['blob'] is! String || !_blob.hasMatch(body['blob'] as String)) || k is! Map) return null;
   final wave = body['wave'], once = body['once'] == 1 && cut(body['mime'], 100).startsWith('image/');
   return {
-    'name': cut(body['name'], 200), 'mime': cut(body['mime'], 100), 'blob': body['blob'], //
+    'name': cut(body['name'], 200), 'mime': cut(body['mime'], 100), if (near) 'near': 1 else 'blob': body['blob'], //
     'size': intIn(body['size'], 0, 100 << 20),
     'key': {for (final f in const ['k', 'iv', 'h']) f: cut(k[f], 64)},
     if (body['w'] != null && body['h'] != null) ...{'w': intIn(body['w'], 1, 100000, 4), 'h': intIn(body['h'], 1, 100000, 3)},
