@@ -3,15 +3,21 @@ import 'dart:convert';
 /// This version. A test holds it to pubspec.yaml.
 const appVersion = '0.10.0';
 
-/// Where people can look when their own server has nothing to offer.
+/// Where new versions of the Android app come from, for whichever server.
 final releases = Uri.parse('https://github.com/YuvrajS01/tacitly/releases');
 
-/// The app as our own server hands it out, see tool/offer_update.sh.
+/// What the newest release says about itself.
+final latest = Uri.parse('$releases/latest/download/update.json');
+
+/// The app as a release hands it out, see tool/offer_update.sh.
 class Offer {
   const Offer({required this.version, required this.abi, required this.size, required this.sha256, required this.notes});
   final String version, abi, sha256;
   final int size;
   final List<String> notes;
+
+  /// Of this very version, should another one come out meanwhile.
+  Uri get file => Uri.parse('$releases/download/v$version/tacitly-$version.apk');
 
   /// Null for anything that does not look right.
   static Offer? parse(String s) {

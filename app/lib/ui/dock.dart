@@ -17,18 +17,18 @@ const callGreen = Color(0xFF15803D);
 
 /// A round button of a call. Lit up while what it stands for is [on].
 class CallKey extends StatelessWidget {
-  const CallKey(this.icon, this.label, this.onTap, {super.key, this.on = false, this.bg, this.fg, this.named = false, this.size = 56, this.wide = false});
+  const CallKey(this.icon, this.label, this.onTap, {super.key, this.on = false, this.bg, this.fg, this.size = 56, this.wide = false});
   final IconData icon;
   final String label;
   final VoidCallback? onTap;
-  final bool on, named, wide;
+  final bool on, wide;
   final Color? bg, fg;
   final double size;
 
   @override
   Widget build(BuildContext context) {
     final still = MediaQuery.disableAnimationsOf(context);
-    final button = Squish(
+    return Squish(
       child: IconButton(
         onPressed: onTap == null
             ? null
@@ -36,7 +36,7 @@ class CallKey extends StatelessWidget {
                 feel();
                 onTap!();
               },
-        tooltip: named ? null : label, //
+        tooltip: label, //
         style: IconButton.styleFrom(
           backgroundColor: bg ?? (on ? Colors.white : Colors.white.withValues(alpha: .13)), foregroundColor: fg ?? (on ? Colors.black : Colors.white), //
           disabledBackgroundColor: Colors.white.withValues(alpha: .06), disabledForegroundColor: Colors.white38,
@@ -46,18 +46,10 @@ class CallKey extends StatelessWidget {
         icon: AnimatedSwitcher(
           duration: still ? Duration.zero : const Duration(milliseconds: 220), switchInCurve: Curves.easeOutBack, //
           transitionBuilder: (w, a) => ScaleTransition(scale: a, child: FadeTransition(opacity: a.drive(Tween(begin: 0.0, end: 1.0).chain(CurveTween(curve: Curves.easeOut))), child: w)),
-          child: Icon(icon, key: ValueKey(icon), size: size * .4, semanticLabel: named ? label : null),
+          child: Icon(icon, key: ValueKey(icon), size: size * .4),
         ),
       ),
     );
-    // With the name written below, a tooltip would only cover it.
-    return named
-        ? Column(mainAxisSize: MainAxisSize.min, children: [
-            button,
-            const SizedBox(height: s8),
-            ExcludeSemantics(child: Text(label, maxLines: 1, style: Theme.of(context).textTheme.labelMedium!.copyWith(color: Colors.white))),
-          ])
-        : button;
   }
 }
 
@@ -240,69 +232,6 @@ class _CheersState extends State<Cheers> with SingleTickerProviderStateMixin {
       ]))),
     );
   }
-}
-
-/// The two big buttons while it rings. Answer breathes, so it is found at once.
-class AnswerKeys extends StatefulWidget {
-  const AnswerKeys({super.key});
-  @override
-  State<AnswerKeys> createState() => _AnswerKeysState();
-}
-
-class _AnswerKeysState extends State<AnswerKeys> with SingleTickerProviderStateMixin {
-  late final _a = AnimationController(vsync: this, duration: const Duration(milliseconds: 1500));
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (MediaQuery.disableAnimationsOf(context)) {
-      _a
-        ..stop()
-        ..value = 0;
-    } else if (!_a.isAnimating) {
-      _a.repeat();
-    }
-  }
-
-  @override
-  void dispose() {
-    _a.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final c = App.i.calls;
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 300),
-      child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-        CallKey(LucideIcons.phoneOff, 'Decline', c.decline, bg: Tone.night.stop, fg: Colors.white, named: true, size: 76),
-        AnimatedBuilder(
-          animation: _a,
-          builder: (_, child) {
-            final v = _a.value, shake = v < .45 ? sin(v / .45 * pi * 6) * .09 * (1 - v / .45) : 0.0;
-            return CustomPaint(painter: _Halo(v), child: Transform.rotate(angle: shake, child: child));
-          },
-          child: CallKey(c.video ? LucideIcons.video : LucideIcons.phone, 'Answer', c.accept, bg: callGreen, fg: Colors.white, named: true, size: 76),
-        ),
-      ]),
-    );
-  }
-}
-
-class _Halo extends CustomPainter {
-  const _Halo(this.v);
-  final double v;
-  @override
-  void paint(Canvas c, Size s) {
-    if (v == 0) return;
-    // Around the button, not the name below it.
-    final at = Offset(s.width / 2, 38), u = Curves.easeOut.transform(v);
-    c.drawCircle(at, 38 + 22 * u, Paint()..color = const Color(0xFF22A559).withValues(alpha: .42 * (1 - u)));
-  }
-
-  @override
-  bool shouldRepaint(_Halo o) => o.v != v;
 }
 
 /// Somebody else calls while we talk. Shown above whichever page is open.

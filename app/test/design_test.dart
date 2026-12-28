@@ -7,6 +7,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Shortcuts;
 import 'package:tacitly/app.dart';
+import 'package:tacitly/core/calls.dart';
 import 'package:tacitly/core/engine.dart';
 import 'package:tacitly/core/update.dart';
 import 'package:tacitly/ui/about.dart';
@@ -14,6 +15,7 @@ import 'package:tacitly/ui/add.dart';
 import 'package:tacitly/ui/agenda.dart';
 import 'package:tacitly/ui/appearance.dart';
 import 'package:tacitly/ui/ask.dart';
+import 'package:tacitly/ui/call.dart';
 import 'package:tacitly/ui/calls.dart';
 import 'package:tacitly/ui/chat.dart';
 import 'package:tacitly/ui/costs.dart';
@@ -28,6 +30,7 @@ import 'package:tacitly/ui/nearby.dart';
 import 'package:tacitly/ui/numbers.dart';
 import 'package:tacitly/ui/onboarding.dart';
 import 'package:tacitly/ui/phrases.dart';
+import 'package:tacitly/ui/ringing.dart';
 import 'package:tacitly/ui/plan.dart';
 import 'package:tacitly/ui/poll.dart';
 import 'package:tacitly/ui/safe.dart';
@@ -67,6 +70,16 @@ double contrast(Color a, Color b) {
 void quietPhone(WidgetTester tester) {
   tester.binding.defaultBinaryMessenger.allMessagesHandler = (channel, handler, message) => handler?.call(message) ?? Future.value(channel.startsWith('flutter/') ? null : const StandardMethodCodec().encodeSuccessEnvelope(channel == 'tacitly/ring' ? false : null));
   AndroidFlutterLocalNotificationsPlugin.registerWith();
+}
+
+/// The page of a call, as if one was going on.
+Widget during(CallPhase p, String chat) {
+  App.i.calls
+    ..phase = p
+    ..chat = chat
+    ..caller = p == CallPhase.ringing ? chat : null
+    ..video = p == CallPhase.ringing;
+  return const CallScreen();
 }
 
 void main() {
@@ -129,6 +142,26 @@ void main() {
           check('danger', t.danger, t.paper, 4.5);
         }
       }
+    }
+  });
+
+  test('a call can be read in the colours of whoever calls', () {
+    for (var i = 0; i < 60; i++) {
+      final c = CallGlow.of('$i');
+      for (final back in [c.near, c.far]) {
+        expect(contrast(Color.alphaBlend(Colors.white.withValues(alpha: .82), back), back), greaterThanOrEqualTo(4.5), reason: '$back');
+      }
+    }
+  });
+
+  test('a face lands before its round is over', () {
+    for (final b in Being.values) {
+      for (var v = 0.0; v <= 1; v += .01) {
+        final (up, wide) = leap(b, v);
+        expect(up, inInclusiveRange(0, 1));
+        expect(wide.abs(), lessThan(.05));
+      }
+      expect(leap(b, 1).$1, closeTo(0, .01));
     }
   });
 
@@ -200,6 +233,7 @@ void main() {
           'New plan': () => NewPlan(to), 'Question': () => NewAsk(to), 'Face': () => FaceMaker(a.uid), 'Draw': () => const DrawPad(), 'Welcome': () => const Welcome(), 'Create': () => const Create(),
           'Update': () => UpdatePage(look: (_) async => (newer: true, offer: const Offer(version: '99.0', abi: 'arm64-v8a', size: 35000000, sha256: '', notes: ['Answer right from a notification', 'Calls ring with a face and larger buttons']))),
           'No update': () => UpdatePage(look: (_) async => (newer: false, offer: null)),
+          'Ringing': () => during(CallPhase.ringing, to), 'Calling': () => during(CallPhase.calling, to), 'Group call': () => during(CallPhase.calling, group),
         };
         expect(many.isGroup, isTrue);
       });

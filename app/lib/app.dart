@@ -357,7 +357,7 @@ class App with WidgetsBindingObserver {
     final loop = calls.waiting != null
         ? Tones.wait
         : p == CallPhase.calling && calls.open
-        ? Tones.dial
+        ? (calls.rung ? Tones.dial : Tones.seek)
         // Phones ring with their own ringtone.
         : p == CallPhase.ringing && kIsWeb
         ? Tones.ring
@@ -1144,7 +1144,7 @@ class Notices {
     }
     // Android's own look for calls: a face, and large buttons to answer or decline.
     if (await Ring.show(
-      id: _callId, name: who, body: body, video: video, payload: payload, photo: photo, shown: front, //
+      id: _callId, name: who, body: body, video: video, payload: payload, photo: photo, shown: front, own: await e.db.get('ringtone') != 'phone', //
       letter: hide || who.isEmpty ? '' : who.characters.first.toUpperCase(), back: color.back.toARGB32(), front: color.front.toARGB32(),
       note: !hide && ((await e.peer(from))?.verified ?? false) ? 'Verified by you' : null,
       chat: !hide && await mayAnswer(e, from) ? from : null,

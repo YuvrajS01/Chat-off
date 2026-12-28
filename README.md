@@ -129,6 +129,8 @@ The app explains all of this too, under **Settings → How Tacitly works**.
 - **You hear it ring** while their phone rings, and the app tells you when they are on another call.
 - **A second caller** shows up on top of the call you are in. Decline, or end this one and answer.
 - **A call that rings** on Android shows who it is, with large buttons to answer or decline, or to decline with a message.
+- **Call screens with a face**, in the colours of whoever it is. It sleeps until their phone rings, and smiles when they answer.
+- **A tune of its own** for calls, or the ringtone of your phone if you prefer.
 - **Share your screen**, from a computer or an Android phone.
 - **Arrange the call:** drag people to other places, enlarge one, switch cameras, and send emoji that float over the picture.
 - **Step out of a call** to read or write, and step back in. On Android a video call shrinks to a small
@@ -235,9 +237,9 @@ On Android, check that notifications are allowed and that battery saving is not 
 computer, the browser tab has to stay open.
 
 **How do I get the newest version?**
-Open Settings and tap **Check for updates**. The update comes from your own server, and Android asks you to confirm. If your
-server does not offer any, get it from the [Releases page](https://github.com/YuvrajS01/tacitly/releases). Version 0.9.0 and older
-do not have the button yet, so install the next one from there once.
+Open Settings and tap **Check for updates**. The app gets it from the [Releases page](https://github.com/YuvrajS01/tacitly/releases)
+here on GitHub, and Android asks you to confirm. In a browser, the page loads again. Version 0.9.0 and older do not have the button
+yet, so install the next one from there once.
 
 **Can people on different servers chat with each other?**
 No. Everyone in a conversation has to be on the same server.
@@ -268,7 +270,8 @@ A few more things worth knowing:
   install a [UnifiedPush](https://unifiedpush.org) app, Tacitly uses that instead.
 - **Replies from a notification** need your phone to be unlocked. There are none while Tacitly or that chat is locked, or while
   notifications hide their content.
-- **Checking for updates** happens only when you tap it, and asks only your own server. The app installs nothing that is not a newer
+- **Checking for updates** happens only when you tap it. The app then asks GitHub, which sees your internet address but not who you are.
+  The app installs nothing that is not a newer
   version made with the same key. Google Play Protect may offer to scan it, which sends the app to Google. You can decline that.
 - **The web version** is sent by the server each time you open it, so you are trusting the server to send
   honest code. The Android app does not have this weakness.
@@ -346,7 +349,8 @@ yours, tap **Use a different server** when signing up, or build the app with you
 cd app && RELAY=https://chat.example.com ./tool/build_apk.sh
 ```
 
-To offer that app under **Check for updates**, run `./tool/build_web.sh`, then `./tool/offer_update.sh`, and deploy.
+**Check for updates** looks at the releases of this repository. An app signed with your own key refuses those, so point `releases` in
+`app/lib/core/update.dart` at your own copy of the repository. `./tool/offer_update.sh` gathers the files a release needs.
 
 An app built this way also opens your invite links by itself, instead of the browser. If you sign it with your own key, tell
 the server its certificate, as the [setup steps](deploy/README.md) explain.

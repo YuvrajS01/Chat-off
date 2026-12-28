@@ -30,9 +30,9 @@ import java.util.List;
 
 /** Shows a call that rings, and takes it away again. */
 public class RingPlugin implements FlutterPlugin, MethodChannel.MethodCallHandler {
-    private static final String CHANNEL = "calls";
-    // Rings just the same, without a banner over our own screen.
-    private static final String OPEN = "calls_open";
+    // One for each ringtone, as Android lets no app change that of a channel. The
+    // second of each pair rings without a banner over our own screen.
+    private static final String[] PHONE = {"calls", "calls_open"}, OWN = {"calls_tacitly", "calls_tacitly_open"};
     private static final long[] SHAKE = {0, 900, 700, 900, 700};
 
     // How flutter_local_notifications marks taps, so that they arrive in the
@@ -95,10 +95,13 @@ public class RingPlugin implements FlutterPlugin, MethodChannel.MethodCallHandle
     }
 
     private Notification build(MethodCall call, int id) {
-        Uri sound = Settings.System.DEFAULT_RINGTONE_URI;
+        boolean own = Boolean.TRUE.equals(call.argument("own"));
+        // By its name: the number behind it changes from one version to the next.
+        Uri sound = own ? Uri.parse("android.resource://" + context.getPackageName() + "/raw/" + context.getResources().getResourceEntryName(R.raw.tacitly_ring))
+            : Settings.System.DEFAULT_RINGTONE_URI;
         // One that rings already stays as it is, or its tune would start anew.
         boolean front = Boolean.TRUE.equals(call.argument("shown")) && !RingService.rings();
-        String channel = front ? OPEN : CHANNEL;
+        String channel = (own ? OWN : PHONE)[front ? 1 : 0];
         if (Build.VERSION.SDK_INT >= 26) {
             // Changes nothing about it once it is there, so people's own choices stay.
             NotificationChannel c = new NotificationChannel(channel, front ? "Calls while Tacitly is open" : "Calls",
@@ -108,7 +111,10 @@ public class RingPlugin implements FlutterPlugin, MethodChannel.MethodCallHandle
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
             c.enableVibration(true);
             c.setVibrationPattern(SHAKE);
-            context.getSystemService(NotificationManager.class).createNotificationChannel(c);
+            NotificationManager m = context.getSystemService(NotificationManager.class);
+            m.createNotificationChannel(c);
+            // Only those in use, or Android's settings would list each of them twice.
+            for (String old : own ? PHONE : OWN) m.deleteNotificationChannel(old);
         }
         String name = call.argument("name"), body = call.argument("body"), payload = call.argument("payload");
         String note = call.argument("note"), chat = call.argument("chat");

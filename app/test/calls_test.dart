@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -208,6 +209,11 @@ void main() {
     await eventually(() async => (await log(b)).isNotEmpty, 'noted');
     await nap();
     expect(await log(b), hasLength(1));
+  });
+
+  test('the ringtone of phones is the one worked out here', () {
+    // After a change to it: dart run tool/ringtone.dart
+    expect(File('packages/ring/android/src/main/res/raw/tacitly_ring.wav').readAsBytesSync(), Tones.ring.wav);
   });
 
   test('tones are whole, not too loud, and end in silence', () {

@@ -11,8 +11,8 @@ import 'widgets.dart';
 
 enum _At { looking, latest, newer, none, offline }
 
-/// Looks for a newer version when opened, never by itself. It comes from our
-/// own server, so nobody else learns that someone uses Tacitly.
+/// Looks for a newer version when opened, never by itself: the app asks GitHub,
+/// which learns the address it is asked from. A browser asks our own server.
 class UpdatePage extends StatefulWidget {
   const UpdatePage({super.key, this.look});
 
@@ -24,6 +24,7 @@ class UpdatePage extends StatefulWidget {
 
 class _UpdatePageState extends State<UpdatePage> {
   final _server = App.i.engine.server;
+  String get _from => kIsWeb ? _server.host : 'GitHub';
   var _at = _At.looking;
   Offer? _offer;
   Download? _load;
@@ -56,7 +57,7 @@ class _UpdatePageState extends State<UpdatePage> {
   Future<void> _get() async {
     if (kIsWeb) return reloadApp();
     if (_done != null) return;
-    final load = _load = Download(_server.replace(path: '/app/tacitly.apk'), _offer!.size);
+    final load = _load = Download(_offer!.file, _offer!.size);
     setState(() => _done = 0);
     final ok = await attempt(context, () async {
       final f = await load.run((d) {
@@ -86,11 +87,11 @@ class _UpdatePageState extends State<UpdatePage> {
   Widget build(BuildContext context) {
     final t = Tone.of(context), x = Theme.of(context).textTheme, o = _offer;
     final (icon, hue, title, text) = switch (_at) {
-      _At.looking => (LucideIcons.refreshCw, 212.0, 'Checking for updates', 'Asking ${_server.host}'),
-      _At.latest => (LucideIcons.check, 140.0, 'You are up to date', 'Tacitly $appVersion is the latest version on your server.'),
+      _At.looking => (LucideIcons.refreshCw, 212.0, 'Checking for updates', 'Asking $_from'),
+      _At.latest => (LucideIcons.check, 140.0, 'You are up to date', 'Tacitly $appVersion is the latest version.'),
       _At.newer => (LucideIcons.gift, 284.0, o == null ? 'A new version is ready' : 'Tacitly ${o.version} is ready', o == null ? 'It opens as soon as the page loads again. Your chats stay as they are.' : 'You have $appVersion. The new one is a download of ${fileSize(o.size)}. Your chats stay as they are.'),
-      _At.none => (LucideIcons.packageOpen, 43.0, 'Nothing on offer here', 'You have Tacitly $appVersion. ${_server.host} does not hand out updates for this phone. You can look on GitHub instead.'),
-      _At.offline => (LucideIcons.wifiOff, 8.0, 'Could not check', '${_server.host} did not answer. You have Tacitly $appVersion.'),
+      _At.none => (LucideIcons.packageOpen, 43.0, 'Nothing for this phone', 'You have Tacitly $appVersion. The newest release has no download that fits this phone. You can look at all of them on GitHub.'),
+      _At.offline => (LucideIcons.wifiOff, 8.0, 'Could not check', '$_from did not answer. You have Tacitly $appVersion.'),
     };
     return Panel(title: 'Updates', children: [
       Padding(
@@ -123,7 +124,7 @@ class _UpdatePageState extends State<UpdatePage> {
       if (_at == _At.newer && !kIsWeb)
         Padding(
           padding: EdgeInsets.symmetric(horizontal: margin(context)),
-          child: Text('Android asks you to confirm. The first time, it also asks whether Tacitly may install apps. Only an update made with the same key as your app can take its place.\n\nGoogle may offer to scan it, which sends the app to them. You can choose to install without scanning.', style: x.bodySmall),
+          child: Text('Android asks you to confirm. The first time, it also asks whether Tacitly may install apps. Only an update made with the same key as your app can take its place.\n\nThe download comes from GitHub, which sees your internet address, but not who you are or anything you write.\n\nGoogle may ask to scan the app first. That sends them the app, not your chats.', style: x.bodySmall),
         ),
     ]);
   }

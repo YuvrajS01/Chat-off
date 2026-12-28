@@ -137,7 +137,7 @@ final _sounds = <Tones, web.HTMLAudioElement>{};
 web.HTMLAudioElement? _playing;
 
 /// Browsers stay silent until someone has clicked on the page once.
-Future<void> playTone(Tones? t) async {
+Future<void> playTone(Tones? t, {bool aloud = false}) async {
   _playing?.pause();
   if (t == null) return;
   final a = _playing = _sounds[t] ??= web.HTMLAudioElement()

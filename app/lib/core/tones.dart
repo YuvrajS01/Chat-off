@@ -4,17 +4,26 @@ import 'dart:typed_data';
 /// The sounds of a call. They are worked out here instead of being files, so
 /// they are the same everywhere and weigh nothing.
 enum Tones {
-  /// While we wait for an answer. Two soft knocks, like the two bubbles of the mark.
-  dial(3.2, [(0, 392, .5), (.2, 523.3, .5)], loop: true),
+  // Three notes run through all of them, one for each part of the name:
+  // G, C and E. Up is hello, down is goodbye.
 
-  /// Someone calls. Only in a browser: phones have a ringtone of their own.
-  ring(2.6, [(0, 523.3, 1), (.13, 659.3, 1), (.26, 784, 1), (.45, 1046.5, 1), (.9, 784, .8), (1.03, 1046.5, .9)], loop: true),
+  /// While their phone is being looked for. A quiet pulse, not a promise.
+  seek(2.4, [(0, 392, .2), (.18, 392, .13)], loop: true),
+
+  /// Their phone rings.
+  dial(4, [(0, 392, .5), (.18, 523.3, .55), (.36, 659.3, .6), (.36, 261.6, .2), (1.08, 587.3, .34), (1.26, 523.3, .3)], loop: true),
+
+  /// Someone calls. Phones play it from a file, see tool/ringtone.dart.
+  ring(4.2, [
+    (0, 784, .8), (.16, 1046.5, .85), (.32, 1318.5, .9), (.64, 1046.5, .7), (0, 261.6, .5), (.64, 392, .4), //
+    (1.6, 784, .8), (1.76, 1046.5, .85), (1.92, 1568, .9), (2.24, 1318.5, .75), (1.6, 349.2, .5), (2.24, 392, .4),
+  ], loop: true),
 
   /// Someone else calls while we talk. Quiet, as it is right at the ear.
-  wait(4, [(0, 880, .3), (.16, 880, .3)], loop: true),
-  join(.55, [(0, 523.3, .5), (.11, 784, .55)]),
-  left(.6, [(0, 587.3, .45), (.13, 440, .45)]),
-  end(.8, [(0, 659.3, .5), (.13, 523.3, .5), (.26, 392, .5)]),
+  wait(4, [(0, 784, .28), (.16, 1046.5, .28)], loop: true),
+  join(1.1, [(0, 392, .4), (.09, 523.3, .45), (.18, 659.3, .5)]),
+  left(.8, [(0, 523.3, .4), (.13, 392, .4)]),
+  end(1.2, [(0, 659.3, .42), (.13, 523.3, .42), (.26, 392, .42)]),
   busy(1.35, [(0, 440, .5), (.38, 440, .5), (.76, 440, .5)], flat: .22);
 
   const Tones(this.seconds, this.notes, {this.loop = false, this.flat = 0});
@@ -38,15 +47,25 @@ enum Tones {
     for (final (at, high, loud) in notes) {
       for (var i = (at * rate).round(), k = 0; i < n; i++, k++) {
         final t = k / rate, w = 2 * pi * high * t;
-        // Struck like wood: the overtones die away before the note does.
+        // Struck like a bar of wood over a hollow: the bright part dies away
+        // first, and two that are not quite in tune make it warm.
         final v = flat > 0
             ? (t > flat ? 0 : sin(w) * min(1, min(t, flat - t) / .012))
-            : (sin(w) * exp(-t * 7) + sin(w * 2) * .28 * exp(-t * 13) + sin(w * 4) * .1 * exp(-t * 26)) * min(1, t / .004);
-        mix[i] += v * loud * .42;
+            : ((sin(w) + sin(w * 1.003)) * .5 * exp(-t * 4.6) + sin(w * 2) * .16 * exp(-t * 9) + sin(w * 4) * .14 * exp(-t * 24)) * min(1, t / .005);
+        mix[i] += v * loud * (flat > 0 ? .42 : .62);
+      }
+    }
+    // A small room around it.
+    if (flat == 0) {
+      for (final (late, loud) in const [(.31, .1), (.19, .16), (.083, .2)]) {
+        final d = (late * rate).round();
+        for (var i = n - 1; i >= d; i--) {
+          mix[i] += mix[i - d] * loud;
+        }
       }
     }
     // Nothing may still sound at the very end, or a loop would click.
-    final fade = min(400, n);
+    final fade = min(flat > 0 ? 400 : 2400, n);
     final out = ByteData(n * 2);
     for (var i = 0; i < n; i++) {
       final v = mix[i] * min(1, (n - i) / fade);

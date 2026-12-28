@@ -4,7 +4,9 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app.dart';
+import '../core/calls.dart' show CallPhase;
 import '../core/reply.dart';
+import '../core/tones.dart';
 import '../core/update.dart';
 import '../platform/platform.dart';
 import 'about.dart';
@@ -208,6 +210,17 @@ class PrivacyPage extends StatelessWidget {
 class NoticesPage extends StatelessWidget {
   const NoticesPage({super.key});
 
+  Widget _tune(String title, String note, bool on, Future<void> Function() choose) => Semantics(
+    inMutuallyExclusiveGroup: true, checked: on, //
+    child: ListTile(
+      leading: Icon(on ? LucideIcons.circleCheckBig : LucideIcons.circle, size: i20), title: Text(title), subtitle: Text(note), //
+      onTap: () async {
+        await choose();
+        App.i.engine.refresh();
+      },
+    ),
+  );
+
   Future<void> _keep(List<String> all) async {
     await setQuickReplies(App.i.engine.db, all);
     App.i.engine.refresh();
@@ -238,6 +251,20 @@ class NoticesPage extends StatelessWidget {
         const LightUp(),
         _toggle('hide_preview', LucideIcons.bell, 'Hide notification content', 'Show only that a message arrived'),
       ]),
+      if (isAndroid)
+        Live(
+          query: () async => await App.i.engine.db.get('ringtone') != 'phone',
+          builder: (c, own) => Group(title: 'Ringtone', children: [
+            _tune('Tacitly', 'Tap to hear it', own, () async {
+              await App.i.engine.db.set('ringtone', null);
+              if (App.i.calls.phase == CallPhase.idle) await playTone(Tones.ring, aloud: true);
+            }),
+            _tune('Same as your phone', 'The one you chose in Android’s settings', !own, () async {
+              await App.i.engine.db.set('ringtone', 'phone');
+              if (App.i.calls.phase == CallPhase.idle) await playTone(null);
+            }),
+          ]),
+        ),
       if (isAndroid)
         Live(
           query: () => quickReplies(App.i.engine.db),

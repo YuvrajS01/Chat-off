@@ -201,10 +201,11 @@ Future<void> setPip({required bool on, required bool leave, required bool muted,
 }
 
 /// Plays a sound of the call where the call itself is heard: at the ear, on the
-/// loudspeaker or in headphones. Takes the place of the one before.
-Future<void> playTone(Tones? t) async {
+/// loudspeaker or in headphones. Takes the place of the one before. Once, and
+/// [aloud], to try out a ringtone.
+Future<void> playTone(Tones? t, {bool aloud = false}) async {
   if (!Platform.isAndroid) return;
-  await (t == null ? _system.invokeMethod('quiet') : _system.invokeMethod('tone', {'pcm': t.pcm, 'rate': Tones.rate, 'loop': t.loop})).catchError((_) {});
+  await (t == null ? _system.invokeMethod('quiet') : _system.invokeMethod('tone', {'pcm': t.pcm, 'rate': Tones.rate, 'loop': t.loop && !aloud, 'aloud': aloud})).catchError((_) {});
 }
 
 /// Android allows showing the screen only while a notice says so. False when it
@@ -226,10 +227,10 @@ void openInApp(String link) {}
 
 typedef Found = ({bool newer, Offer? offer});
 
-/// What our server offers. Nothing, if it is not for a phone like this one.
+/// What the newest release offers. Nothing, if it is not for a phone like this one.
 Future<Found> lookForUpdate(Uri server) async {
-  final r = await http.get(server.replace(path: '/app/update.json')).timeout(const Duration(seconds: 12));
-  if (r.statusCode >= 500) throw const HttpException('no answer');
+  final r = await http.get(latest).timeout(const Duration(seconds: 12));
+  if (r.statusCode != 200 && r.statusCode != 404) throw const HttpException('no answer');
   final o = r.statusCode == 200 && r.bodyBytes.length < 20000 ? Offer.parse(utf8.decode(r.bodyBytes, allowMalformed: true)) : null;
   final fits = o != null && Platform.isAndroid && (await _system.invokeListMethod<String>('abis').catchError((_) => null) ?? const []).contains(o.abi);
   return (newer: fits && isNewer(o.version, appVersion), offer: fits ? o : null);

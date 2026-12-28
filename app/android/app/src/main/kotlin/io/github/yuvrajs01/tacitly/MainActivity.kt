@@ -90,12 +90,13 @@ class MainActivity : FlutterActivity() {
     }
 
     /// Follows the call: to the ear, the loudspeaker or the headphones.
-    private fun play(pcm: ByteArray, rate: Int, loop: Boolean) {
+    /// One that is only tried out sounds as it would when somebody calls.
+    private fun play(pcm: ByteArray, rate: Int, loop: Boolean, aloud: Boolean) {
         quiet()
         try {
             val t = AudioTrack(
                 AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION_SIGNALLING)
+                    .setUsage(if (aloud) AudioAttributes.USAGE_NOTIFICATION_RINGTONE else AudioAttributes.USAGE_VOICE_COMMUNICATION_SIGNALLING)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build(),
                 AudioFormat.Builder().setSampleRate(rate)
                     .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
@@ -259,7 +260,7 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                 }
                 "tone" -> {
-                    play(call.argument("pcm")!!, call.argument("rate")!!, call.argument("loop") ?: false)
+                    play(call.argument("pcm")!!, call.argument("rate")!!, call.argument("loop") ?: false, call.argument("aloud") ?: false)
                     result.success(null)
                 }
                 "quiet" -> {

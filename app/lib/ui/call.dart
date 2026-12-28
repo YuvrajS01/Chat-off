@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -12,6 +13,7 @@ import '../core/models.dart';
 import 'dock.dart';
 import 'glass.dart';
 import 'people.dart' show NobodyYet;
+import 'ringing.dart';
 import 'stage.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -235,35 +237,54 @@ class _CallScreenState extends State<CallScreen> {
     return c.canAdd ? Tool('Add someone', LucideIcons.userPlus, _add, color: Colors.white) : null;
   }
 
+  Being get _being => switch (c.phase) {
+    CallPhase.ringing => Being.calling,
+    CallPhase.calling => c.onAnother ? Being.thinking : (c.rung ? Being.awake : Being.asleep),
+    _ when c.startedAt == null => Being.awake,
+    _ => DateTime.now().difference(c.startedAt!).inSeconds < 3 ? Being.glad : Being.calm,
+  };
+
   Widget _heard(BuildContext ctx, List<Person> people) {
-    final x = Theme.of(ctx).textTheme, top = MediaQuery.paddingOf(ctx).top;
+    final x = Theme.of(ctx).textTheme, top = MediaQuery.paddingOf(ctx).top, soft = Colors.white.withValues(alpha: .82);
     final several = c.phase == CallPhase.active && people.length > 1, one = _group && people.length != 1 || people.isEmpty ? null : people.first.uid;
-    return Stack(fit: StackFit.expand, children: [
-      SafeArea(
-        child: Column(children: [
-          const Spacer(flex: 2),
-          if (several) Padding(padding: const EdgeInsets.symmetric(horizontal: s16), child: Wrap(alignment: WrapAlignment.center, spacing: s12, runSpacing: s24, children: [for (final p in people) _seat(ctx, p)]))
-          else Voice(one ?? '', child: _Face(one == null ? _title : _name(one), id: one ?? c.chat ?? c.caller ?? '', group: _group, waiting: c.startedAt == null)),
-          const SizedBox(height: s48),
-          // Their names are under their faces already.
-          if (!several || _group) Padding(padding: const EdgeInsets.symmetric(horizontal: s24), child: Text(_with, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: x.headlineSmall)),
-          const SizedBox(height: s4),
-          Semantics(liveRegion: c.phase != CallPhase.active, child: Text(_state, style: x.bodyMedium!.copyWith(color: Tone.night.quiet, fontFeatures: const [FontFeature.tabularFigures()]))),
-          if (_news case final news?)
-            Padding(padding: const EdgeInsets.fromLTRB(s24, s8, s24, 0), child: Semantics(liveRegion: true, child: Text(news, textAlign: TextAlign.center, style: x.bodyMedium!.copyWith(color: Colors.white)))),
-          if (!several && people.any((p) => !p.mic || p.met && !p.connected))
-            Padding(padding: const EdgeInsets.fromLTRB(s24, s12, s24, 0), child: Text([for (final p in people) _line(p)].join('\n'), textAlign: TextAlign.center, style: x.bodySmall)),
-          const Spacer(flex: 3),
-          if (c.phase == CallPhase.ringing) ...[
+    final id = one ?? c.chat ?? c.caller ?? '', rings = c.phase == CallPhase.ringing;
+    final words = Column(mainAxisSize: MainAxisSize.min, children: [
+      // Their names are under their faces already.
+      if (!several || _group) Text(_with, textAlign: TextAlign.center, maxLines: 2, overflow: TextOverflow.ellipsis, style: x.displaySmall!.copyWith(color: Colors.white)),
+      const SizedBox(height: s8),
+      Semantics(liveRegion: c.phase != CallPhase.active, child: Text(_state, textAlign: TextAlign.center, style: x.bodyLarge!.copyWith(color: soft, fontFeatures: const [FontFeature.tabularFigures()]))),
+      if (_news case final news?)
+        Padding(padding: const EdgeInsets.only(top: s8), child: Semantics(liveRegion: true, child: Text(news, textAlign: TextAlign.center, style: x.bodyMedium!.copyWith(color: Colors.white)))),
+      if (!several && people.any((p) => !p.mic || p.met && !p.connected))
+        Padding(padding: const EdgeInsets.only(top: s12), child: Text([for (final p in people) _line(p)].join('\n'), textAlign: TextAlign.center, style: x.bodySmall!.copyWith(color: soft))),
+    ]);
+    final keys = rings
+        ? Column(mainAxisSize: MainAxisSize.min, children: [
             Wrap(spacing: s8, runSpacing: s8, alignment: WrapAlignment.center, children: [
               if (c.video) _soft(LucideIcons.videoOff, 'Answer without camera', () => c.accept(camera: false)),
               if (!_shut && !_group && c.caller != null) _soft(LucideIcons.messageCircle, 'Reply', () => _reply(ctx)),
             ]),
-            const SizedBox(height: s32),
-            const Padding(padding: EdgeInsets.fromLTRB(s24, 0, s24, s32), child: AnswerKeys()),
-          ] else
-            Padding(padding: const EdgeInsets.only(bottom: s24), child: SizedBox(height: 88, child: CallDock(onAdd: _adding))),
-        ]),
+            const Padding(padding: EdgeInsets.fromLTRB(s16, s24, s16, s24), child: AnswerKeys()),
+          ])
+        : Padding(padding: const EdgeInsets.only(bottom: s24), child: SizedBox(height: 88, child: CallDock(onAdd: _adding)));
+    Widget middle(Widget w) => Center(child: SingleChildScrollView(clipBehavior: Clip.none, padding: const EdgeInsets.symmetric(horizontal: s24, vertical: s16), child: w));
+    return Stack(fit: StackFit.expand, children: [
+      CallGlow(id, soft: c.startedAt != null),
+      SafeArea(
+        child: LayoutBuilder(builder: (_, k) {
+          // A phone on its side has room beside the face, not below it.
+          final flat = k.maxHeight < 480 && k.maxWidth > k.maxHeight, size = (min(k.maxHeight * (flat ? .42 : .25), k.maxWidth * .44) / 4).round().clamp(24, 48) * 4.0;
+          final face = several
+              ? Wrap(alignment: WrapAlignment.center, spacing: s12, runSpacing: s24, children: [for (final p in people) _seat(ctx, p)])
+              : Voice(one ?? '', child: CallFace(one == null ? _title : _name(one), id: id, group: _group, being: _being, size: size));
+          return flat
+              ? Row(children: [Expanded(child: middle(face)), Expanded(child: Column(children: [Expanded(child: middle(words)), keys]))])
+              : Column(children: [
+                  const SizedBox(height: s48), //
+                  Expanded(child: middle(Column(mainAxisSize: MainAxisSize.min, children: [face, const SizedBox(height: s48), words]))),
+                  keys,
+                ]);
+        }),
       ),
       if (_canLeave) Positioned(left: 12, top: top + 10, child: Tool('Back to chats', LucideIcons.minimize2, () => App.i.callAside.value = true, color: Colors.white)),
       if (_adder() case final add?) Positioned(right: 12, top: top + 10, child: add),
@@ -375,75 +396,4 @@ class _AddToCallState extends State<_AddToCall> {
       ],
     ]);
   }
-}
-
-/// The other person. While we wait for an answer, thin rings spread from them.
-class _Face extends StatefulWidget {
-  const _Face(this.name, {required this.id, required this.group, required this.waiting});
-  final String name, id;
-  final bool group, waiting;
-  @override
-  State<_Face> createState() => _FaceState();
-}
-
-class _FaceState extends State<_Face> with SingleTickerProviderStateMixin {
-  late final _a = AnimationController(vsync: this, duration: const Duration(milliseconds: 2400));
-
-  void _run() {
-    final still = MediaQuery.disableAnimationsOf(context);
-    if (widget.waiting && !still) {
-      if (!_a.isAnimating) _a.repeat();
-    } else {
-      _a.stop();
-      _a.value = 0;
-    }
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _run();
-  }
-
-  @override
-  void didUpdateWidget(_Face old) {
-    super.didUpdateWidget(old);
-    if (old.waiting != widget.waiting) _run();
-  }
-
-  @override
-  void dispose() {
-    _a.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => CustomPaint(
-    painter: _Rings(_a, widget.group),
-    child: Avatar(widget.name, id: widget.id, size: 112, group: widget.group),
-  );
-}
-
-class _Rings extends CustomPainter {
-  _Rings(this.a, this.group) : super(repaint: a);
-  final Animation<double> a;
-  final bool group;
-  @override
-  void paint(Canvas c, Size s) {
-    if (a.value == 0) return;
-    for (final d in const [0.0, .5]) {
-      final v = Curves.easeOut.transform((a.value + d) % 1), grow = 40 * v;
-      final r = (Offset.zero & s).inflate(grow);
-      c.drawRRect(
-        RRect.fromRectAndRadius(r, Radius.circular((group ? s.width * .26 : s.width / 2) + grow)),
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.5
-          ..color = Colors.white.withValues(alpha: .34 * (1 - v)),
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(_Rings o) => false;
 }

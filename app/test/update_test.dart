@@ -35,6 +35,14 @@ void main() {
     expect(Offer.parse('[]'), isNull);
   });
 
+  test('it comes from the release it was announced in', () {
+    const o = Offer(version: '1.2.3', abi: '', size: 1, sha256: '', notes: []);
+    expect('$latest', 'https://github.com/YuvrajS01/tacitly/releases/latest/download/update.json');
+    expect('${o.file}', 'https://github.com/YuvrajS01/tacitly/releases/download/v1.2.3/tacitly-1.2.3.apk');
+    // The files are named by the script that gathers them.
+    expect(File('tool/offer_update.sh').readAsStringSync(), contains(r'name=tacitly-$version.apk'));
+  });
+
   group('a download', () {
     late HttpServer server;
     late Directory dir;
