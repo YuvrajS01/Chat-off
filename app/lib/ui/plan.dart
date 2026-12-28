@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../app.dart';
 import '../core/models.dart';
-import 'keep.dart' show untilWords;
+import 'keep.dart' show beOnTime, untilWords;
 import 'play.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -52,7 +52,10 @@ class PlanCard extends StatelessWidget {
     void answer(int i) {
       feel();
       if (i == 0 && ours != 0) burst(context, '🎉');
-      attempt(context, () => e.vote(m, i));
+      attempt(context, () async {
+        await e.vote(m, i);
+        if (((await e.message(m.id))?.remind ?? 0) > 0 && context.mounted) await beOnTime(context);
+      });
     }
 
     return Container(
@@ -173,7 +176,10 @@ class _NewPlanState extends State<NewPlan> {
     // It may have passed while this page was open.
     if (_late) return setState(() {});
     setState(() => _busy = true);
-    final ok = await attempt(context, () => App.i.engine.sendPlan(widget.chat, _what.text, _at, place: _where.text));
+    final ok = await attempt(context, () async {
+      await App.i.engine.sendPlan(widget.chat, _what.text, _at, place: _where.text);
+      if (mounted) await beOnTime(context);
+    });
     if (!mounted) return;
     ok ? Navigator.pop(context, true) : setState(() => _busy = false);
   }

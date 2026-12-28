@@ -872,12 +872,7 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
           final at = await pickMoment(c, 'Remind me', 'Only you will know. The chat is marked as unread then.');
           if (at == null) return;
           await e.remind(m.id, at);
-          if (!await Notices.punctual() && await e.db.get('asked_punctual') == null && c.mounted) {
-            await e.db.set('asked_punctual', '1');
-            if (!c.mounted) return;
-            final yes = await confirm(c, title: 'Be on time?', body: 'While Tacitly is closed, Android may hold reminders back for a while. You can allow Tacitly to be exact.', action: 'Allow', danger: false);
-            if (yes) await Notices.askPunctual(e);
-          }
+          if (c.mounted) await beOnTime(c);
           if (c.mounted) toast(c, 'You will be reminded ${dayLabel(at.millisecondsSinceEpoch).toLowerCase()} at ${clock(at.millisecondsSinceEpoch)}');
         case 'forget':
           await e.remind(m.id, null);

@@ -27,6 +27,16 @@ String untilWords(int ms) {
   return n((min / 1440 / 365.25).round(), 'year');
 }
 
+/// Asks once whether reminders may be exact. Without that, Android can hold one
+/// back until long after it was of use.
+Future<void> beOnTime(BuildContext c) async {
+  final e = App.i.engine;
+  if (await Notices.punctual() || await e.db.get('asked_punctual') != null || !c.mounted) return;
+  await e.db.set('asked_punctual', '1');
+  if (!c.mounted) return;
+  if (await confirm(c, title: 'Be on time?', body: 'While Tacitly is closed, Android may hold reminders back for a while. You can allow Tacitly to be exact.', action: 'Allow', danger: false)) await Notices.askPunctual(e);
+}
+
 /// When a time capsule should open. Null when nothing was chosen.
 Future<DateTime?> pickOpening(BuildContext c) => pickMoment(c, 'When should it open?', 'Nobody can read it before then, not even you.', far: true);
 
