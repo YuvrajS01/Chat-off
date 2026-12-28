@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tacitly/core/crypto.dart';
 import 'package:tacitly/core/engine.dart';
+import 'package:tacitly/core/mesh.dart';
 import 'package:tacitly/core/models.dart';
 
 import 'harness.dart';
@@ -165,19 +166,17 @@ void main() {
   test('garbage and replays change nothing', () async {
     final a = await join(s, 'A'), b = await join(s, 'B');
     await befriend(a, b);
-    final sent = <String>[];
-    a.meshSend = (d, body) async {
-      sent.add(body);
-      return true;
-    };
+    a.mesh = MeshRouter(transport: NoRadio(), device: a.device, deliver: (_) async {});
     await a.relay!.stop();
     await a.sendText(b.uid, 'by mesh');
-    await until(() => sent.isNotEmpty, 'handed to mesh');
-    for (final x in [sent.first, sent.first, 'AAAA', '!!', b64(randomBytes(200))]) {
+    Future<List<String>> sent() async => [for (final r in await a.db.all('SELECT body FROM air WHERE at>0')) r['body'] as String];
+    await eventually(() async => (await sent()).isNotEmpty, 'handed to mesh');
+    final first = (await sent()).first;
+    for (final x in [first, first, 'AAAA', '!!', b64(randomBytes(200))]) {
       await b.receive(x, mesh: true);
     }
     expect((await texts(b, a.uid)).where((t) => t == 'by mesh').length, 1);
-    a.meshSend = null;
+    a.mesh = null;
     a.relay!.start();
     await eventually(() async => (await a.db.all('SELECT * FROM jobs')).isEmpty, 'also relayed');
     await Future<void>.delayed(const Duration(milliseconds: 300));

@@ -139,7 +139,10 @@ class Msg {
       ttl = r['ttl'] as int,
       expires = (r['expires'] as num?)?.toInt(),
       edited = r['edited'] == 1,
-      starred = r['star'] == 1;
+      starred = r['star'] == 1,
+      nearby = r['via'] == 1,
+      passed = r['passed'] as int? ?? 0;
+
   /// One damaged row must not hide the whole chat.
   static Map<String, dynamic> _body(String s) {
     try {
@@ -156,6 +159,12 @@ class Msg {
   final Map<String, dynamic> body;
   final String? reply;
   final Map<String, String> reacts; // uid to emoji
+  /// Came, or arrived, through phones nearby.
+  final bool nearby;
+
+  /// How many phones nearby took it to pass it on.
+  final int passed;
+
   /// Marked to find again, which only we see.
   final bool starred;
   final Map<String, List<int>> votes; // uid to the choices they made

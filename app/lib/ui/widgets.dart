@@ -7,7 +7,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app.dart';
-import '../core/models.dart' show notesTitle;
+import '../core/models.dart' show Msg, notesTitle;
 import '../core/relay.dart';
 import 'play.dart';
 import 'glass.dart';
@@ -206,6 +206,9 @@ class Avatar extends StatelessWidget {
     );
   }
 }
+
+/// For a message on its way through phones nearby, in front of the time.
+String travelled(Msg m) => m.status > 1 || m.passed == 0 ? '' : 'Passed to ${m.passed == 1 ? '1 phone' : '${m.passed} phones'}, ';
 
 /// How far a message of ours has got.
 class Tick extends StatelessWidget {

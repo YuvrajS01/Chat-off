@@ -590,7 +590,7 @@ class App with WidgetsBindingObserver {
   Future<void> setMesh(bool on) async {
     await engine.db.set('mesh', on ? '1' : null);
     if (!on) {
-      engine.meshSend = null;
+      engine.mesh = null;
       await _mesh?.stop();
       _mesh = null;
       meshState.value = (on: false, near: 0, problem: null);
@@ -623,7 +623,7 @@ class App with WidgetsBindingObserver {
       return;
     }
     _mesh = m;
-    engine.meshSend = m.send;
+    engine.mesh = m;
     meshState.value = (on: true, near: 0, problem: null);
     _keepAlive();
   }

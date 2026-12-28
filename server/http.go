@@ -22,12 +22,13 @@ import (
 )
 
 type Server struct {
-	cfg    Config
-	store  *Store
-	hub    *hub
-	limits *limiter
-	tokens *tokens
-	push   *pusher
+	cfg     Config
+	store   *Store
+	hub     *hub
+	limits  *limiter
+	carrier *carrier
+	tokens  *tokens
+	push    *pusher
 
 	mu       sync.Mutex
 	incoming int64 // bytes promised to uploads that are still arriving
@@ -43,7 +44,7 @@ func NewServer(cfg Config) (*Server, error) {
 		st.db.Close()
 		return nil, err
 	}
-	return &Server{cfg: cfg, store: st, hub: &hub{m: map[string]*client{}, conns: map[string]int{}, idle: map[*client]bool{}}, limits: &limiter{m: map[string]*window{}}, tokens: &tokens{m: map[string]permit{}}, push: p}, nil
+	return &Server{cfg: cfg, store: st, hub: &hub{m: map[string]*client{}, conns: map[string]int{}, idle: map[*client]bool{}}, limits: &limiter{m: map[string]*window{}}, carrier: newCarrier(), tokens: &tokens{m: map[string]permit{}}, push: p}, nil
 }
 
 func (s *Server) Close() { s.store.db.Close() }

@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tacitly/core/crypto.dart';
 import 'package:tacitly/core/db.dart';
 import 'package:tacitly/core/engine.dart';
+import 'package:tacitly/core/mesh.dart';
 import 'package:tacitly/core/models.dart';
 import 'package:vodozemac/vodozemac.dart' as vod;
 
@@ -134,3 +135,15 @@ Future<List<String>> texts(Engine e, String chat) async =>
     [for (final m in (await e.messages(chat)).reversed) if (m.kind == 'text') m.text];
 Future<int?> status(Engine e, String id) async => (await e.message(id))?.status;
 Future<List<Msg>> infos(Engine e, String chat) async => [for (final m in await e.messages(chat)) if (m.kind == 'info') m];
+
+/// A radio with nobody in reach.
+class NoRadio extends MeshTransport {
+  @override
+  int mtu(String link) => 100;
+  @override
+  Future<void> send(String link, Uint8List chunk) async {}
+  @override
+  Future<void> start() async {}
+  @override
+  Future<void> stop() async {}
+}

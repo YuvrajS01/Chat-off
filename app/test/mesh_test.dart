@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -202,7 +203,7 @@ void main() {
     final air = Air();
     var t = DateTime(2027);
     final a = node(air, 'a', clock: () => t), b = node(air, 'b', clock: () => t);
-    expect(await a.r.send('dev-b', b64(randomBytes(20000))), isFalse);
+    expect(await a.r.send('dev-b', b64(randomBytes(20000))), isNull);
     await a.r.send('dev-b', b64(randomBytes(100)));
     t = t.add(const Duration(hours: 7));
     air.join('a', 'b');
@@ -232,7 +233,7 @@ void main() {
     final air = Air();
     for (final (Engine e, String n) in [(a, 'a'), (b, 'b'), (c, 'c')]) {
       final r = MeshRouter(transport: FakeRadio(air, n), device: e.device, deliver: (x) => e.receive(x, mesh: true));
-      e.meshSend = r.send;
+      e.mesh = r;
     }
     air.join('a', 'c');
     air.join('c', 'b');
@@ -243,5 +244,87 @@ void main() {
     await b.sendText(a.uid, 'cool');
     await eventually(() async => (await texts(a, b.uid)).contains('cool'), 'reply via mesh');
     expect(await c.db.all('SELECT * FROM msgs'), isEmpty);
+  });
+
+  /// Three people in a room. Whoever is not in [online] has no internet.
+  Future<({Engine a, Engine b, Engine c, Air air, TestServer s, Map<Engine, MeshRouter> r})> room(Set<String> online) async {
+    final s = await TestServer.start();
+    addTearDown(s.stop);
+    skew = Duration.zero;
+    final a = await join(s, 'A'), b = await join(s, 'B'), c = await join(s, 'C');
+    await befriend(a, b);
+    await a.sendText(b.uid, 'first');
+    await eventually(() async => (await texts(b, a.uid)).length == 1, 'online first');
+    final air = Air(), r = <Engine, MeshRouter>{};
+    for (final (e, n) in [(a, 'a'), (b, 'b'), (c, 'c')]) {
+      e.mesh = r[e] = MeshRouter(transport: FakeRadio(air, n), device: e.device, deliver: (x) async {
+        await e.receive(x, mesh: true);
+        unawaited(e.pump());
+      });
+      if (!online.contains(n)) await e.relay!.stop();
+    }
+    await until(() => a.online == online.contains('a') && b.online == online.contains('b') && c.online == online.contains('c'), 'in place');
+    return (a: a, b: b, c: c, air: air, s: s, r: r);
+  }
+
+  test('one phone with internet sends for a neighbour without, and brings the answer', () async {
+    final w = await room({'b', 'c'});
+    w.air.join('a', 'c');
+    final id = await w.a.sendText(w.b.uid, 'from the cellar');
+    await eventually(() async => (await texts(w.b, w.a.uid)).contains('from the cellar'), 'through c and the server');
+    await w.b.sendText(w.a.uid, 'I hear you');
+    // a asks on its own every few minutes, starting at the next beat.
+    await eventually(() async => (await texts(w.a, w.b.uid)).contains('I hear you') && await status(w.a, id) == 2, 'answer and receipt', seconds: 40);
+    expect(await w.c.db.all('SELECT * FROM msgs'), isEmpty);
+    expect((await w.a.message(id))!.passed, 1);
+  }, timeout: const Timeout(Duration(seconds: 90)));
+
+  test('someone who does not share their connection passes nothing on', () async {
+    final w = await room({'b', 'c'});
+    await w.c.setSharing(false);
+    w.air.join('a', 'c');
+    await w.a.sendText(w.b.uid, 'anyone?');
+    await Future<void>.delayed(const Duration(seconds: 3));
+    expect(await texts(w.b, w.a.uid), ['first']);
+  });
+
+  test('a friend next to us without internet gets it although we are online', () async {
+    final was = Engine.patience;
+    Engine.patience = const Duration(seconds: 1);
+    addTearDown(() => Engine.patience = was);
+    final w = await room({'a'});
+    w.air.join('a', 'b');
+    await w.a.setSharing(false); // Only by the direct way.
+    final id = await w.a.sendText(w.b.uid, 'look up');
+    await eventually(() async => (await texts(w.b, w.a.uid)).contains('look up'), 'by radio', seconds: 20);
+    await eventually(() async => await status(w.a, id) == 2, 'receipt by radio');
+    expect((await w.a.message(id))!.nearby, isTrue);
+    expect((await w.b.message(id))!.nearby, isTrue);
+    // Online again, the copy the server kept changes nothing.
+    w.b.reconnect();
+    await until(() => w.b.online, 'back');
+    await w.a.sendText(w.b.uid, 'after');
+    await eventually(() async => (await texts(w.b, w.a.uid)).contains('after'), 'still understand each other');
+    expect(await texts(w.b, w.a.uid), ['first', 'look up', 'after']);
+  }, timeout: const Timeout(Duration(seconds: 60)));
+
+  test('waiting messages are sealed once, however long it takes', () async {
+    final w = await room({});
+    final id = await w.a.sendText(w.b.uid, 'patience');
+    await eventually(() async => await w.a.db.one('SELECT 1 AS x FROM air WHERE at>0') != null, 'offered');
+    final before = await w.a.db.all('SELECT i,body FROM air');
+    skew = const Duration(minutes: 30);
+    addTearDown(() => skew = Duration.zero);
+    for (var i = 0; i < 5; i++) {
+      await w.a.pump();
+    }
+    expect(await w.a.db.all('SELECT i,body FROM air'), before);
+    // A restart forgets what the radio held, but not what was sealed.
+    w.a.mesh = MeshRouter(transport: FakeRadio(w.air, 'a'), device: w.a.device, deliver: (x) => w.a.receive(x, mesh: true));
+    await settle();
+    w.air.join('a', 'b');
+    await eventually(() async => (await texts(w.b, w.a.uid)).contains('patience'), 'after a restart');
+    await eventually(() async => await status(w.a, id) == 2, 'receipt');
+    expect(await w.a.db.all('SELECT * FROM air WHERE msg=?', [id]), isEmpty);
   });
 }

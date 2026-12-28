@@ -111,7 +111,7 @@ Backups use AES-256-GCM with a key derived from the phrase (`tacitly-backup-v1`)
 ## Relay
 WebSocket `/ws`. The relay sends `challenge{nonce}`; the device answers with a signature over `tacitly-auth-v1|<nonce>`.
 Requests carry an `id` that the reply repeats: `put_list`, `get_user`, `put_keys`, `claim`, `send`, `set_push`, `upload`, `ice`,
-`wait`, `live`, `delete_account`. The relay pushes `msgs`, and deletes them on `ack`.
+`wait`, `live`, `carry`, `fetch`, `delete_account`. The relay pushes `msgs`, and deletes them on `ack`.
 Messages are numbered per connection from a random start, so the numbers say nothing about other people's traffic. Each carries `a`,
 the seconds it waited, which tells an old call from a new one even when clocks disagree.
 `send` answers with `unknown` devices (fetch the list again) and `full` ones (try those again later); everyone else got theirs.
@@ -133,6 +133,20 @@ Packet: `version(1) hops(1) expiry-minute(4) destination(8) sealed-message`. At 
 - The phone a packet is for passes it on like every other phone, so keeping quiet does not give it away.
 - When two phones connect, each lists the ids it holds, once, and the other sends what is missing. A phone takes 120 packets a minute
   from a neighbour, also when that one keeps coming back.
+- Each message is sealed once. The same packet is offered again, never a new one, and the internet gets the same bytes, so
+  whatever comes twice is recognised by its hash.
+- The internet and the mesh work together. What the relay took goes to phones nearby as well when no receipt came within ten
+  seconds, or at once to people heard over the mesh in the last half hour.
+- **Passing on:** a phone with internet hands what it hears to its relay (`carry`: destination hint and sealed message, 50 at a time,
+  300 a minute). The relay looks for the hint among its own devices, of yesterday, today and tomorrow. Its answer is always the same,
+  so it does not tell who has an account. A message that several phones bring is queued once.
+- **Collecting:** a phone without internet sends a ticket: `hint(8) expiry-minute(4) signature(64)` over
+  `tacitly-fetch-v1|<hint>|<minute>`, good for at most 15 minutes, to a destination that is the same for everyone. Phones with internet show it
+  to the relay (`fetch`), which checks the signature with the device's key and returns up to 20 waiting messages of at most 12 KB.
+  Nothing is deleted until the device itself confirms it. Someone near who hears a ticket can use it too, and learns how many sealed
+  messages wait and how long they are, which they would also hear on the radio.
+- Both tell the relay which account passed something on, and so that two accounts were near each other. “Share internet for
+  messages” turns both off.
 - Bluetooth LE service `7a1c0de5-0001-4c1e-9a5e-7ac171ee0001`. Phones advertise a random number that changes every 15 minutes.
 - It works between devices that have already exchanged a message online, because the first contact needs a one-time key from the relay.
 

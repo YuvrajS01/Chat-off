@@ -349,6 +349,23 @@ func (s *Store) Pending(device string, after int64, limit int) ([]Queued, error)
 	return out, rows.Err()
 }
 
+// Small lists messages that are short enough to travel between phones.
+func (s *Store) Small(device string, after int64, size, limit int) (out []Queued, err error) {
+	rows, err := s.db.Query(`SELECT seq,body FROM queue WHERE device=? AND seq>? AND length(body)<=? ORDER BY seq LIMIT ?`, device, after, size, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var q Queued
+		if err := rows.Scan(&q.Seq, &q.Body); err != nil {
+			return nil, err
+		}
+		out = append(out, q)
+	}
+	return out, rows.Err()
+}
+
 func (s *Store) Ack(device string, seqs []int64) error {
 	return s.tx(func(t *sql.Tx) error {
 		for _, q := range seqs {

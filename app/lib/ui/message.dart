@@ -35,6 +35,10 @@ class MessageInfo extends StatelessWidget {
             Group(children: [
               ListTile(title: Text(m.summary, maxLines: 4, overflow: TextOverflow.ellipsis)),
               ListTile(leading: const Icon(LucideIcons.clock, size: 18), title: Text(mine ? 'Sent' : 'Sent by ${who(m.sender)}'), trailing: Text('${dayLabel(m.ts)}, ${clock(m.ts)}', style: x.bodySmall)),
+              if (m.nearby)
+                ListTile(leading: const Icon(LucideIcons.bluetooth, size: 18), title: Text(mine ? 'Delivered nearby' : 'Came through phones nearby'), subtitle: const Text('Over Bluetooth, not the server'))
+              else if (mine && m.passed > 0)
+                ListTile(leading: const Icon(LucideIcons.bluetooth, size: 18), title: Text('Passed to ${m.passed == 1 ? '1 phone' : '${m.passed} phones'} nearby'), subtitle: const Text('They carry it, locked, until it arrives')),
               if (left != null) ListTile(leading: const Icon(LucideIcons.timer, size: 18), title: const Text('Disappears'), trailing: Text(left < 60000 ? 'in a moment' : 'in ${_about(left ~/ 60000)}', style: x.bodySmall)),
             ]),
             for (final (i, s) in m.choices.indexed)

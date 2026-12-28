@@ -59,6 +59,7 @@ type frame struct {
 	To      []envelope `json:"to,omitempty"`
 	Msgs    []Queued   `json:"msgs,omitempty"`
 	Body    string     `json:"b,omitempty"` // of a live frame
+	Tickets []string   `json:"tickets,omitempty"`
 	Seqs    []int64    `json:"seqs,omitempty"`
 	Unknown []string   `json:"unknown,omitempty"`
 	Full    []string   `json:"full,omitempty"` // try these devices again later
@@ -525,6 +526,12 @@ func (s *Server) handle(c *client, ip string, f frame) frame {
 	case "live":
 		return s.live(c, f)
 
+	case "carry":
+		return s.carry(c, f)
+
+	case "fetch":
+		return s.fetch(c, f)
+
 	case "set_push":
 		if f.Push != "" {
 			if err := checkSubscription(f.Push); err != nil {
@@ -560,6 +567,7 @@ func (s *Server) handle(c *client, ip string, f frame) frame {
 			return fail("auth")
 		}
 		ds, err := s.store.DeleteUser(c.uid)
+		s.carrier.changed()
 		if err != nil {
 			return fail("internal")
 		}
@@ -626,6 +634,7 @@ func (s *Server) putList(c *client, ip string, f frame) frame {
 		return fail("bad_list")
 	}
 	c.setUID(l.UID)
+	s.carrier.changed()
 	for _, d := range removed {
 		if o := s.hub.get(d); o != nil {
 			o.kick()
@@ -666,6 +675,12 @@ func (s *Server) send(c *client, f frame) frame {
 	})
 	if err != nil {
 		return fail("internal")
+	}
+	// Phones nearby may bring the same ones again.
+	for _, e := range f.To {
+		if stored[e.Device] {
+			s.carrier.first(e.Body)
+		}
 	}
 	for d := range stored {
 		if o := s.hub.get(d); o != nil {

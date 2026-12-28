@@ -10,6 +10,7 @@ import 'agenda.dart';
 import 'appearance.dart';
 import 'details.dart' show EditBadge;
 import 'help.dart';
+import 'nearby.dart';
 import 'photo.dart';
 import 'phrases.dart';
 import 'starred.dart';
@@ -80,12 +81,12 @@ class _SettingsState extends State<Settings> {
         Group(children: [
           ValueListenableBuilder(
             valueListenable: App.i.meshState,
-            builder: (c, m, _) => SwitchListTile(
-              secondary: const Patch(LucideIcons.bluetooth, 234),
-              title: const Text('Nearby mode'),
-              subtitle: Text(m.problem ?? (m.on ? (m.near == 0 ? 'Looking for phones with Tacitly…' : 'Connected to ${m.near} nearby') : 'Send texts over Bluetooth when there is no internet. Other phones with Tacitly pass them along. Uses more battery')),
-              value: m.on,
-              onChanged: App.i.setMesh,
+            builder: (c, m, _) => ListTile(
+              leading: const Patch(LucideIcons.bluetooth, 234),
+              title: const Text('Nearby'),
+              subtitle: Text(!m.on ? 'Chat without internet' : m.near == 0 ? 'Looking for phones' : m.near == 1 ? '1 phone nearby' : '${m.near} phones nearby'),
+              trailing: more,
+              onTap: () => go(context, const Nearby()),
             ),
           ),
         ]),

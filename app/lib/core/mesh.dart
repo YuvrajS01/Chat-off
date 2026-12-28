@@ -18,13 +18,13 @@ abstract class MeshTransport {
 }
 
 class _Packet {
-  _Packet(this.ttl, this.expiry, this.dest, this.body) : id = _idOf(dest, body);
+  _Packet(this.ttl, this.expiry, this.dest, this.body) : id = idOf(dest, body);
   final int ttl, expiry; // expiry in unix minutes
   final Uint8List dest, body;
   final String id;
 
   // Derived from the content, so nobody can suppress a message by reusing its id.
-  static String _idOf(List<int> dest, List<int> body) => b64(sha256([...dest, ...body]).sublist(0, 9));
+  static String idOf(List<int> dest, List<int> body) => b64(sha256([...dest, ...body]).sublist(0, 9));
 
   Uint8List encode(int ttl) {
     final h = ByteData(6)
@@ -77,6 +77,18 @@ class MeshRouter {
   int _before = 0, _beforeAt = 0;
 
   void Function()? onChange;
+
+  /// A neighbour now has one of our own messages.
+  void Function(String id)? onPassed;
+
+  /// There is something to pass on to the internet, or a ticket to use.
+  void Function()? onErrand;
+
+  final _own = <String>{}; // only ever kept here: neighbours must not be able to tell
+  final _up = <String, _Packet>{}; // heard, and not yet passed on to the internet
+  int _upBytes = 0;
+  final _tickets = <String, ({String ticket, int until})>{};
+
   int get neighbours => _links.length;
 
   int get _minute => _clock().millisecondsSinceEpoch ~/ 60000;
@@ -101,18 +113,94 @@ class MeshRouter {
   Future<void> stop() async {
     await transport.stop();
     _links.clear();
+    _tickets.clear();
     onChange?.call();
   }
 
-  /// Offers a sealed envelope to the mesh. False when it is too big to carry.
-  Future<bool> send(String device, String body) async {
-    // Not a round number of hours, which would say that it was written just now.
-    final p = _Packet(maxHops, _minute + _hold.inMinutes - _lot.nextInt(60), hint(device, _minute ~/ 1440), unb64(body));
-    if (p.body.length + 14 > maxPacket) return false;
+  static String idOf(List<int> dest, List<int> body) => _Packet.idOf(dest, body);
+
+  Uint8List hintNow(String device) => hint(device, _minute ~/ 1440);
+
+  /// Offers a sealed envelope to the mesh and returns its id there. Null when it
+  /// is too big to carry. With [first] it goes ahead of what else is waiting.
+  Future<String?> send(String device, String body, {bool first = false}) async {
+    final raw = unb64(body);
+    if (!fits(raw.length)) return null;
+    final p = _fresh(hintNow(device), raw);
+    if (_own.length > 2000) _own.remove(_own.first);
+    _own.add(p.id);
+    _offer(p, first: first);
+    return p.id;
+  }
+
+  static bool fits(int bytes) => bytes + 14 <= maxPacket;
+
+  // Not a round number of hours, which would say that it was written just now.
+  _Packet _fresh(Uint8List dest, Uint8List body) => _Packet(maxHops, _minute + _hold.inMinutes - _lot.nextInt(60), dest, body);
+
+  void _offer(_Packet p, {bool first = false}) {
     _seen[p.id] = (ttl: maxHops, expiry: p.expiry);
     _keep(p);
-    _forward(p, maxHops);
-    return true;
+    _forward(p, maxHops, first: first);
+  }
+
+  // ---------------------------------------------------- errands for neighbours
+
+  /// Where tickets go. They are for whoever has internet.
+  static final _ticketTo = sha256(utf8.encode('tacitly-ticket-v1')).sublist(0, 8);
+
+  /// Asks phones with internet to collect what waits for us at the relay. The
+  /// ticket names us only by our hint of the day, and is good for ten minutes.
+  void askForMail(String Function(String) sign) {
+    final h = hintNow(device), until = _minute + 10;
+    final sig = unb64(sign('tacitly-fetch-v1|${b64(h)}|$until'));
+    _offer(_Packet(maxHops, until, _ticketTo, Uint8List.fromList([...h, ...(ByteData(4)..setUint32(0, until)).buffer.asUint8List(), ...sig])));
+  }
+
+  /// Tickets heard nearby that are still good.
+  List<String> get tickets {
+    _tickets.removeWhere((_, t) => t.until <= _minute);
+    return [for (final t in _tickets.values) t.ticket];
+  }
+
+  /// What was heard and has not gone to the relay from here.
+  List<({String id, String to, String body})> errands(int most) {
+    _up.removeWhere((_, p) {
+      if (p.expiry > _minute) return false;
+      _upBytes -= p.body.length;
+      return true;
+    });
+    return [for (final p in _up.values.take(most)) (id: p.id, to: b64(p.dest), body: b64(p.body))];
+  }
+
+  void done(Iterable<String> ids) {
+    for (final i in ids) {
+      _upBytes -= _up.remove(i)?.body.length ?? 0;
+    }
+  }
+
+  /// Hands out what the relay gave us for someone nearby.
+  void pass(String to, String body) {
+    final dest = unb64(to), raw = unb64(body);
+    if (dest.length != 8 || !fits(raw.length)) return;
+    final p = _fresh(dest, raw);
+    if (!_seen.containsKey(p.id)) _offer(p);
+  }
+
+  void _errand(_Packet p) {
+    if (_same(p.dest, _ticketTo)) {
+      if (p.body.length != 76) return;
+      final until = ByteData.sublistView(p.body).getUint32(8);
+      if (until <= _minute || until > _minute + 15 || _tickets.length >= 20) return;
+      _tickets[b64(p.body.sublist(0, 8))] = (ticket: b64(p.body), until: until);
+    } else {
+      _up[p.id] = p;
+      _upBytes += p.body.length;
+      while (_up.length > _maxHeld || _upBytes > _maxHeldBytes) {
+        _upBytes -= _up.remove(_up.keys.first)!.body.length;
+      }
+    }
+    onErrand?.call();
   }
 
   void _keep(_Packet p) {
@@ -135,10 +223,16 @@ class MeshRouter {
     });
   }
 
-  void _forward(_Packet p, int ttl, {String? except}) {
+  void _forward(_Packet p, int ttl, {String? except, bool first = false}) {
     for (final l in _links.values) {
-      if (l.id != except) l.queue(_Kind.packet, p.encode(ttl));
+      if (l.id != except) _give(l, p, ttl, first: first);
     }
+  }
+
+  void _give(_Link l, _Packet p, int ttl, {bool first = false}) {
+    final fresh = l.gave.add(p.id);
+    if (l.gave.length > 2000) l.gave.remove(l.gave.first);
+    l.queue(_Kind.packet, p.encode(ttl), first: first, then: fresh && _own.contains(p.id) ? () => onPassed?.call(p.id) : null);
   }
 
   void _link(String id, bool up) {
@@ -167,7 +261,7 @@ class MeshRouter {
         final has = <String>{for (var i = 0; i + 9 <= f.data.length; i += 9) b64(f.data.sublist(i, i + 9))};
         _expire();
         for (final p in _held.values.toList()) {
-          if (!has.contains(p.id) && p.ttl > 0) l.queue(_Kind.packet, p.encode(p.ttl));
+          if (!has.contains(p.id) && !l.gave.contains(p.id) && p.ttl > 0) _give(l, p, p.ttl);
         }
       case _Kind.packet:
         if (l.accept(_minute)) _packet(l, f.data);
@@ -185,7 +279,7 @@ class MeshRouter {
     final best = max(hops, before?.ttl ?? 0), until = max(p.expiry, before?.expiry ?? 0);
     _seen[p.id] = (ttl: best, expiry: until);
     if (_seen.length > 5000) _seen.remove(_seen.keys.first);
-    if (before == null && _mine(p.dest)) unawaited(deliver(b64(p.body)));
+    if (before == null) _mine(p.dest) ? unawaited(deliver(b64(p.body))) : _errand(p);
     // Our own packets travel on like any other. A phone that kept one back
     // would be telling its neighbours whose it is.
     // With all its hops left, it goes on like that every other time. If it never
@@ -208,12 +302,13 @@ class _Link {
   _Link(this.id, this._t, this._window, this._count);
   final String id;
   final MeshTransport _t;
-  final _out = Queue<(_Kind, Uint8List)>();
+  final _out = Queue<(_Kind, Uint8List, void Function()?)>();
   bool _sending = false;
   BytesBuilder? _in;
   _Kind _kind = _Kind.digest;
   int _window, _count;
   bool told = false;
+  final gave = <String>{}; // sent over this link already
 
   int taken(int minute) => minute == _window ? _count : 0;
 
@@ -225,9 +320,9 @@ class _Link {
     return ++_count <= MeshRouter._perMinute;
   }
 
-  void queue(_Kind k, Uint8List d) {
+  void queue(_Kind k, Uint8List d, {bool first = false, void Function()? then}) {
     if (_out.length > 500) return;
-    _out.add((k, d));
+    first ? _out.addFirst((k, d, then)) : _out.add((k, d, then));
     if (!_sending) unawaited(_drain());
   }
 
@@ -235,13 +330,14 @@ class _Link {
     _sending = true;
     try {
       while (_out.isNotEmpty) {
-        final (k, d) = _out.removeFirst();
+        final (k, d, then) = _out.removeFirst();
         final n = _t.mtu(id) - 1;
         for (var i = 0; i == 0 || i < d.length; i += n) {
           final end = min(i + n, d.length);
           final flags = (i == 0 ? 1 : 0) | (end >= d.length ? 2 : 0) | (k == _Kind.packet ? 4 : 0);
           await _t.send(id, Uint8List.fromList([flags, ...d.sublist(i, end)]));
         }
+        then?.call();
       }
     } catch (_) {
       _out.clear(); // The link is gone. Held packets go out on the next one.

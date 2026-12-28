@@ -13,6 +13,7 @@ import 'db.dart';
 import 'games.dart';
 import 'guess.dart';
 import 'marks.dart';
+import 'mesh.dart';
 import 'models.dart';
 import 'relay.dart';
 
@@ -98,8 +99,19 @@ class Engine {
   Timer? _tick;
   bool _pumping = false, _pumpAgain = false;
 
-  /// Hands a sealed envelope to the nearby mesh. Null while the mesh is off.
-  Future<bool> Function(String device, String body)? meshSend;
+  /// Phones nearby. Null while nearby mode is off.
+  MeshRouter? get mesh => _mesh;
+  MeshRouter? _mesh;
+  set mesh(MeshRouter? m) {
+    _mesh?.onPassed = _mesh?.onErrand = null;
+    _mesh = m;
+    if (m == null) return;
+    m.onPassed = _handed;
+    m.onErrand = () => _errandsIn(const Duration(seconds: 1));
+    _errandsIn(const Duration(seconds: 1));
+    unawaited(_reoffer(all: true));
+    unawaited(pump());
+  }
 
   Timer? _telling;
 
@@ -137,6 +149,7 @@ class Engine {
       return _setPhase(Phase.fresh);
     }
     await _loadPhotos();
+    sharing = await db.get('share_net') == null;
     _drafts.addAll((await db.getJson('drafts')).cast());
     _setPhase(Phase.ready);
     if (connect) _connect();
@@ -146,6 +159,7 @@ class Engine {
     _tick?.cancel();
     _telling?.cancel();
     _again?.cancel();
+    _errandTimer?.cancel();
     for (final t in [..._draftTimers.values, ..._liveTimers.values]) {
       t.cancel();
     }
@@ -301,7 +315,7 @@ class Engine {
       _seen = DateTime.now();
       if (_seen.difference(seen).inSeconds > 20) poke();
       sweep();
-      if (!online && meshSend != null) pump();
+      _beat();
     });
   }
 
@@ -535,6 +549,7 @@ class Engine {
       do {
         _pumpAgain = false;
         while (phase == Phase.ready && await _lock.run(online ? _pumpRelay : _pumpMesh)) {}
+        if (online) await _lock.run(_offerSoon);
       } while (_pumpAgain);
     } catch (e) {
       // Jobs stay queued. A dropped connection pumps again when it returns.
@@ -576,6 +591,7 @@ class Engine {
     final done = <Json>[];
     final owner = <String, String>{};
     final sentTo = <int, List<String>>{}, missed = <int, Set<String>>{}; // devices, by job
+    final offers = <({Json j, String i, String dev, String body})>[];
     var size = 0;
     for (final j in jobs) {
       if (j['wake'] != wake || size > 500000 || to.length > 300) break;
@@ -596,7 +612,9 @@ class Engine {
           continue;
         }
         try {
-          final body = await _encrypt(u, d, m);
+          // The same one that phones nearby may already carry, so that it counts once.
+          final body = await _sealed(m['i'], dev) ?? await _encrypt(u, d, m);
+          if (_airy(j, u, body)) offers.add((j: j, i: m['i'] as String, dev: dev, body: body));
           if (body.length > _maxEnvelope) continue; // The relay would never take it.
           size += body.length;
           to.add({'d': dev, 'b': body});
@@ -639,6 +657,9 @@ class Engine {
     }
     final gone = {...unknown, ...full};
     await db.transaction(() async {
+      for (final o in offers) {
+        await _keepSealed(o.j, o.i, o.dev, o.body);
+      }
       for (final j in done) {
         final id = j['id'] as int, u = j['uid'] as String;
         final arrived = (sentTo[id] ?? const []).where((d) => !gone.contains(d)).toList();
@@ -670,26 +691,154 @@ class Engine {
     return true;
   }
 
-  /// Offline: offer queued work to nearby phones. The jobs stay queued, so the
-  /// relay still delivers anything the mesh could not.
+  // ------------------------------------------------------------------- nearby
+
+  /// How long the internet gets before phones nearby are asked as well.
+  static Duration patience = const Duration(seconds: 10);
+
+  /// When we last heard from people through phones nearby.
+  final _heardNear = <String, int>{};
+  bool _isNear(String u) => now - (_heardNear[u] ?? 0) < 30 * 60000;
+
+  /// Whether this should also go by radio when the internet took it. Calls are
+  /// over by then, and small things matter only to those who are near.
+  bool _airy(Json j, String u, String body) =>
+      _mesh != null && j['wake'] != 'call' && MeshRouter.fits(body.length * 3 ~/ 4) && (_isNear(u) || j['msg'] != null && u != uid);
+
+  Future<String?> _sealed(Object? i, String dev) async =>
+      (await db.one('SELECT body FROM air WHERE i=? AND device=?', [i is String ? i : '', dev]))?['body'] as String?;
+
+  Future<void> _keepSealed(Json j, String i, String dev, String body) => db.run(
+    'INSERT OR IGNORE INTO air(i,device,uid,msg,body,ts) VALUES(?,?,?,?,?,?)', [i, dev, j['uid'], j['msg'], body, now],
+  );
+
+  /// Offline: offer queued work to nearby phones, sealed once. The jobs stay
+  /// queued, so the relay still delivers anything the mesh could not.
   Future<bool> _pumpMesh() async {
-    final send = meshSend;
-    if (send == null) return false;
+    if (_mesh == null) return false;
     await db.run('DELETE FROM jobs WHERE expires<?', [now]);
-    final jobs = await db.all("SELECT * FROM jobs WHERE meshed<? AND wake<>'call' ORDER BY id LIMIT 20", [now - 90000]);
+    final jobs = await db.all("SELECT * FROM jobs WHERE meshed=0 AND wake<>'call' ORDER BY wake='sos' DESC, id LIMIT 20");
     for (final j in jobs) {
       await db.run('UPDATE jobs SET meshed=? WHERE id=?', [now, j['id']]);
       final m = jsonDecode(j['m'] as String) as Json;
       try {
         for (final d in await _devicesOf(j['uid'] as String)) {
-          if (d['id'] == device || (j['device'] != '' && d['id'] != j['device'])) continue;
-          await send(d['id'] as String, await _encrypt(j['uid'] as String, d, m));
+          final dev = d['id'] as String;
+          if (dev == device || (j['device'] != '' && dev != j['device'])) continue;
+          if (await _sealed(m['i'], dev) != null) continue;
+          final body = await _encrypt(j['uid'] as String, d, m);
+          if (!MeshRouter.fits(body.length * 3 ~/ 4)) continue;
+          await _keepSealed(j, m['i'] as String, dev, body);
+          await _fly(m['i'] as String, dev, body, first: j['wake'] == 'sos');
         }
       } catch (_) {
         continue; // Never talked to this device online, so there is no session.
       }
     }
     return jobs.length == 20;
+  }
+
+  Future<void> _fly(String i, String dev, String body, {bool first = false}) async {
+    final mesh = _mesh;
+    if (mesh == null) return;
+    // Known by its id before it leaves, or the first phone to take it goes uncounted.
+    final pid = MeshRouter.idOf(mesh.hintNow(dev), unb64(body));
+    await db.run('UPDATE air SET pid=?, at=? WHERE i=? AND device=?', [pid, now, i, dev]);
+    await mesh.send(dev, body, first: first);
+  }
+
+  /// What the internet took without word of it arriving goes to phones nearby
+  /// too. The other person may be next to us without a connection.
+  Future<void> _offerSoon() async {
+    if ((_mesh?.neighbours ?? 0) == 0) return;
+    for (final r in await db.all('SELECT * FROM air WHERE at=0 ORDER BY ts LIMIT 50')) {
+      if (now - (r['ts'] as int) < patience.inMilliseconds && !_isNear(r['uid'] as String)) continue;
+      await _fly(r['i'] as String, r['device'] as String, r['body'] as String);
+    }
+  }
+
+  /// Phones forget what they carry after some hours, and so do we on a restart.
+  Future<void> _reoffer({bool all = false}) => _lock.run(() async {
+    if (_mesh == null || phase != Phase.ready) return;
+    await db.run('DELETE FROM air WHERE ts<?', [now - 2 * _day]);
+    for (final r in await db.all('SELECT * FROM air WHERE at>0 AND at<? ORDER BY ts DESC LIMIT 100', [all ? now + 1 : now - 4 * 3600000])) {
+      await _fly(r['i'] as String, r['device'] as String, r['body'] as String);
+    }
+  }).catchError((_) {});
+
+  /// A phone nearby took one of ours.
+  void _handed(String pid) => unawaited(_lock.run(() async {
+    final r = await db.one('SELECT msg,hands FROM air WHERE pid=?', [pid]);
+    if (r == null) return;
+    final n = (r['hands'] as int) + 1;
+    await db.run('UPDATE air SET hands=? WHERE pid=?', [n, pid]);
+    if (r['msg'] == null) return;
+    await db.run('UPDATE msgs SET passed=max(passed,?) WHERE id=? AND sender=?', [n, r['msg'], uid]);
+    _changed();
+  }).catchError((_) {}));
+
+  int _asking = 0, _beats = 0;
+
+  /// Every few seconds.
+  void _beat() {
+    final mesh = _mesh;
+    if (mesh == null || phase != Phase.ready) return;
+    pump();
+    if (++_beats % 120 == 0) unawaited(_reoffer());
+    if (mesh.neighbours == 0) return;
+    if (online) {
+      // Tickets stay good for a while, and new messages keep coming.
+      if (_beats % 3 == 0) _errandsIn(Duration.zero);
+    } else if (sharing && now - _asking > 5 * 60000) {
+      _asking = now;
+      mesh.askForMail((m) => b64(_account.sign(m).toBytes()));
+    }
+  }
+
+  /// Whether phones nearby may use our connection, and we theirs.
+  bool sharing = true;
+  Future<void> setSharing(bool on) async {
+    sharing = on;
+    await db.set('share_net', on ? null : '0');
+    _changed();
+  }
+
+  Timer? _errandTimer;
+  void _errandsIn(Duration d) => _errandTimer ??= Timer(d, () {
+    _errandTimer = null;
+    unawaited(_errands());
+  });
+
+  bool _onErrand = false;
+  Relay? _cannot; // An older server, which does not know these requests.
+
+  /// Passes on what phones nearby could not send themselves, and collects what
+  /// waits for them. All of it is sealed, and none of it says who it is from.
+  Future<void> _errands() async {
+    final r = relay, mesh = _mesh;
+    if (_onErrand || r == null || mesh == null || !online || !sharing || phase != Phase.ready || identical(_cannot, r)) return;
+    _onErrand = true;
+    try {
+      while (true) {
+        final up = mesh.errands(50);
+        if (up.isEmpty) break;
+        await r.request({'t': 'carry', 'to': [for (final e in up) {'d': e.to, 'b': e.body}]});
+        mesh.done([for (final e in up) e.id]);
+      }
+      final tickets = mesh.tickets;
+      if (tickets.isNotEmpty && mesh.neighbours > 0) {
+        final got = await r.request({'t': 'fetch', 'tickets': tickets});
+        for (final m in got['to'] as List? ?? const []) {
+          mesh.pass(m['d'] as String, m['b'] as String);
+        }
+      }
+    } on RelayError catch (e) {
+      if (e.code == 'unknown_request') _cannot = r;
+    } catch (_) {
+      // Tried again soon.
+    } finally {
+      _onErrand = false;
+    }
   }
 
   // ------------------------------------------------------------------ receive
@@ -830,6 +979,8 @@ class Engine {
     var after = <void Function()>[];
     Json? inner;
     final mark = 'x:${b64(sha256(utf8.encode(ct)).sublist(0, 12))}';
+    // Often comes twice: over the internet, and through phones nearby.
+    if (await db.one('SELECT 1 AS x FROM seen WHERE id=?', [mark]) != null) return;
     await db.transaction(() async {
       final plain = await _decrypt(dev, curve, type, ct);
       if (plain == null) return;
@@ -837,11 +988,15 @@ class Engine {
       inner = jsonDecode(plain) as Json;
       // Older versions do not name the person, only the device.
       if (inner!['u'] != from || inner!['to'] != device || (inner!['r'] ?? uid) != uid) return;
-      after = await _apply(from, dev, inner!['m'] as Json, mesh, age);
+      if (mesh) _heardNear[from] = now;
+      final m = inner!['m'] as Json;
+      after = await _apply(from, dev, m, mesh, age);
+      if (mesh && after.isNotEmpty && m['t'] == 'msg' && isId(m['id'])) {
+        await db.run('UPDATE msgs SET via=1 WHERE id=? AND sender=?', [m['id'], from]);
+      }
     });
     if (inner == null) {
-      // A second copy of something we read is no reason to start over.
-      if (await db.one('SELECT 1 AS x FROM seen WHERE id=?', [mark]) == null) await _resync(from, dev);
+      await _resync(from, dev);
       return;
     }
     final lv = inner!['lv'] as int? ?? 0;
@@ -980,7 +1135,7 @@ class Engine {
         }
       case 'rcpt':
         for (final id in (m['ids'] as List).take(1000)) {
-          await _receipt(from, id as String, m['s'] == 3 ? 3 : 2);
+          await _receipt(from, id as String, m['s'] == 3 ? 3 : 2, mesh: mesh);
         }
       case 'edit':
         final id = await _stored(from, m['id']);
@@ -992,7 +1147,7 @@ class Engine {
       case 'once':
         final id = m['id'];
         if (!isId(id) || await db.one("SELECT 1 AS x FROM msgs WHERE id=? AND sender=? AND kind='file' AND json_extract(body,'\$.once')=1", [id, uid]) == null) return after;
-        await _receipt(from, id as String, 4);
+        await _receipt(from, id as String, 4, mesh: mesh);
         // Nobody left who could open it, so its key is of no use either.
         if ((await db.one('SELECT count(*) AS n FROM receipts WHERE msg=? AND state<4', [id]))!['n'] == 0) await _spend(id);
       case 'react':
@@ -1241,18 +1396,19 @@ class Engine {
     return true;
   }
 
-  Future<void> _receipt(String from, String id, int s) async {
-    final m = await db.one('SELECT chat FROM msgs WHERE id=? AND sender=?', [id, uid]);
+  Future<void> _receipt(String from, String id, int s, {bool mesh = false}) async {
+    final m = await db.one('SELECT chat,status FROM msgs WHERE id=? AND sender=?', [id, uid]);
     if (m == null) return;
     final chat = m['chat'] as String;
     final g = await group(chat);
     if (chat != from && !(g?.has(from) ?? false)) return;
     await db.run('INSERT INTO receipts VALUES(?,?,?) ON CONFLICT(msg,uid) DO UPDATE SET state=max(state,excluded.state)', [id, from, s]);
     await db.run('DELETE FROM jobs WHERE msg=? AND uid=? AND meshed>0', [id, from]);
+    await db.run('DELETE FROM air WHERE msg=? AND uid=?', [id, from]);
     final need = g == null ? 1 : g.members.length - 1;
     final c = (await db.one('SELECT sum(state>=2) AS d, sum(state>=3) AS r FROM receipts WHERE msg=?', [id]))!;
     final status = (c['r'] as int) >= need ? 3 : ((c['d'] as int) >= need ? 2 : 1);
-    await db.run('UPDATE msgs SET status=max(status,?) WHERE id=?', [status, id]);
+    await db.run('UPDATE msgs SET via=max(via,?), status=max(status,?) WHERE id=?', [mesh && (m['status'] as int) < 2 ? 1 : 0, status, id]);
   }
 
   /// A device lost its session with us: repeat what it never confirmed. Only what
@@ -2247,6 +2403,7 @@ class Engine {
     if (rows.isNotEmpty) {
       final ids = [for (final r in rows) r['id'] as String];
       await _each('DELETE FROM jobs WHERE msg IN', ids);
+      await _each('DELETE FROM air WHERE msg IN', ids);
       await _erase(ids);
       _changed();
     }
@@ -2863,7 +3020,7 @@ class Engine {
   static const _columns = {
     'peers': ['uid', 'name', 'state', 'verified', 'list', 'ver', 'nick', 'about', 'about_until', 'about_at'],
     'chats': ['id', 'kind', 'state', 'timer', 'last', 'muted', 'pinned', 'archived', 'top', 'later'],
-    'msgs': ['id', 'chat', 'sender', 'ts', 'kind', 'body', 'reply', 'status', 'ttl', 'expires', 'edited', 'star'],
+    'msgs': ['id', 'chat', 'sender', 'ts', 'kind', 'body', 'reply', 'status', 'ttl', 'expires', 'edited', 'star', 'via', 'passed'],
     'reacts': ['msg', 'uid', 'emoji'],
     'votes': ['msg', 'uid', 'picks'],
     'answers': ['msg', 'uid', 'hash', 'salt', 'text'],
@@ -2871,7 +3028,7 @@ class Engine {
   };
 
   /// For backups made before these existed.
-  static const _defaults = {'nick': '', 'pinned': 0, 'archived': 0, 'star': 0, 'later': 0, 'about': '', 'about_until': 0, 'about_at': 0};
+  static const _defaults = {'nick': '', 'pinned': 0, 'archived': 0, 'star': 0, 'via': 0, 'passed': 0, 'later': 0, 'about': '', 'about_until': 0, 'about_at': 0};
 
   Future<void> _import(Json s) async {
     if (s['about'] is String) await db.set('about', s['about'] as String);

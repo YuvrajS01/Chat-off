@@ -48,6 +48,11 @@ class Db extends GeneratedDatabase {
   /// known first, text only once we have answered too.
   static const _answers = 'CREATE TABLE answers(msg TEXT NOT NULL, uid TEXT NOT NULL, hash TEXT NOT NULL, salt TEXT, text TEXT, PRIMARY KEY(msg,uid)) WITHOUT ROWID';
 
+  /// Sealed messages offered to phones nearby, kept so that the same one can be
+  /// offered again. at: when that was last, 0 while the internet gets a chance.
+  static const _air = """CREATE TABLE air(i TEXT NOT NULL, device TEXT NOT NULL, uid TEXT NOT NULL, msg TEXT, pid TEXT,
+       body TEXT NOT NULL, hands INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL DEFAULT 0, ts INTEGER NOT NULL, PRIMARY KEY(i,device)) WITHOUT ROWID""";
+
   static const _schema = [
     'CREATE TABLE kv(k TEXT PRIMARY KEY, v TEXT NOT NULL) WITHOUT ROWID',
     // state: contact, out (we asked), in (they asked), known (group only), blocked
@@ -59,10 +64,12 @@ class Db extends GeneratedDatabase {
     '''CREATE TABLE chats(id TEXT PRIMARY KEY, kind TEXT NOT NULL, state TEXT NOT NULL DEFAULT '{}',
        timer INTEGER NOT NULL DEFAULT 0, last INTEGER NOT NULL DEFAULT 0, muted INTEGER NOT NULL DEFAULT 0,
        pinned INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0, top TEXT, later INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID''',
+    // via: 1 when it came or arrived through phones nearby. passed: how many took it.
     // status: 0 queued, 1 sent, 2 delivered, 3 read (outgoing); 0 unread, 3 read (incoming)
     '''CREATE TABLE msgs(id TEXT PRIMARY KEY, chat TEXT NOT NULL, sender TEXT NOT NULL, ts INTEGER NOT NULL,
        kind TEXT NOT NULL, body TEXT NOT NULL, reply TEXT, status INTEGER NOT NULL DEFAULT 0,
-       ttl INTEGER NOT NULL DEFAULT 0, expires INTEGER, edited INTEGER NOT NULL DEFAULT 0, star INTEGER NOT NULL DEFAULT 0)''',
+       ttl INTEGER NOT NULL DEFAULT 0, expires INTEGER, edited INTEGER NOT NULL DEFAULT 0, star INTEGER NOT NULL DEFAULT 0,
+       via INTEGER NOT NULL DEFAULT 0, passed INTEGER NOT NULL DEFAULT 0)''',
     'CREATE INDEX msgs_chat ON msgs(chat, ts)',
     _unread,
     _up,
@@ -75,6 +82,7 @@ class Db extends GeneratedDatabase {
     _answers,
     _items,
     _todo,
+    _air,
     'CREATE INDEX msgs_expires ON msgs(expires) WHERE expires IS NOT NULL',
     'CREATE TABLE receipts(msg TEXT NOT NULL, uid TEXT NOT NULL, state INTEGER NOT NULL, PRIMARY KEY(msg,uid)) WITHOUT ROWID',
     'CREATE TABLE reacts(msg TEXT NOT NULL, uid TEXT NOT NULL, emoji TEXT NOT NULL, PRIMARY KEY(msg,uid)) WITHOUT ROWID',
@@ -132,6 +140,9 @@ class Db extends GeneratedDatabase {
         await customStatement(_items);
         await customStatement(_todo);
         await customStatement(_reminders);
+        await customStatement(_air);
+        await customStatement('ALTER TABLE msgs ADD COLUMN via INTEGER NOT NULL DEFAULT 0');
+        await customStatement('ALTER TABLE msgs ADD COLUMN passed INTEGER NOT NULL DEFAULT 0');
       }
     },
   );
@@ -157,7 +168,7 @@ class Db extends GeneratedDatabase {
     return v == null ? {} : jsonDecode(v) as Map<String, dynamic>;
   }
 
-  static const _wipe = ['kv', 'peers', 'sessions', 'chats', 'msgs', 'receipts', 'reacts', 'jobs', 'seen', 'stash', 'files', 'photos', 'votes', 'answers', 'items'];
+  static const _wipe = ['kv', 'peers', 'sessions', 'chats', 'msgs', 'receipts', 'reacts', 'jobs', 'air', 'seen', 'stash', 'files', 'photos', 'votes', 'answers', 'items'];
 
   Future<void> wipe() async {
     await transaction(() async {
