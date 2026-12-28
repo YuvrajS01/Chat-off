@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:ui';
@@ -8,6 +9,7 @@ import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_vodozemac/flutter_vodozemac.dart' as fvod;
+import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:permission_handler/permission_handler.dart';
@@ -18,6 +20,7 @@ import '../core/direct.dart';
 import '../core/engine.dart';
 import '../core/mesh.dart';
 import '../core/tones.dart';
+import '../core/update.dart';
 import 'lan.dart';
 
 export 'lan.dart';
@@ -126,6 +129,9 @@ Future<void> tidy() async {
     await for (final f in (await getTemporaryDirectory()).list()) {
       if (f is File && RegExp(r'^(play|rec)-').hasMatch(p.basename(f.path))) await f.delete();
     }
+    // An update that is installed by now, or was never finished.
+    final old = await _updates();
+    if (await old.exists()) await old.delete(recursive: true);
   } catch (_) {
     // Tried again at the next start.
   }
@@ -217,6 +223,69 @@ bool get looking => true;
 /// Hands an invite on to the installed app. Only from a browser.
 bool get onAndroidWeb => false;
 void openInApp(String link) {}
+
+typedef Found = ({bool newer, Offer? offer});
+
+/// What our server offers. Nothing, if it is not for a phone like this one.
+Future<Found> lookForUpdate(Uri server) async {
+  final r = await http.get(server.replace(path: '/app/update.json')).timeout(const Duration(seconds: 12));
+  if (r.statusCode >= 500) throw const HttpException('no answer');
+  final o = r.statusCode == 200 && r.bodyBytes.length < 20000 ? Offer.parse(utf8.decode(r.bodyBytes, allowMalformed: true)) : null;
+  final fits = o != null && Platform.isAndroid && (await _system.invokeListMethod<String>('abis').catchError((_) => null) ?? const []).contains(o.abi);
+  return (newer: fits && isNewer(o.version, appVersion), offer: fits ? o : null);
+}
+
+Future<Directory> _updates() async => Directory(p.join((await getTemporaryDirectory()).path, 'update'));
+
+/// Fetches the new app to where only we can reach it.
+class Download {
+  Download(this.from, this.size);
+  final Uri from;
+  final int size;
+  final _client = http.Client();
+  var _stopped = false;
+
+  /// Returns where it is. It must have exactly the size that was announced.
+  Future<String> run(void Function(double) done) async {
+    const broken = FormatException('The download did not finish. Check your connection and try again.');
+    final dir = await _updates();
+    if (await dir.exists()) await dir.delete(recursive: true);
+    await dir.create();
+    final f = File(p.join(dir.path, 'tacitly.apk')), out = f.openWrite();
+    var n = 0;
+    try {
+      final r = await _client.send(http.Request('GET', from)).timeout(const Duration(seconds: 20));
+      if (r.statusCode != 200) throw broken;
+      await for (final part in r.stream.timeout(const Duration(seconds: 30))) {
+        if ((n += part.length) > size || _stopped) throw broken;
+        out.add(part);
+        // Written before more is taken in, or a slow phone keeps all of it in memory.
+        if (n ~/ 4194304 != (n - part.length) ~/ 4194304) await out.flush();
+        done(n / size);
+      }
+      if (n != size) throw broken;
+      await out.close();
+      return f.path;
+    } catch (_) {
+      await out.close().catchError((_) {});
+      if (await f.exists()) await f.delete();
+      throw broken;
+    } finally {
+      _client.close();
+    }
+  }
+
+  void stop() {
+    _stopped = true;
+    _client.close();
+  }
+}
+
+/// Opens Android's installer. False when the file is not a newer version of
+/// this app from the same maker, in which case it is gone.
+Future<bool> installUpdate(String file, Offer o) async => await _system.invokeMethod<bool>('install', {'file': file, 'sha256': o.sha256}) ?? false;
+
+void reloadApp() {}
 
 /// Whether this device can show its screen to others.
 bool get canShare => Platform.isAndroid;
@@ -402,8 +471,14 @@ class Handover {
     final r = _port = ReceivePort();
     IsolateNameServer.registerPortWithName(r.sendPort, _name);
     r.listen((m) async {
-      final [String q, SendPort back] = m as List;
-      if (q == 'release' && !ui) {
+      final [String q, SendPort back, ...rest] = m as List;
+      if (q == 'act') {
+        final [String what, String chat, String text, int tapped, int at] = rest;
+        // Whoever asked has given up on us by now, and does it another way.
+        if (onAct == null || (DateTime.now().millisecondsSinceEpoch - at).abs() > 4000) return;
+        back.send('mine');
+        back.send(await onAct!(what, chat, text, DateTime.fromMillisecondsSinceEpoch(tapped)).then((_) => true, onError: (_) => false));
+      } else if (q == 'release' && !ui) {
         await release();
         back.send('ok');
       } else if (q == 'decline') {
@@ -422,6 +497,34 @@ class Handover {
   /// True when a running copy of the app has taken care of it.
   static Future<bool> decline() async => await _ask('decline') != null;
 
+  /// What to do with an answer written in a notification.
+  static Future<void> Function(String what, String chat, String text, DateTime tapped)? onAct;
+
+  /// Leaves something tapped in a notification to the copy that is running.
+  /// Null when there is none, and nothing was done. False when it went wrong.
+  static Future<bool?> act(String what, String chat, String text, DateTime tapped) async {
+    final to = IsolateNameServer.lookupPortByName(_name);
+    if (to == null) return null;
+    final r = ReceivePort(), said = StreamIterator(r);
+    try {
+      // Copies of the app with an engine of their own can only pass on plain values.
+      to.send(['act', r.sendPort, what, chat, text, tapped.millisecondsSinceEpoch, DateTime.now().millisecondsSinceEpoch]);
+      try {
+        await said.moveNext().timeout(const Duration(seconds: 5));
+      } on TimeoutException {
+        return null;
+      }
+      try {
+        await said.moveNext().timeout(const Duration(seconds: 45));
+        return said.current as bool;
+      } on TimeoutException {
+        return false;
+      }
+    } finally {
+      r.close();
+    }
+  }
+
   /// The visible app always wins.
   static Future<void> takeForUi(void Function() poke) async {
     await _ask('release', 10); // It may still be starting, and stops at the next step.
@@ -429,9 +532,9 @@ class Handover {
   }
 
   /// False when another copy is alive; it has been told to check for messages.
-  static Future<bool> takeForBackground(Future<void> Function() release) async {
+  static Future<bool> takeForBackground(Future<void> Function() release, void Function() poke) async {
     if (await _ask('poke', 2) != null) return false;
-    _own(false, release, () {});
+    _own(false, release, poke);
     return true;
   }
 
@@ -440,5 +543,7 @@ class Handover {
     IsolateNameServer.removePortNameMapping(_name);
     _port?.close();
     _port = null;
+    onAct = null;
+    onDecline = null;
   }
 }

@@ -1,7 +1,7 @@
 name: tacitly
 description: Private, minimal chat.
 publish_to: 'none'
-version: 0.9.0+9
+version: 0.10.0+10
 
 environment:
   sdk: ^3.14.4
@@ -13,7 +13,7 @@ dependencies:
   file_picker: ^13.6.3
   flutter:
     sdk: flutter
-  flutter_local_notifications: ^23.2.0
+  flutter_local_notifications: 23.2.0 # packages/ring copies how its buttons work
   timezone: ^0.11.2
   flutter_secure_storage: ^11.2.0
   flutter_vodozemac: 0.10.0
@@ -30,6 +30,8 @@ dependencies:
   permission_handler: ^13.1.1
   qr_flutter: ^4.1.0
   record: ^7.2.0
+  ring:
+    path: packages/ring
   share_plus: ^13.3.1
   sqlite3: ^3.9.4
   unifiedpush_android: ^3.5.1

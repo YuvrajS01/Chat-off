@@ -4,11 +4,14 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app.dart';
+import '../core/reply.dart';
+import '../core/update.dart';
 import '../platform/platform.dart';
 import 'about.dart';
 import 'add.dart';
 import 'agenda.dart';
 import 'appearance.dart';
+import 'calls.dart' show LightUp;
 import 'details.dart' show EditBadge;
 import 'help.dart';
 import 'nearby.dart';
@@ -18,6 +21,7 @@ import 'safe.dart';
 import 'starred.dart';
 import 'storage.dart';
 import 'theme.dart';
+import 'update.dart';
 import 'widgets.dart';
 
 class Settings extends StatefulWidget {
@@ -111,6 +115,7 @@ class _SettingsState extends State<Settings> {
         ]),
       Group(title: 'About', children: [
         ListTile(leading: const Patch(LucideIcons.circleQuestionMark, 212), title: const Text('How Tacitly works'), trailing: more, onTap: () => go(context, const Help())),
+        ListTile(leading: const Patch(LucideIcons.download, 26), title: const Text('Check for updates'), subtitle: const Text('You have version $appVersion'), trailing: more, onTap: () => go(context, const UpdatePage())),
         ListTile(leading: const Patch(LucideIcons.server, 140), title: const Text('Your server'), trailing: Text(e.server.host, style: Theme.of(context).textTheme.bodyMedium!.copyWith(color: Tone.of(context).quiet))),
         ListTile(leading: const Patch(LucideIcons.scale, 318), title: const Text('Open source licences'), trailing: more, onTap: () => showLicensePage(context: context, applicationName: 'Tacitly', applicationLegalese: 'AGPL-3.0')),
       ]),
@@ -202,6 +207,20 @@ class PrivacyPage extends StatelessWidget {
 
 class NoticesPage extends StatelessWidget {
   const NoticesPage({super.key});
+
+  Future<void> _keep(List<String> all) async {
+    await setQuickReplies(App.i.engine.db, all);
+    App.i.engine.refresh();
+  }
+
+  Future<void> _write(BuildContext c, List<String> all, int i) async {
+    final s = await askText(c, title: 'Quick reply', initial: i < all.length ? all[i] : '', action: 'Save', max: 60, hint: 'On my way');
+    if (s == null || s.isEmpty) return;
+    final others = [...all];
+    i < all.length ? others[i] = s : others.add(s);
+    await _keep([...{...others}]);
+  }
+
   @override
   Widget build(BuildContext context) => Panel(title: 'Notifications', children: [
       Group(note: 'To silence one chat, open it, tap ⋮ and choose “Mute”.', children: [
@@ -216,8 +235,25 @@ class NoticesPage extends StatelessWidget {
               },
             ),
           ),
+        const LightUp(),
         _toggle('hide_preview', LucideIcons.bell, 'Hide notification content', 'Show only that a message arrived'),
       ]),
+      if (isAndroid)
+        Live(
+          query: () => quickReplies(App.i.engine.db),
+          builder: (c, all) => Group(
+            title: 'Quick replies', note: 'Tap “Reply” on a notification, or “Message” on a call, to send one. Not while Tacitly or the chat is locked, or while content is hidden.', //
+            children: [
+              for (final (i, s) in all.indexed)
+                ListTile(
+                  leading: const Icon(LucideIcons.reply, size: i20), title: Text(s, maxLines: 2, overflow: TextOverflow.ellipsis), //
+                  onTap: () => _write(c, all, i),
+                  trailing: Tool('Remove “$s”', LucideIcons.x, () => _keep([...all]..removeAt(i))),
+                ),
+              if (all.length < maxReplies) ListTile(leading: const Icon(LucideIcons.plus, size: i20), title: const Text('Add a quick reply'), onTap: () => _write(c, all, all.length)),
+            ],
+          ),
+        ),
     ]);
 }
 

@@ -110,6 +110,7 @@ The app explains all of this too, under **Settings → How Tacitly works**.
 - **Plans** with a day, a time and a place. Everyone says whether they are coming, and those who are get a reminder an hour before.
 - **Shared costs:** write down who paid what, and see who owes whom. It only keeps count, so no payment company is involved.
 - **Share a contact.** They get a request and decide for themselves. Your nickname for them is not passed on.
+- **Reply from the notification** on Android, with your own words or one of up to three quick replies you choose.
 - **Quick phrases:** type / and pick something you write often.
 - **Stickers** of your own drawn face in twelve moods. The app draws them, so nothing is fetched from anywhere.
 - **Polls**, with one answer or several. Everyone in the chat sees who voted for what.
@@ -127,6 +128,7 @@ The app explains all of this too, under **Settings → How Tacitly works**.
 - **Add someone** while you talk. The others see who is coming, and the new person sees who is there before answering.
 - **You hear it ring** while their phone rings, and the app tells you when they are on another call.
 - **A second caller** shows up on top of the call you are in. Decline, or end this one and answer.
+- **A call that rings** on Android shows who it is, with large buttons to answer or decline, or to decline with a message.
 - **Share your screen**, from a computer or an Android phone.
 - **Arrange the call:** drag people to other places, enlarge one, switch cameras, and send emoji that float over the picture.
 - **Step out of a call** to read or write, and step back in. On Android a video call shrinks to a small
@@ -232,6 +234,11 @@ not expect a second one, compare the safety code before trusting it.
 On Android, check that notifications are allowed and that battery saving is not stopping Tacitly. On a
 computer, the browser tab has to stay open.
 
+**How do I get the newest version?**
+Open Settings and tap **Check for updates**. The update comes from your own server, and Android asks you to confirm. If your
+server does not offer any, get it from the [Releases page](https://github.com/YuvrajS01/tacitly/releases). Version 0.9.0 and older
+do not have the button yet, so install the next one from there once.
+
 **Can people on different servers chat with each other?**
 No. Everyone in a conversation has to be on the same server.
 
@@ -259,6 +266,10 @@ A few more things worth knowing:
   off in Settings. With people you have not added yourself, calls go through the server when it offers that.
 - **Notifications** on Android go through Google, which learns that one happened but not what it says. If you
   install a [UnifiedPush](https://unifiedpush.org) app, Tacitly uses that instead.
+- **Replies from a notification** need your phone to be unlocked. There are none while Tacitly or that chat is locked, or while
+  notifications hide their content.
+- **Checking for updates** happens only when you tap it, and asks only your own server. The app installs nothing that is not a newer
+  version made with the same key. Google Play Protect may offer to scan it, which sends the app to Google. You can decline that.
 - **The web version** is sent by the server each time you open it, so you are trusting the server to send
   honest code. The Android app does not have this weakness.
 - **Disappearing messages** cannot stop someone taking a screenshot. Photos that open once block screenshots on Android,
@@ -334,6 +345,8 @@ yours, tap **Use a different server** when signing up, or build the app with you
 ```sh
 cd app && RELAY=https://chat.example.com ./tool/build_apk.sh
 ```
+
+To offer that app under **Check for updates**, run `./tool/build_web.sh`, then `./tool/offer_update.sh`, and deploy.
 
 An app built this way also opens your invite links by itself, instead of the browser. If you sign it with your own key, tell
 the server its certificate, as the [setup steps](deploy/README.md) explain.

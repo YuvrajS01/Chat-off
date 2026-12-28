@@ -1,5 +1,6 @@
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:ring/ring.dart';
 
 import '../app.dart';
 import '../core/calls.dart';
@@ -89,6 +90,7 @@ class _CallsPageState extends State<CallsPage> {
             if (wide) Tool('New call', LucideIcons.phoneCall, () => go(c, const NewCall()), color: t.ink),
           ],
           above: [
+            const LightUp(once: true),
             if (log.isNotEmpty)
               Padding(
                 padding: EdgeInsets.fromLTRB(margin(c), 0, margin(c), s4),
@@ -232,4 +234,52 @@ class NewCall extends StatelessWidget {
       },
     ),
   ]);
+}
+
+/// Only there while Android keeps calls from lighting up a locked phone.
+class LightUp extends StatefulWidget {
+  const LightUp({super.key, this.once = false});
+
+  /// Gone for good once they have looked at it.
+  final bool once;
+  @override
+  State<LightUp> createState() => _LightUpState();
+}
+
+class _LightUpState extends State<LightUp> {
+  bool _show = false;
+  late final _back = AppLifecycleListener(onResume: _look);
+
+  @override
+  void initState() {
+    super.initState();
+    _back;
+    _look();
+  }
+
+  @override
+  void dispose() {
+    _back.dispose();
+    super.dispose();
+  }
+
+  Future<void> _look() async {
+    final show = !await Ring.mayLightUp() && !(widget.once && await App.i.engine.db.get('light_up') != null);
+    if (mounted && show != _show) setState(() => _show = show);
+  }
+
+  Future<void> _ask() async {
+    await App.i.engine.db.set('light_up', '1');
+    if (!await Ring.askLightUp() && mounted) toast(context, 'Allow it in Android’s settings, under “Full screen notifications”');
+    await _look();
+  }
+
+  @override
+  Widget build(BuildContext context) => !_show
+      ? const SizedBox.shrink()
+      : ListTile(
+          leading: const Icon(LucideIcons.smartphone, size: i20), title: const Text('Let calls light up your phone'), //
+          subtitle: const Text('Until you allow it, Android shows only a small notice while your phone is locked'),
+          trailing: const Icon(LucideIcons.chevronRight, size: i16), onTap: _ask,
+        );
 }

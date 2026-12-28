@@ -58,6 +58,15 @@ class MainActivity : FlutterActivity() {
         Build.VERSION.SDK_INT >= 26 && packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
     }
 
+    /// Android starts us with the link or notification from last time when it
+    /// brings us back. That was dealt with then, and what is new comes after.
+    override fun onCreate(savedInstanceState: Bundle?) {
+        if (savedInstanceState != null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) {
+            intent = Intent(Intent.ACTION_MAIN).setClass(this, MainActivity::class.java)
+        }
+        super.onCreate(savedInstanceState)
+    }
+
     private val events = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             when (intent.action) {
@@ -201,6 +210,16 @@ class MainActivity : FlutterActivity() {
                 "where" -> where { l -> result.success(l?.let { listOf(it.latitude, it.longitude, it.accuracy.toDouble()) }) }
                 "battery" -> result.success(getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 0..100 })
                 "apk" -> result.success(applicationInfo.sourceDir.takeIf { applicationInfo.splitSourceDirs.isNullOrEmpty() })
+                "abis" -> result.success(Build.SUPPORTED_ABIS.toList())
+                "install" -> {
+                    val file = call.argument<String>("file")!!
+                    val sha256 = call.argument<String>("sha256")!!
+                    val update = Update(this)
+                    Thread {
+                        val fine = update.fine(file, sha256)
+                        runOnUiThread { result.success(fine && update.open(file)) }
+                    }.start()
+                }
                 // Lets an incoming call show over the lock screen, only while it rings.
                 "overLockScreen" -> {
                     ringing = call.arguments as Boolean

@@ -80,6 +80,9 @@ class Tone extends ThemeExtension<Tone> {
     return hue(hueOf(id));
   }
 
+  /// The same colours where there is no page to take them from.
+  static ({Color back, Color front}) forCalls(String id) => _soft(hueOf(id));
+
   static double hueOf(String id) => _hues[id.codeUnits.fold(7, (a, c) => (a * 33 + c) & 0xffffff) % 251 % _hues.length];
 
   /// Far enough apart to tell people by, without the muddy ones in between.
@@ -89,7 +92,8 @@ class Tone extends ThemeExtension<Tone> {
   /// 4.5:1 or better all the way round.
   ({Color back, Color front}) hue(double h) => dark
       ? (back: HSLColor.fromAHSL(1, h, .36, .28).toColor(), front: HSLColor.fromAHSL(1, h, .75, .86).toColor())
-      : (back: HSLColor.fromAHSL(1, h, .78, .87).toColor(), front: HSLColor.fromAHSL(1, h, .62, .28).toColor());
+      : _soft(h);
+  static ({Color back, Color front}) _soft(double h) => (back: HSLColor.fromAHSL(1, h, .78, .87).toColor(), front: HSLColor.fromAHSL(1, h, .62, .28).toColor());
 
   /// Only for things that float over the page.
   List<BoxShadow> get shadow => [

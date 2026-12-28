@@ -66,6 +66,7 @@ class _HelpState extends State<Help> {
       (LucideIcons.calendarDays, 'Where do I see everything that is coming up?', 'In Settings, under “Coming up”: plans, reminders, time capsules and unfinished lists from all chats. The next plan also shows above your chats from two days before. Locked chats are left out.'),
       (LucideIcons.folder, 'Can I sort my chats into folders?', 'Yes. Once you have a few chats, tap the folder with a plus above them. Hold a folder, or right-click it, to change it. Folders stay on this device.'),
       (LucideIcons.bellPlus, 'Can a message remind me later?', 'Yes. Hold it, or right-click it, and choose “Remind me”. The chat is marked as unread at that time and you get a notice. Nobody else can tell. In a browser, Tacitly has to be open for it.'),
+      (LucideIcons.reply, 'Can I answer without opening Tacitly?', 'On Android, yes. Tap “Reply” on a notification, or one of your quick replies. On a call, “Message” declines it and sends your answer. You can change the quick replies in Settings, under “Notifications”. If Tacitly or that chat is locked, or notifications hide their content, open the app to answer.'),
       (LucideIcons.bellOff, 'Can I write without waking someone?', 'Yes. Hold the send button, or right-click it, and pick “Quietly”. The message arrives without a notification.'),
       (LucideIcons.link2Off, 'Why did my link get shorter?', 'Many links carry extra parts that tell shops, ad networks and apps who passed them on. Tacitly takes the well-known ones out before sending. You can turn this off with “Clean links” in Settings, under “Privacy”.'),
       (LucideIcons.heart, 'What is the quickest way to react?', 'On a phone or tablet, tap a message twice to send a heart. Tap the heart to take it back.'),
@@ -97,6 +98,8 @@ class _HelpState extends State<Help> {
     ('When something is not working', [
       (LucideIcons.clock, 'What do the ticks mean?', 'A clock means it is waiting to be sent. One tick means the server has it. Two ticks mean it reached their device. Two coloured ticks mean they have read it, if they share that.'),
       (LucideIcons.bell, 'Why did I not get a notification?', 'On a phone, check that notifications are allowed for Tacitly, and that battery saving is not stopping it. On a computer, the browser tab has to stay open.'),
+      (LucideIcons.smartphone, 'My phone stays dark when someone calls', 'Open Settings, then “Notifications”, and tap “Let calls light up your phone”. If it is not there, it is allowed already.'),
+      (LucideIcons.download, 'How do I get the newest version?', 'Open Settings and tap “Check for updates”. The update comes from your own server, and only when you ask for it. Android then asks you to confirm. In a browser, the page loads again.'),
       (LucideIcons.eraser, 'How do I erase everything quickly?', 'Tap the word “Chats” at the top of the first page three times, or open Settings and choose “Erase this phone”. After you confirm, everything goes at once, also without internet. Only your recovery phrase brings your account back.'),
       (LucideIcons.map, 'I cannot see where someone is', 'They choose each time whether to say it. Phones also need a moment outdoors to find their place without internet.'),
     ]),

@@ -14,6 +14,9 @@ import 'widgets.dart';
 Future<void> offerContact(BuildContext from, Invite i) async {
   // The page that asked is closed on the way to the chat; this context stays.
   final c = Navigator.of(from).context;
+  // Android can hand us the same link again when it brings the app back.
+  if ((await App.i.engine.peer(i.uid))?.state == 'contact') return c.mounted ? openChat(c, i.uid) : null;
+  if (!c.mounted) return;
   final n = i.name.isEmpty ? 'this person' : i.name;
   final twin = i.name.isEmpty ? null : await App.i.engine.namesake(i.uid, i.name);
   if (!c.mounted) return;

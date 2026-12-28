@@ -86,6 +86,7 @@ configurations.all {
 }
 
 dependencies {
+    implementation("androidx.core:core:1.19.0")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
     // Lets UnifiedPush fall back to Google's push service. Contains no Google code.
     implementation("org.unifiedpush.android:embedded-fcm-distributor:3.1.0")

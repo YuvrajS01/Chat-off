@@ -21,6 +21,12 @@ It runs beside Coolify's apps and does not appear in Coolify's dashboard.
 
 To update, repeat steps 1 and 3.
 
+**Updates for Android.** “Check for updates” in the app asks this server. To have something to offer, build the Android app after the
+web app, then add it: `RELAY=https://chat.example.com ./tool/build_apk.sh && ./tool/offer_update.sh notes.txt`, both in `app`. Each line
+of `notes.txt` is shown as one thing that is new. Both land in `app/build/web/app`, which is copied along with the rest. Raise the
+version in `app/pubspec.yaml` and `app/lib/core/update.dart` first, and always sign with the same key, or phones refuse the update.
+Anyone who knows the address of your server can download the app, but not join without the code.
+
 **Backups.** Stop the relay before copying the `data` volume, because a copy of a database in use can be
 broken: `docker compose stop relay`, copy, `docker compose start relay`. Losing the volume loses
 undelivered messages and files. Phones sign up again by themselves if the join code is still the same,

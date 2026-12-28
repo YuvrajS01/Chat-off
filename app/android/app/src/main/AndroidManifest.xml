@@ -31,6 +31,8 @@
     <uses-permission android:name="android.permission.CHANGE_WIFI_STATE"/>
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE"/>
     <uses-feature android:name="android.hardware.wifi.direct" android:required="false"/>
+    <!-- Opening Android's installer with an update from one's own server. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <!-- Before Android 13 this keeps other apps from pressing the buttons of the small call window. -->
     <permission android:name="${applicationId}.INSIDE" android:protectionLevel="signature"/>
     <uses-permission android:name="${applicationId}.INSIDE"/>
@@ -88,12 +90,15 @@
             android:name=".KeepAliveService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice|microphone|mediaProjection"/>
-        <!-- Keeps us listening while a call rings, and carries its notification. -->
-        <service
-            android:name="com.dexterous.flutterlocalnotifications.ForegroundService"
+        <!-- Lets Android's installer, and nobody else, read a downloaded update. -->
+        <provider
+            android:name=".UpdateProvider"
+            android:authorities="${applicationId}.update"
             android:exported="false"
-            android:foregroundServiceType="shortService"/>
-        <!-- Declining a call from its notification, without opening the app. -->
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/update_paths"/>
+        </provider>
+        <!-- Buttons and replies in notifications, without opening the app. -->
         <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ActionBroadcastReceiver"/>
         <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver"/>
         <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">

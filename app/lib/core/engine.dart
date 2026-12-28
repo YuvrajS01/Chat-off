@@ -2832,11 +2832,12 @@ class Engine {
   Future<bool> get readReceipts async => await db.get('no_read') == null;
   Future<void> setReadReceipts(bool on) => db.set('no_read', on ? null : '1');
 
-  Future<void> markRead(String chat) async {
+  /// Only those sent up to [until], when what came after was not seen yet.
+  Future<void> markRead(String chat, {int? until}) async {
     final n = await db.one('SELECT count(*) AS n FROM msgs WHERE chat=? AND status=0 AND sender<>? AND sender<>?', [chat, uid, '']);
     if (n!['n'] == 0 && (await db.one('SELECT later FROM chats WHERE id=?', [chat]))?['later'] != 1) return;
     await _act(() async {
-      final read = await _markRead(chat, now + 1000);
+      final read = await _markRead(chat, until ?? now + 1000);
       final p = await peer(chat);
       if (await readReceipts && (p == null || p.isContact)) {
         for (final e in read.entries) {
@@ -2845,7 +2846,7 @@ class Engine {
           }
         }
       }
-      await _sync({'k': 'read', 'chat': chat, 'ts': now + 1000});
+      await _sync({'k': 'read', 'chat': chat, 'ts': until ?? now + 1000});
     });
   }
 

@@ -133,10 +133,11 @@ class _TacitlyAppState extends State<TacitlyApp> {
     builder: (c, child) {
       use24 = prefers24 ?? MediaQuery.alwaysUse24HourFormatOf(c);
       final system = MediaQuery.textScalerOf(c).scale(14) / 14;
-      return Listener(onPointerDown: (e) => lastPointer = e.position, behavior: HitTestBehavior.translucent, child: MediaQuery(
+      // Pages without a bar at the top have no say in how the clock up there looks.
+      return AnnotatedRegion(value: Theme.of(c).appBarTheme.systemOverlayStyle!, child: Listener(onPointerDown: (e) => lastPointer = e.position, behavior: HitTestBehavior.translucent, child: MediaQuery(
         data: MediaQuery.of(c).copyWith(textScaler: App.i.textSize.value == 1 ? null : TextScaler.linear(system * App.i.textSize.value), disableAnimations: App.i.still.value ? true : null),
         child: PipGate(child: WaitingGate(child: Reveal(child: LockGate(child: CallAside(child: child!))))),
-      ));
+      )));
     },
     home: switch (_phase) {
       Phase.loading => const Scaffold(),

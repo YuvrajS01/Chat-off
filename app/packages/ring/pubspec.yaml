@@ -1,0 +1,20 @@
+name: ring
+description: The notification of a call that rings, in Android's own style for calls.
+version: 1.0.0
+publish_to: 'none'
+
+environment:
+  sdk: ^3.14.4
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+# A plugin rather than part of the app, because Flutter then sets it up for the
+# copies of the app without a screen too, and those are what rings when closed.
+flutter:
+  plugin:
+    platforms:
+      android:
+        package: io.github.yuvrajs01.tacitly.ring
+        pluginClass: RingPlugin

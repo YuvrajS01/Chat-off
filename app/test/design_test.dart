@@ -8,6 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Shortcuts;
 import 'package:tacitly/app.dart';
 import 'package:tacitly/core/engine.dart';
+import 'package:tacitly/core/update.dart';
 import 'package:tacitly/ui/about.dart';
 import 'package:tacitly/ui/add.dart';
 import 'package:tacitly/ui/agenda.dart';
@@ -35,6 +36,7 @@ import 'package:tacitly/ui/shortcuts.dart';
 import 'package:tacitly/ui/starred.dart';
 import 'package:tacitly/ui/storage.dart';
 import 'package:tacitly/ui/theme.dart';
+import 'package:tacitly/ui/update.dart';
 
 import 'harness.dart';
 
@@ -61,9 +63,9 @@ double contrast(Color a, Color b) {
 }
 
 /// There is no phone here to ring or to notify, so every such request is
-/// answered with nothing.
+/// answered with nothing, or with no.
 void quietPhone(WidgetTester tester) {
-  tester.binding.defaultBinaryMessenger.allMessagesHandler = (channel, handler, message) => handler?.call(message) ?? Future.value(channel.startsWith('flutter/') ? null : const StandardMethodCodec().encodeSuccessEnvelope(null));
+  tester.binding.defaultBinaryMessenger.allMessagesHandler = (channel, handler, message) => handler?.call(message) ?? Future.value(channel.startsWith('flutter/') ? null : const StandardMethodCodec().encodeSuccessEnvelope(channel == 'tacitly/ring' ? false : null));
   AndroidFlutterLocalNotificationsPlugin.registerWith();
 }
 
@@ -196,6 +198,8 @@ void main() {
           'Folder': () => const FolderPage(), 'Archived': () => const Archived(), 'New call': () => const NewCall(), 'Calls': () => CallDetails(to), 'Poll': () => NewPoll(to),
           'New list': () => NewList(to), 'List': () => ListPage(list, canChange: true), 'New costs': () => NewCosts(to), 'Costs': () => CostsPage(costs, canChange: true), 'Add cost': () => AddCost(spent, names),
           'New plan': () => NewPlan(to), 'Question': () => NewAsk(to), 'Face': () => FaceMaker(a.uid), 'Draw': () => const DrawPad(), 'Welcome': () => const Welcome(), 'Create': () => const Create(),
+          'Update': () => UpdatePage(look: (_) async => (newer: true, offer: const Offer(version: '99.0', abi: 'arm64-v8a', size: 35000000, sha256: '', notes: ['Answer right from a notification', 'Calls ring with a face and larger buttons']))),
+          'No update': () => UpdatePage(look: (_) async => (newer: false, offer: null)),
         };
         expect(many.isGroup, isTrue);
       });

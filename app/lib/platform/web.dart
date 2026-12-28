@@ -12,6 +12,7 @@ import 'package:web/web.dart' as web;
 import '../core/db.dart';
 import '../core/direct.dart';
 import '../core/engine.dart';
+import '../core/update.dart';
 import '../core/mesh.dart';
 import '../core/tones.dart';
 
@@ -207,6 +208,25 @@ Future<void> checkDirect(Direct? d) async {}
 MeshTransport? bleTransport() => null;
 
 /// Tabs share one database, and only one may use it at a time.
+typedef Found = ({bool newer, Offer? offer});
+
+/// Whether the server has another build than the one that is open.
+Future<Found> lookForUpdate(Uri server) async {
+  final r = await web.window.fetch('/'.toJS, web.RequestInit(cache: 'no-store')).toDart.timeout(const Duration(seconds: 12));
+  if (!r.ok) throw StateError('no answer');
+  final page = (await r.text().toDart).toDart;
+  return (newer: webBase.isNotEmpty && page.contains('/v-') && !page.contains(webBase), offer: null);
+}
+
+class Download {
+  Download(Uri from, int size);
+  Future<String> run(void Function(double) done) => throw UnsupportedError('web');
+  void stop() {}
+}
+
+Future<bool> installUpdate(String file, Offer o) async => false;
+void reloadApp() => web.window.location.reload();
+
 class Handover {
   static void Function()? onDecline;
   static Future<bool> decline() async => false;
@@ -221,6 +241,8 @@ class Handover {
     await Future<void>.delayed(const Duration(milliseconds: 200));
   }
 
-  static Future<bool> takeForBackground(Future<void> Function() release) async => false;
+  static Future<bool> takeForBackground(Future<void> Function() release, void Function() poke) async => false;
+  static Future<void> Function(String what, String chat, String text, DateTime tapped)? onAct;
+  static Future<bool?> act(String what, String chat, String text, DateTime tapped) async => null;
   static void release() {}
 }

@@ -1,0 +1,10 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <application>
+        <!-- Keeps us listening while a call rings, and carries its notification. -->
+        <service
+            android:name=".RingService"
+            android:exported="false"
+            android:foregroundServiceType="shortService"/>
+    </application>
+</manifest>
