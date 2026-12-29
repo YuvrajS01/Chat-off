@@ -73,14 +73,15 @@ not cover the page.
 
 ## Motion
 
-- Two times and two curves, all in `lib/ui/motion.dart`. `swift` for what shows
-  up or goes away, `steady` for what changes its place or size. `glide` comes to
-  rest exactly. `lively` goes a touch too far, for small things only.
+- The smaller it is, the more it may bounce. Buttons, icons, reactions and new
+  messages are `lively`, menus and notes `springy`, and pages only `glide`. The
+  curves and their times are in `lib/ui/motion.dart`.
 - Nothing jumps, not even at the start: what is already there is pushed, never
   set to another size at once.
 - What can be interrupted goes on from where it is.
 - What is pulled follows the finger, and springs back when let go.
-- Pages and tabs move sideways towards where they are.
+- Chats, Calls and People fade into each other and stay in place. Whole pages
+  that move, that often, make people dizzy.
 
 ## Windows
 

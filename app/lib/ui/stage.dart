@@ -472,7 +472,7 @@ class _CornerState extends State<Corner> {
     return Stack(clipBehavior: Clip.none, children: [
       AnimatedPositioned(
         left: at.dx, top: at.dy, width: size.width, height: size.height, //
-        duration: _held != null || MediaQuery.disableAnimationsOf(context) ? Duration.zero : steady, curve: glide,
+        duration: _held != null || MediaQuery.disableAnimationsOf(context) ? Duration.zero : bouncy, curve: springy,
         child: Semantics(container: true, button: widget.onTap != null, label: widget.onTap == null ? null : widget.label, onTap: widget.onTap, child: GestureDetector(
           excludeFromSemantics: true, onTap: widget.onTap, //
           onPanStart: (_) => setState(() => _held = at),

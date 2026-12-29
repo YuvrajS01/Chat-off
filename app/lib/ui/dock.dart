@@ -44,7 +44,7 @@ class CallKey extends StatelessWidget {
         ),
         // The new icon pops into the place of the old one.
         icon: AnimatedSwitcher(
-          duration: still ? Duration.zero : steady, switchInCurve: lively, switchOutCurve: const Interval(.5, 1), //
+          duration: still ? Duration.zero : bouncy, switchInCurve: lively, switchOutCurve: const Interval(.5, 1), //
           transitionBuilder: (w, a) => ScaleTransition(scale: a, child: FadeTransition(opacity: a, child: w)),
           child: Icon(icon, key: ValueKey(icon), size: size * .4),
         ),
@@ -246,7 +246,7 @@ class WaitingGate extends StatelessWidget {
       builder: (c, _) {
         final w = App.i.pip.value ? null : App.i.calls.waiting, still = MediaQuery.disableAnimationsOf(c);
         return AnimatedSwitcher(
-          duration: still ? Duration.zero : steady, switchInCurve: glide, switchOutCurve: glide.flipped, //
+          duration: still ? Duration.zero : bouncy, switchInCurve: springy, switchOutCurve: glide.flipped, //
           transitionBuilder: (w, a) => SlideTransition(position: a.drive(Tween(begin: const Offset(0, -1), end: Offset.zero)), child: w),
           layoutBuilder: (now, old) => Stack(alignment: Alignment.topCenter, children: [...old, ?now]),
           child: w == null ? const SizedBox.shrink() : _WaitingCard(w, key: ValueKey(w.uid)),

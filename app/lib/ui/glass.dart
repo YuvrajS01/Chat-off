@@ -248,7 +248,7 @@ PreferredSizeWidget glassBar(List<Widget> pieces, {PreferredSizeWidget? below}) 
 
 /// Gives a little under the finger and springs back.
 class Squish extends StatefulWidget {
-  const Squish({super.key, this.to = .88, required this.child});
+  const Squish({super.key, this.to = .85, required this.child});
   final double to;
   final Widget child;
   @override
@@ -263,7 +263,7 @@ class _SquishState extends State<Squish> {
     onPointerDown: (_) => _set(true), onPointerUp: (_) => _set(false), onPointerCancel: (_) => _set(false), //
     child: AnimatedScale(
       scale: _down && !MediaQuery.disableAnimationsOf(context) ? widget.to : 1,
-      duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : _down ? const Duration(milliseconds: 140) : steady,
+      duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : _down ? const Duration(milliseconds: 140) : bouncy,
       curve: _down ? glide : lively, child: widget.child, //
     ),
   );

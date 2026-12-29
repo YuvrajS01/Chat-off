@@ -382,13 +382,13 @@ Future<T?> popover<T>(BuildContext c, WidgetBuilder content, {double? width, Edg
   if (!isWide(c)) {
     return showModalBottomSheet<T>(
       context: c, isScrollControlled: true, useSafeArea: true, showDragHandle: false, backgroundColor: Colors.transparent, elevation: 0, //
-      sheetAnimationStyle: AnimationStyle(duration: steady, reverseDuration: const Duration(milliseconds: 240), curve: glide, reverseCurve: Curves.easeInOut),
+      sheetAnimationStyle: AnimationStyle(duration: easy, reverseDuration: const Duration(milliseconds: 240), curve: springy, reverseCurve: Curves.easeInOut),
       builder: (c) => _Sheet(child: content(c)),
     );
   }
   final at = lastPointer - Offset(0, lift);
   return showGeneralDialog<T>(
-    context: c, barrierDismissible: true, barrierLabel: 'Close menu', barrierColor: Colors.transparent, transitionDuration: swift, //
+    context: c, barrierDismissible: true, barrierLabel: 'Close menu', barrierColor: Colors.transparent, transitionDuration: easy, //
     // Grows out of the place that was pressed.
     transitionBuilder: (c, a, _, child) {
       final room = MediaQuery.sizeOf(c), k = a.drive(CurveTween(curve: glide));
@@ -396,7 +396,7 @@ Future<T?> popover<T>(BuildContext c, WidgetBuilder content, {double? width, Edg
         opacity: k,
         child: MediaQuery.disableAnimationsOf(c)
             ? child
-            : ScaleTransition(scale: k.drive(Tween(begin: .94, end: 1.0)), alignment: FractionalOffset(at.dx / max(1, room.width), at.dy / max(1, room.height)), child: child),
+            : ScaleTransition(scale: a.drive(Tween(begin: .88, end: 1.0).chain(CurveTween(curve: springy))), alignment: FractionalOffset(at.dx / max(1, room.width), at.dy / max(1, room.height)), child: child),
       );
     },
     pageBuilder: (c, _, _) => CustomSingleChildLayout(
@@ -779,8 +779,9 @@ class _Toast extends StatefulWidget {
 }
 
 class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
-  late final _a = AnimationController(vsync: this, duration: steady, reverseDuration: const Duration(milliseconds: 220))..forward();
-  late final _move = _a.drive(CurveTween(curve: glide));
+  late final _a = AnimationController(vsync: this, duration: bouncy, reverseDuration: const Duration(milliseconds: 220))..forward();
+  late final _move = _a.drive(CurveTween(curve: lively));
+  late final _shown = _a.drive(CurveTween(curve: glide));
   late final Timer _t;
 
   @override
@@ -807,7 +808,7 @@ class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
         ignoring: widget.undo == null,
         child: Center(
           child: FadeTransition(
-            opacity: _move,
+            opacity: _shown,
             child: SlideTransition(
               position: Tween(begin: q.disableAnimations ? Offset.zero : const Offset(0, .35), end: Offset.zero).animate(_move),
               child: Semantics(

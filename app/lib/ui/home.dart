@@ -97,8 +97,8 @@ class HomeState extends State<Home> {
   /// The open tab. The others keep their place, and are not built until needed.
   Widget _pages(bool wide) => Stack(fit: StackFit.expand, children: [
     for (final k in Place.values)
-      _Beside(
-        side: k.index - _tab.index,
+      _TabPage(
+        on: k == _tab,
         child: !_seen.contains(k)
             ? const SizedBox.shrink()
             : switch (k) {
@@ -171,8 +171,8 @@ class HomeState extends State<Home> {
         child: Scaffold(
           extendBody: true, body: SafeArea(top: false, bottom: false, child: _pages(false)),
           floatingActionButton: AnimatedSwitcher(
-            duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : steady, switchInCurve: lively, switchOutCurve: const Interval(.5, 1), //
-            transitionBuilder: (w, a) => ScaleTransition(scale: a, child: w),
+            duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : swift, switchInCurve: glide, //
+            transitionBuilder: (w, a) => FadeTransition(opacity: a, child: w),
             child: _main(),
           ),
           bottomNavigationBar: _Tabs(_tab, show),
@@ -261,33 +261,28 @@ Future<void> openCommands(BuildContext c, {Chat? within}) async {
   if (c.mounted) pick?.run();
 }
 
-/// One of the tabs. It leaves towards the [side] it lies on while the next one
-/// comes from its own, and either can turn round halfway.
-class _Beside extends StatefulWidget {
-  const _Beside({required this.side, required this.child});
-
-  /// Nought is the open one.
-  final int side;
+/// One of the tabs. They fade into each other and stay where they are: whole
+/// pages that move, this often, make people dizzy.
+class _TabPage extends StatefulWidget {
+  const _TabPage({required this.on, required this.child});
+  final bool on;
   final Widget child;
   @override
-  State<_Beside> createState() => _BesideState();
+  State<_TabPage> createState() => _TabState();
 }
 
-class _BesideState extends State<_Beside> with SingleTickerProviderStateMixin {
-  late final _a = AnimationController(vsync: this, duration: steady, reverseDuration: const Duration(milliseconds: 160), value: widget.side == 0 ? 1 : 0);
-  late final _move = _a.drive(CurveTween(curve: glide));
-  late int _side = widget.side;
+class _TabState extends State<_TabPage> with SingleTickerProviderStateMixin {
+  late final _a = AnimationController(vsync: this, duration: swift, value: widget.on ? 1 : 0);
+  late final _shown = _a.drive(CurveTween(curve: glide));
 
   @override
-  void didUpdateWidget(_Beside old) {
+  void didUpdateWidget(_TabPage old) {
     super.didUpdateWidget(old);
-    if (widget.side != 0) _side = widget.side;
-    if ((widget.side == 0) == (old.side == 0)) return;
-    if (_side == 0) _side = old.side;
+    if (widget.on == old.on) return;
     if (MediaQuery.disableAnimationsOf(context)) {
-      _a.value = widget.side == 0 ? 1 : 0;
+      _a.value = widget.on ? 1 : 0;
     } else {
-      unawaited(widget.side == 0 ? _a.forward() : _a.reverse());
+      unawaited(widget.on ? _a.forward() : _a.reverse());
     }
   }
 
@@ -299,14 +294,14 @@ class _BesideState extends State<_Beside> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    final on = widget.side == 0;
+    final on = widget.on;
     return AnimatedBuilder(
       animation: _a,
       // The others keep their place, and stand still.
       child: TickerMode(enabled: on, child: ExcludeFocus(excluding: !on, child: ExcludeSemantics(excluding: !on, child: IgnorePointer(ignoring: !on, child: widget.child)))),
       builder: (_, child) => Offstage(
         offstage: !on && _a.isDismissed,
-        child: Transform.translate(offset: Offset(_side.sign * s24 * (1 - _move.value), 0), child: FadeTransition(opacity: _move, child: child)),
+        child: FadeTransition(opacity: _shown, child: child),
       ),
     );
   }
@@ -600,7 +595,7 @@ class _Tabs extends StatelessWidget {
                   // Slides to the open tab.
                   Positioned.fill(
                     child: AnimatedAlign(
-                      alignment: Alignment(now.index - 1.0, 0), duration: still ? Duration.zero : steady, curve: glide, //
+                      alignment: Alignment(now.index - 1.0, 0), duration: still ? Duration.zero : bouncy, curve: springy, //
                       child: FractionallySizedBox(
                         widthFactor: 1 / 3, heightFactor: 1,
                         child: DecoratedBox(decoration: BoxDecoration(color: t.signal.withValues(alpha: .13), borderRadius: BorderRadius.circular(full))),

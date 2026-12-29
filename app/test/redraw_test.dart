@@ -109,7 +109,7 @@ void main() {
     // changes its mind, and in the end just the open one is left.
     final home = tester.state<HomeState>(find.byType(Home));
     double seen() => tester.widgetList<FadeTransition>(find.byWidgetPredicate((w) => w is FadeTransition && w.child is TickerMode)).fold(0, (s, w) => s + w.opacity.value);
-    int laid() => tester.widgetList<Offstage>(find.byWidgetPredicate((w) => w is Offstage && w.child is Transform)).where((w) => !w.offstage).length;
+    int laid() => tester.widgetList<Offstage>(find.byWidgetPredicate((w) => w is Offstage && w.child is FadeTransition)).where((w) => !w.offstage).length;
     expect((laid(), seen()), (1, 1));
     for (final to in [Place.calls, Place.people, Place.chats]) {
       home.show(to);

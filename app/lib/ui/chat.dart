@@ -1099,7 +1099,7 @@ class _EnterState extends State<_Enter> with SingleTickerProviderStateMixin {
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_a != null || !widget.on || MediaQuery.disableAnimationsOf(context)) return;
-    _a = AnimationController(vsync: this, duration: steady)..forward().whenComplete(() => mounted ? setState(() {}) : null);
+    _a = AnimationController(vsync: this, duration: bouncy)..forward().whenComplete(() => mounted ? setState(() {}) : null);
   }
 
   @override
@@ -1111,12 +1111,12 @@ class _EnterState extends State<_Enter> with SingleTickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     final a = _a, moving = a != null && !a.isCompleted;
-    final v = moving ? a.drive(CurveTween(curve: glide)) : kAlwaysCompleteAnimation;
-    // Grows out of the side it was sent from. Not beyond its size, which is cut off.
-    final size = moving ? a.drive(Tween(begin: .88, end: 1.0).chain(CurveTween(curve: glide))) : kAlwaysCompleteAnimation;
-    return SizeTransition(
-      sizeFactor: v, alignment: Alignment.topCenter, //
-      child: FadeTransition(opacity: v, child: ScaleTransition(scale: size, alignment: widget.mine ? Alignment.bottomRight : Alignment.bottomLeft, child: widget.child)),
+    // The room for it opens first. It pops out of the side it was sent from.
+    final v = moving ? a.drive(CurveTween(curve: const Interval(0, .7, curve: glide))) : kAlwaysCompleteAnimation;
+    final size = moving ? a.drive(Tween(begin: .7, end: 1.0).chain(CurveTween(curve: lively))) : kAlwaysCompleteAnimation;
+    return ScaleTransition(
+      scale: size, alignment: widget.mine ? Alignment.bottomRight : Alignment.bottomLeft, //
+      child: SizeTransition(sizeFactor: v, alignment: Alignment.topCenter, child: FadeTransition(opacity: v, child: widget.child)),
     );
   }
 }

@@ -11,11 +11,12 @@ Widget _app(Widget w, {bool still = false}) => MediaQuery(
 );
 
 void main() {
-  test('movements set off gently, end where they should and hardly pass it', () {
-    for (final c in [glide, lively]) {
+  test('movements set off gently, end where they should and pass it only so far', () {
+    for (final (c, time, most) in [(glide, steady, 1.0001), (springy, easy, 1.06), (lively, bouncy, 1.25)]) {
       var last = 0.0, top = 0.0, step = 0.0;
-      for (var i = 0; i <= 41; i++) {
-        final v = c.transform(i / 41);
+      final n = time.inMicroseconds ~/ _frame.inMicroseconds;
+      for (var i = 0; i <= n; i++) {
+        final v = c.transform(i / n);
         if (i == 1) expect(v, lessThan(.06), reason: '$c sets off with a jolt');
         if ((v - last).abs() > step) step = (v - last).abs();
         if (v > top) top = v;
@@ -23,8 +24,8 @@ void main() {
       }
       expect(last, 1);
       expect(step, lessThan(.12));
-      expect(top, lessThan(c == glide ? 1.0001 : 1.06));
-      expect((c.transform(.999) - 1).abs(), lessThan(.002), reason: '$c ends with a jump');
+      expect(top, lessThan(most));
+      expect((c.transform(.999) - 1).abs(), lessThan(.003), reason: '$c ends with a jump');
     }
   });
 

@@ -445,7 +445,7 @@ class Spring extends StatefulWidget {
 }
 
 class _SpringState extends State<Spring> with SingleTickerProviderStateMixin {
-  static final _spring = SpringDescription.withDampingRatio(mass: 1, stiffness: 320, ratio: .5);
+  static final _spring = SpringDescription.withDampingRatio(mass: 1, stiffness: 300, ratio: .36);
   late final _a = AnimationController.unbounded(vsync: this, value: 1);
   bool _begun = false;
 
@@ -454,7 +454,7 @@ class _SpringState extends State<Spring> with SingleTickerProviderStateMixin {
   void _go({bool appears = false}) {
     if (MediaQuery.disableAnimationsOf(context)) return;
     if (appears) _a.value = widget.from;
-    final push = appears ? 0.0 : min(_a.isAnimating ? _a.velocity : 0.0, (widget.from - 1) * 16);
+    final push = appears ? 0.0 : min(_a.isAnimating ? _a.velocity : 0.0, (widget.from - 1) * 22);
     unawaited(_a.animateWith(SpringSimulation(_spring, _a.value, 1, push, snapToEnd: true)));
   }
 
@@ -502,6 +502,7 @@ class _PullState extends State<Pull> with SingleTickerProviderStateMixin {
   static const _heavy = .3;
   late final _at = AnimationController.unbounded(vsync: this, value: 0);
   double _finger = 0;
+  bool _right = true;
   bool _ready = false;
 
   double _held(double f) => f.abs() <= widget.reach ? f : f.sign * (widget.reach + (f.abs() - widget.reach) * _heavy);
@@ -515,6 +516,7 @@ class _PullState extends State<Pull> with SingleTickerProviderStateMixin {
 
   void _move(DragUpdateDetails d) {
     _finger = (_finger + d.delta.dx).clamp(widget.onLeft == null ? 0 : double.negativeInfinity, widget.onRight == null ? 0 : double.infinity);
+    if (_finger != 0) _right = _finger > 0;
     _at.value = _held(_finger);
     final ready = _finger.abs() >= widget.reach;
     if (ready && !_ready) unawaited(HapticFeedback.selectionClick());
@@ -558,7 +560,8 @@ class _PullState extends State<Pull> with SingleTickerProviderStateMixin {
       child: AnimatedBuilder(
         animation: _at, child: widget.child, //
         builder: (c, child) => Stack(fit: StackFit.passthrough, children: [
-          Positioned.fill(child: _at.value == 0 ? const SizedBox.shrink() : widget.under(c, _at.value > 0, _at.value.abs() / widget.reach)),
+          Positioned.fill(// Bouncing past its place does not show the other side.
+              child: _at.value == 0 || _at.value > 0 != _right ? const SizedBox.shrink() : widget.under(c, _right, _at.value.abs() / widget.reach)),
           Transform.translate(offset: Offset(_at.value, 0), child: child),
         ]),
       ),
