@@ -139,10 +139,17 @@ void main() {
     // Back to the very first message, page by page, and nothing twice.
     final view = find.descendant(of: find.byType(ChatScreen), matching: find.byType(Scrollable)).first;
     final old = find.textContaining('message 0 ');
+    // The other side's answers to what was just sent come first.
+    await go(() => eventually(() async => (await a.messages(b.uid, limit: 1)).first.status >= 2 && await a.db.one('SELECT 1 AS x FROM jobs') == null, 'delivered'));
+    await settle(20);
+    var pages = 0;
+    debugOnRebuildDirtyWidget = (e, _) => pages += e.widget is Scaffold ? 1 : 0;
     for (var i = 0; i < 60 && old.evaluate().isEmpty; i++) {
       await tester.drag(view, const Offset(0, 2500), warnIfMissed: false);
       await settle(2);
     }
+    debugOnRebuildDirtyWidget = null;
+    expect(pages, 0, reason: 'older messages join the list, and the rest stays');
     expect(old, findsOneWidget);
     // What changes that far back is noticed as well.
     await go(() => a.react('m0', '🎉'));

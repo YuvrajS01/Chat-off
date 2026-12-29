@@ -8,8 +8,9 @@ import '../app.dart';
 import 'theme.dart';
 
 /// Watches how well this device keeps up while a page scrolls. Where it falls
-/// behind, glass turns plain during scrolling and clear again at rest. Devices
-/// that keep up never see a difference.
+/// behind, glass fades to plain when scrolling begins, and back only once the
+/// page has rested for a while: changing back and forth would be a hitch of its
+/// own. Devices that keep up never see a difference.
 class GlassEase extends StatefulWidget {
   const GlassEase({super.key, required this.child});
   final Widget child;
@@ -19,6 +20,11 @@ class GlassEase extends StatefulWidget {
 
   /// Whether this device was too slow for glass over a moving page.
   static bool slow = false;
+
+  /// Called when that is found out, to know it from the start the next time.
+  static void Function()? onSlow;
+
+  static const _rests = Duration(milliseconds: 600);
 
   static const _judged = 40;
   static int _seen = 0, _late = 0;
@@ -31,6 +37,7 @@ class GlassEase extends StatefulWidget {
     if (took.inMicroseconds > 1250000 / (perSecond > 0 ? perSecond : 60)) _late++;
     if (_seen < _judged) return;
     slow = _late * 2 >= _seen;
+    if (slow) onSlow?.call();
     _seen = _late = 0;
   }
 
@@ -67,9 +74,12 @@ class _GlassEaseState extends State<GlassEase> {
     on ? SchedulerBinding.instance.addTimingsCallback(_timed) : SchedulerBinding.instance.removeTimingsCallback(_timed);
   }
 
-  bool _moved(ScrollUpdateNotification n) {
+  bool _moved(ScrollNotification n) {
+    if (n is! ScrollUpdateNotification && n is! ScrollEndNotification || _rest == null && n is ScrollEndNotification) return false;
     _rest?.cancel();
-    _rest = Timer(const Duration(milliseconds: 160), () {
+    // A finger that only pauses has not let go. A page that closes meanwhile
+    // never says that it came to rest, so this does not wait forever.
+    _rest = Timer(n is ScrollEndNotification ? GlassEase._rests : const Duration(seconds: 4), () {
       _rest = null;
       _watch(false);
       GlassEase.plain.value = false;
@@ -87,7 +97,7 @@ class _GlassEaseState extends State<GlassEase> {
   }
 
   @override
-  Widget build(BuildContext context) => NotificationListener<ScrollUpdateNotification>(onNotification: _moved, child: widget.child);
+  Widget build(BuildContext context) => NotificationListener<ScrollNotification>(onNotification: _moved, child: widget.child);
 }
 
 /// A clear, frosted shape that floats over the page. Several under one
@@ -111,14 +121,23 @@ class Glass extends StatelessWidget {
     listenable: Listenable.merge([App.i.glass, App.i.contrast, GlassEase.plain]),
     child: Material(type: MaterialType.transparency, child: child),
     builder: (c, child) {
-      final t = Tone.of(c), on = clear(c), blur = on && !GlassEase.plain.value;
+      final t = Tone.of(c), on = clear(c);
       return CustomPaint(
         painter: _Under(radius, t.dark),
         foregroundPainter: _Rim(radius, on: on, dark: t.dark, line: focused ? t.quiet.withValues(alpha: .7) : t.line),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(radius),
           // Kept in place when off, so that nothing inside starts over.
-          child: BackdropFilter.grouped(filter: _blur, enabled: blur, child: ColoredBox(color: t.raised.withValues(alpha: blur ? (t.dark ? .66 : .7) : (on ? .96 : 1)), child: child)),
+          child: TweenAnimationBuilder<double>(
+            tween: Tween(end: GlassEase.plain.value ? 1 : 0),
+            duration: MediaQuery.disableAnimationsOf(c) ? Duration.zero : const Duration(milliseconds: 160),
+            child: child,
+            builder: (_, k, child) {
+              final sheer = t.dark ? .66 : .7;
+              // Hardly anything shows through by the time the blur goes.
+              return BackdropFilter.grouped(filter: _blur, enabled: on && k < 1, child: ColoredBox(color: t.raised.withValues(alpha: on ? sheer + (.97 - sheer) * k : 1), child: child));
+            },
+          ),
         ),
       );
     },

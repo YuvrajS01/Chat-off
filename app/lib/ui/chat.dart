@@ -73,7 +73,8 @@ Future<_Page> _further(_Page d, int limit) async {
   // Something may have arrived meanwhile and moved the rest. All is read again
   // then anyway, but nothing may be here twice until it is.
   final more = [for (final m in await e.messages(k.id, limit: limit - had.length, skip: had.length)) if (!ids.contains(m.id)) m];
-  return (k, [...had, ...more], d.$3, {...d.$4, ...await e.namesIn(k, more)}, {...d.$5, ...await e.quotes(more)}, d.$6);
+  final names = await e.namesIn(k, more), quotes = await e.quotes(more);
+  return (k, [...had, ...more], d.$3, names.keys.every(d.$4.containsKey) ? d.$4 : {...d.$4, ...names}, quotes.isEmpty ? d.$5 : {...d.$5, ...quotes}, d.$6);
 }
 
 /// Reads a chat as soon as a finger lands on it, so that its page opens with
@@ -149,8 +150,53 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
   Future<_Page> _ask() async {
     final had = _page, n = _limit, further = !_behind && had?.$1 != null && n > had!.$2.length;
     _behind = false;
-    // Scrolling back only adds to what is here.
-    return _page = further ? await _further(had, n) : await _look(widget.id, n, had: had?.$2 ?? const []);
+    _asking = true;
+    try {
+      // Going far back only adds to what is here.
+      return _page = further ? await _further(had, n) : await _look(widget.id, n, had: had?.$2 ?? const []);
+    } finally {
+      _asking = false;
+    }
+  }
+
+  /// Counts up when older messages were added below the others. Only the list
+  /// hears of it: building the whole page again would show as a hitch, as this
+  /// happens in the middle of scrolling.
+  final _grown = ValueNotifier(0);
+  bool _asking = false, _growing = false;
+
+  /// A new value has the page read again, with another [_limit].
+  int _reads = 0;
+
+  Future<void> _grow() async {
+    final had = _page;
+    if (_growing || _asking || _behind || had?.$1 == null) return;
+    _growing = true;
+    try {
+      final n = had!.$2.length + _some;
+      final d = await _further(had, n);
+      // What was read meanwhile counts. Scrolling on asks for more again.
+      if (!mounted || _asking || !identical(_page, had)) return;
+      _page = d;
+      _limit = n;
+      _grown.value++;
+    } catch (e) {
+      debugPrint('older: $e'); // The database closes while signing out.
+    } finally {
+      _growing = false;
+    }
+  }
+
+  /// The messages of [_page] as the list shows them, worked out once.
+  (_Page, List<Msg>, Map<String, List<Msg>>, Map<String, int>, String?)? _laid;
+  (List<Msg>, Map<String, List<Msg>>, Map<String, int>, String?) _lay(_Page d) {
+    if (_laid case (final of, final msgs, final sets, final places, final latest) when identical(of, d)) return (msgs, sets, places, latest);
+    final (msgs, sets) = _albums(d.$2);
+    final places = {for (final (i, m) in msgs.indexed) _keyOf(m, sets): i};
+    final latest = msgs.where((k) => k.sender == App.i.engine.uid && k.kind != 'call' && k.kind != 'info').firstOrNull?.id;
+    _laid = (d, msgs, sets, places, latest);
+    _all = msgs;
+    return (msgs, sets, places, latest);
   }
 
   /// Whether the list is on its way to a certain message.
@@ -238,7 +284,7 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
   bool _seen = false;
 
   /// When the reader scrolled away from the newest message, if they did.
-  int? _away;
+  final _away = ValueNotifier<int?>(null);
   final _targetKey = GlobalKey();
 
   /// Messages already on screen, and those that came after, which slide in.
@@ -324,6 +370,7 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
     if (!mounted) return;
     setState(() {
       if (_limit < n + 40) _limit = n + 40;
+      if (_limit > (_page?.$2.length ?? 0)) _reads++;
       _target = id;
     });
     _finding = true;
@@ -439,16 +486,15 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
     _scroll.addListener(() {
       _showDay();
       final up = _scroll.offset > 320;
-      if (up != (_away != null)) {
-        setState(() {
-          _away = up ? DateTime.now().millisecondsSinceEpoch : null;
-          // Back at the newest, there is no need to keep reading the old ones.
-          if (!up && !_finding) _limit = _some;
-        });
+      final got = _page?.$2.length ?? 0;
+      if (up != (_away.value != null)) {
+        _away.value = up ? DateTime.now().millisecondsSinceEpoch : null;
+        // Back at the newest, there is no need to keep reading the old ones the
+        // next time something changes. Unless they are looked at again by then.
+        if (!_finding) _limit = up ? max(_limit, got) : _some;
       }
       // Fewer than asked for means that these are all.
-      final got = _page?.$2.length ?? 0;
-      if (got >= _limit && _scroll.position.extentAfter < 1500 && _scroll.position.maxScrollExtent > 0) setState(() => _limit = got + 60);
+      if (got >= _limit && _scroll.position.extentAfter < 1500 && _scroll.position.maxScrollExtent > 0) unawaited(_grow());
     });
   }
 
@@ -485,6 +531,8 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
     _sub.cancel();
     _dayOff?.cancel();
     _day.dispose();
+    _away.dispose();
+    _grown.dispose();
     _scroll.dispose();
     super.dispose();
   }
@@ -493,22 +541,21 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final wide = isWide(context);
     return Live(
-      id: _limit,
+      id: _reads,
       parts: (d) => [d.$1, d.$2, d.$3, d.$4, d.$5, d.$6],
       first: _first?.$1,
       empty: const Scaffold(),
       query: _ask,
       builder: (c, d) {
-        final (chat, every, twin, names, quotes, top) = d;
+        // Older messages may have been added since this was asked for.
+        final page = _page ?? d;
+        final (chat, every, twin, names, _, top) = page;
         if (chat == null) return const Scaffold();
-        final (msgs, sets) = _albums(every);
+        final msgs = _lay(page).$1;
         _now = chat;
-        _all = msgs;
         _note(msgs);
         // Something chosen may have been deleted meanwhile.
         if (_picked != null && !every.any((m) => _picked!.contains(m.id) && m.kind != 'deleted')) _picked = null;
-        final latest = msgs.where((k) => k.sender == App.i.engine.uid && k.kind != 'call' && k.kind != 'info').firstOrNull?.id;
-        final places = {for (final (i, m) in msgs.indexed) _keyOf(m, sets): i};
         final g = chat.group;
         final canCall = canRing(chat);
         final usual = g != null
@@ -525,12 +572,16 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
         final pinned = top != null && top.chat == chat.id && top.kind != 'deleted' ? top : null;
         // As tall as its one line of text, which people can make larger.
         final pin = pinned == null ? 0.0 : max(reach, MediaQuery.textScalerOf(c).scale(20) + s24) + s8;
-        final list = SliverList.builder(
-          itemCount: msgs.length,
-          // Keeps a playing voice message going when a new one arrives.
-          findChildIndexCallback: (k) => places[(k as ValueKey<String>).value],
-          itemBuilder: (c, i) => _item(chat, msgs, sets, names, quotes, i, latest),
-        );
+        final list = ValueListenableBuilder(valueListenable: _grown, builder: (_, _, _) {
+          final now = _page ?? page;
+          final (msgs, sets, places, latest) = _lay(now);
+          return SliverList.builder(
+            itemCount: msgs.length,
+            // Keeps a playing voice message going when a new one arrives.
+            findChildIndexCallback: (k) => places[(k as ValueKey<String>).value],
+            itemBuilder: (c, i) => _item(chat, msgs, sets, now.$4, now.$5, i, latest),
+          );
+        });
         return PopScope(canPop: _picked == null, onPopInvokedWithResult: (done, _) => done ? null : setState(() => _picked = null), child: BackdropGroup(child: Scaffold(
           // Messages run behind the glass, and behind the keyboard, so the page
           // keeps its size while that opens.
@@ -602,11 +653,11 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
                   Positioned(top: p.top + pin + s8, left: 0, right: 0, child: Center(child: _DayPill(_day, _pickDay))),
                   Positioned(
                     right: _margin(c), bottom: p.bottom + s8, //
-                    child: _ToLatest(
-                      shown: _away != null,
-                      count: _away == null ? 0 : msgs.where((m) => m.ts > _away! && m.sender != App.i.engine.uid && m.kind != 'info').length,
+                    child: ValueListenableBuilder(valueListenable: _away, builder: (c, away, _) => _ToLatest(
+                      shown: away != null,
+                      count: away == null ? 0 : _all.where((m) => m.ts > away && m.sender != App.i.engine.uid && m.kind != 'info').length,
                       onTap: () => _scroll.offset > 3000 || MediaQuery.disableAnimationsOf(c) ? _scroll.jumpTo(0) : _scroll.animateTo(0, duration: const Duration(milliseconds: 240), curve: Curves.easeOutCubic),
-                    ),
+                    )),
                   ),
                 ]);
               })),

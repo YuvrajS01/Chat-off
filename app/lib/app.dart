@@ -22,8 +22,10 @@ import 'core/mesh.dart';
 import 'core/models.dart';
 import 'core/reply.dart';
 import 'core/tones.dart';
+import 'core/update.dart' show appVersion;
 import 'platform/platform.dart';
 import 'ui/appearance.dart' show Backdrop;
+import 'ui/glass.dart' show GlassEase;
 import 'ui/phrases.dart' show phrases;
 import 'ui/theme.dart' show Accent, Tone;
 
@@ -569,7 +571,7 @@ class App with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(a);
     unawaited(tidy());
     final (_, set) = await (Notices.init((chat) => Notices.ringOf(chat) is int ? a._openRing(Notices.ringOf(chat)!) : a.onOpenChat?.call(chat), answer: a._answer), a.engine.db.under(const [
-      'relay_only', 'theme', 'accent', 'text_size', 'backdrop', 'look:', 'shut:', 'contrast', 'solid', 'still', 'letters', 'lock', 'private_screen', 'mesh', //
+      'relay_only', 'theme', 'accent', 'text_size', 'backdrop', 'look:', 'shut:', 'contrast', 'solid', 'still', 'letters', 'lock', 'private_screen', 'mesh', 'slow_glass', //
     ])).wait;
     Handover.onDecline = () => a.calls.waiting != null ? a.calls.declineWaiting() : a.calls.decline();
     a._answering = await Notices.launchedToAnswer();
@@ -651,6 +653,9 @@ class App with WidgetsBindingObserver {
     await a.engine.open();
     Handover.onAct = (what, chat, text, tapped) => Notices.ringOf(chat) is int ? a._actOnReminder(what, Notices.ringOf(chat)!, tapped) : Notices.act(a.engine, what, chat, text, tapped);
     a._awaitRing().ignore();
+    // Found out anew with every version, as either may have become faster.
+    GlassEase.slow = set['slow_glass'] == appVersion;
+    GlassEase.onSlow = () => a.engine.db.set('slow_glass', appVersion).ignore();
     if (set['mesh'] != null) unawaited(a.setMesh(true));
     return a;
   }

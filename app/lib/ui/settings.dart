@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:lucide_icons_flutter/lucide_icons.dart';
@@ -210,17 +212,6 @@ class PrivacyPage extends StatelessWidget {
 class NoticesPage extends StatelessWidget {
   const NoticesPage({super.key});
 
-  Widget _tune(String title, String note, bool on, Future<void> Function() choose) => Semantics(
-    inMutuallyExclusiveGroup: true, checked: on, //
-    child: ListTile(
-      leading: Icon(on ? LucideIcons.circleCheckBig : LucideIcons.circle, size: i20), title: Text(title), subtitle: Text(note), //
-      onTap: () async {
-        await choose();
-        App.i.engine.refresh();
-      },
-    ),
-  );
-
   Future<void> _keep(List<String> all) async {
     await setQuickReplies(App.i.engine.db, all);
     App.i.engine.refresh();
@@ -251,20 +242,7 @@ class NoticesPage extends StatelessWidget {
         const LightUp(),
         _toggle('hide_preview', LucideIcons.bell, 'Hide notification content', 'Show only that a message arrived'),
       ]),
-      if (isAndroid)
-        Live(
-          query: () async => await App.i.engine.db.get('ringtone') != 'phone',
-          builder: (c, own) => Group(title: 'Ringtone', children: [
-            _tune('Tacitly', 'Tap to hear it', own, () async {
-              await App.i.engine.db.set('ringtone', null);
-              if (App.i.calls.phase == CallPhase.idle) await playTone(Tones.ring, aloud: true);
-            }),
-            _tune('Same as your phone', 'The one you chose in Android’s settings', !own, () async {
-              await App.i.engine.db.set('ringtone', 'phone');
-              if (App.i.calls.phase == CallPhase.idle) await playTone(null);
-            }),
-          ]),
-        ),
+      if (isAndroid) const RingtoneChoice(),
       if (isAndroid)
         Live(
           query: () => quickReplies(App.i.engine.db),
@@ -282,6 +260,69 @@ class NoticesPage extends StatelessWidget {
           ),
         ),
     ]);
+}
+
+/// Which ringtone calls have. Ours is heard when chosen, for as long as this is
+/// on screen.
+class RingtoneChoice extends StatefulWidget {
+  const RingtoneChoice({super.key, this.play = playTone});
+  final Future<void> Function(Tones?, {bool aloud}) play;
+  @override
+  State<RingtoneChoice> createState() => _RingtoneChoiceState();
+}
+
+class _RingtoneChoiceState extends State<RingtoneChoice> {
+  bool _heard = false;
+  late final _life = AppLifecycleListener(onHide: _quiet);
+
+  @override
+  void initState() {
+    super.initState();
+    _life; // Starts listening.
+  }
+
+  @override
+  void dispose() {
+    _life.dispose();
+    _quiet();
+    super.dispose();
+  }
+
+  /// Leaves the sounds of a call alone.
+  void _quiet() {
+    if (!_heard) return;
+    _heard = false;
+    if (App.i.calls.phase == CallPhase.idle) unawaited(widget.play(null));
+  }
+
+  Future<void> _choose(bool own) async {
+    await App.i.engine.db.set('ringtone', own ? null : 'phone');
+    if (!own) return _quiet();
+    // The page may be gone by now.
+    if (!mounted || App.i.calls.phase != CallPhase.idle) return;
+    _heard = true;
+    await widget.play(Tones.ring, aloud: true);
+  }
+
+  Widget _tune(String title, String note, bool on, Future<void> Function() choose) => Semantics(
+    inMutuallyExclusiveGroup: true, checked: on, //
+    child: ListTile(
+      leading: Icon(on ? LucideIcons.circleCheckBig : LucideIcons.circle, size: i20), title: Text(title), subtitle: Text(note), //
+      onTap: () async {
+        await choose();
+        App.i.engine.refresh();
+      },
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => Live(
+    query: () async => await App.i.engine.db.get('ringtone') != 'phone',
+    builder: (c, own) => Group(title: 'Ringtone', children: [
+      _tune('Tacitly', 'Tap to hear it', own, () => _choose(true)),
+      _tune('Same as your phone', 'The one you chose in Android’s settings', !own, () => _choose(false)),
+    ]),
+  );
 }
 
 /// The words are the account, so a borrowed phone must not show them.
