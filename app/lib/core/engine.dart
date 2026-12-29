@@ -2222,7 +2222,11 @@ class Engine {
   /// others are on their way. If the app closes first, they return as a draft.
   final _unsent = <(String, String)>[];
 
+  /// Whether some of [_unsent] was written down, and must be taken out again.
+  bool _unsentKept = false;
+
   Future<void> _saveDrafts() {
+    _unsentKept = _unsent.isNotEmpty;
     final all = <String, String>{};
     for (final (chat, s) in [..._unsent, for (final e in _drafts.entries) (e.key, e.value)]) {
       all[chat] = all.containsKey(chat) ? '${all[chat]}\n$s' : s;
@@ -2409,7 +2413,7 @@ class Engine {
       return await _sendText(chat, kept.$2, reply, fx, quiet);
     } finally {
       _unsent.removeWhere((u) => identical(u, kept));
-      if (waits) unawaited(_saveDrafts().catchError((_) {}));
+      if (_unsentKept) unawaited(_saveDrafts().catchError((_) {}));
     }
   }
 

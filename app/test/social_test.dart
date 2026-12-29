@@ -357,6 +357,23 @@ void main() {
     expect(await a.db.all('SELECT * FROM photos WHERE id=?', [g]), isEmpty);
   });
 
+  test('what was sent does not come back as a draft', () async {
+    final a = await join(s, 'Asha');
+    await eventually(() async => await a.db.get('fallback_at') != null, 'settled');
+    a.setDraft(a.uid, 'hello');
+    // A slow disk: the emptied box is written down while the text is on its way.
+    final gate = Completer<void>();
+    final busy = a.db.transaction(() => gate.future);
+    a.setDraft(a.uid, '');
+    final sent = a.sendText(a.uid, 'hello');
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    gate.complete();
+    await busy;
+    await sent;
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(await a.db.get('drafts'), isNull);
+  });
+
   test('drafts survive a restart', () async {
     final db = Db(NativeDatabase.memory());
     final a = Engine(db: db, files: MemFiles(), phrase: phrase);
