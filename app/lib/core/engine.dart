@@ -2619,7 +2619,7 @@ class Engine {
   Future<String> sendFile(String chat, Uint8List data, {required String fileName, required String mime, String caption = '', Json extra = const {}, String? reply}) async {
     if (data.length > 100 << 20) throw const FormatException('Files can be up to 100 MB.');
     final id = newId();
-    final e = FileCipher.encrypt(data);
+    final e = await FileCipher.lock(data);
     await files.write(id, e.data);
     await _post(chat, 'file', {
       ...extra, 'name': fileName, 'mime': mime, 'size': data.length, 'key': e.key, 'up': 1, //
@@ -2704,12 +2704,12 @@ class Engine {
         throw RelayError(blob == null ? 'near' : 'offline');
       }
       data = await relay!.download(blob, max: intIn(m.body['size'], 0, 100 << 20));
-      final plain = FileCipher.decrypt(data, m.body['key'] as Map);
+      final plain = await FileCipher.unlock(data, m.body['key'] as Map);
       if (!m.once && await message(m.id) != null) await files.write(m.id, data);
       _changed();
       return plain;
     }
-    return FileCipher.decrypt(data, m.body['key'] as Map);
+    return FileCipher.unlock(data, m.body['key'] as Map);
   }
 
   /// A photo that can be looked at one time. It is never stored here, and once
@@ -3437,7 +3437,7 @@ class Engine {
     final entry = {'id': j['id'], 'c': j['c'], 's': j['s']};
     if (!entry.values.every(isKey) || !isId(j['k'])) throw const FormatException('That is not a Tacitly linking code.');
     final snap = utf8.encode(jsonEncode(await _export(since: now - 30 * _day, limit: 1000)));
-    final e = FileCipher.encrypt(Uint8List.fromList(snap));
+    final e = await FileCipher.lock(Uint8List.fromList(snap));
     final blob = await relay!.upload(e.data, ttl: const Duration(hours: 1));
     await _lock.run(() async {
       final mine = await _ownList();
@@ -3513,7 +3513,7 @@ class Engine {
     final devs = _devices(list);
     if (parseList(list)?.uid != u || !devs.any((d) => d['id'] == device) || !devs.any((d) => d['id'] == o['d'] && d['c'] == o['c'])) return;
 
-    final snap = FileCipher.decrypt(await relay!.download(m['blob'] as String, max: 200 << 20), m['key'] as Map);
+    final snap = await FileCipher.unlock(await relay!.download(m['blob'] as String, max: 200 << 20), m['key'] as Map);
     await db.transaction(() async {
       uid = u;
       await db.set('uid', uid);

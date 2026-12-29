@@ -211,20 +211,20 @@ void main() {
     expect(await log(b), hasLength(1));
   });
 
-  test('the ringtone of phones is the one worked out here', () {
+  test('the ringtone of phones is the one worked out here', () async {
     // After a change to it: dart run tool/ringtone.dart
-    expect(File('packages/ring/android/src/main/res/raw/tacitly_ring.wav').readAsBytesSync(), Tones.ring.wav);
+    expect(File('packages/ring/android/src/main/res/raw/tacitly_ring.wav').readAsBytesSync(), await Tones.ring.wav);
   });
 
-  test('tones are whole, not too loud, and end in silence', () {
+  test('tones are whole, not too loud, and end in silence', () async {
     for (final t in Tones.values) {
-      final d = t.pcm.buffer.asInt16List();
+      final pcm = await t.pcm, wav = await t.wav, d = pcm.buffer.asInt16List();
       final top = d.map((v) => v.abs()).reduce((a, b) => a > b ? a : b);
       expect(d.length, (t.seconds * Tones.rate).round(), reason: t.name);
       expect(top, inInclusiveRange(3000, 32000), reason: '${t.name} peaks at $top');
       expect(d.last.abs(), lessThan(200), reason: t.name);
-      expect(t.wav.length, t.pcm.length + 44);
-      expect(String.fromCharCodes(Uint8List.sublistView(t.wav, 0, 4)), 'RIFF');
+      expect(wav.length, pcm.length + 44);
+      expect(String.fromCharCodes(Uint8List.sublistView(wav, 0, 4)), 'RIFF');
     }
   });
 }

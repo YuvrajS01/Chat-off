@@ -5,6 +5,8 @@ import 'dart:typed_data';
 import 'package:cryptography/cryptography.dart' as c;
 import 'package:vodozemac/vodozemac.dart' as vod;
 
+import 'aside.dart';
+
 final _rng = Random.secure();
 
 Uint8List randomBytes(int n) =>
@@ -93,7 +95,9 @@ class Seal {
     );
   }
 
-  static Future<Uint8List> seal(String recipient, List<int> plain) async {
+  static Future<Uint8List> seal(String recipient, List<int> plain) => aside(_seal, (recipient, plain));
+  static Future<Uint8List> _seal((String, List<int>) a) async {
+    final (recipient, plain) = a;
     final to = unb64(recipient);
     final eph = await _x.newKeyPairFromSeed(randomBytes(32));
     final ephPub = (await eph.extractPublicKey()).bytes;
@@ -106,16 +110,29 @@ class Seal {
     return Uint8List.fromList([...ephPub, ...box.cipherText, ...box.mac.bytes]);
   }
 
-  /// Our own key made ready once, not for every message. Goes when [secret] does.
-  static final _ours = Expando<Future<(c.SimpleKeyPair, List<int>)>>();
+  /// Our own key made ready once, not for every message.
+  static (Uint8List, Future<(c.SimpleKeyPair, List<int>)>)? _ours;
   static Future<(c.SimpleKeyPair, List<int>)> _load(Uint8List secret) async {
     final me = await _x.newKeyPairFromSeed(secret);
     return (me, (await me.extractPublicKey()).bytes);
   }
 
-  static Future<Uint8List> open(Uint8List secret, Uint8List msg) async {
+  static bool _equal(Uint8List a, Uint8List b) {
+    if (a.length != b.length) return false;
+    var d = 0;
+    for (var i = 0; i < a.length; i++) {
+      d |= a[i] ^ b[i];
+    }
+    return d == 0;
+  }
+
+  static Future<Uint8List> open(Uint8List secret, Uint8List msg) => aside(_open, (secret, msg));
+  static Future<Uint8List> _open((Uint8List, Uint8List) a) async {
+    final (secret, msg) = a;
     if (msg.length < 48) throw const FormatException('short envelope');
-    final (me, pub) = await (_ours[secret] ??= _load(secret));
+    var ours = _ours;
+    if (ours == null || !_equal(ours.$1, secret)) ours = _ours = (secret, _load(secret));
+    final (me, pub) = await ours.$2;
     final eph = msg.sublist(0, 32);
     final plain = await _aead.decrypt(
       c.SecretBox(
@@ -132,6 +149,28 @@ class Seal {
 /// Attachment encryption, the scheme Matrix uses: AES-256-CTR with a fresh key,
 /// with the SHA-256 of the ciphertext carried inside the encrypted message.
 class FileCipher {
+  /// Loads the library that does the work, for a thread that has not got it. Null
+  /// where there are no threads.
+  static Future<void> Function()? load;
+
+  /// Smaller files are done before a thread would have started.
+  static const _small = 256 << 10;
+
+  /// The same as [encrypt] and [decrypt], without holding up the page.
+  static Future<({Uint8List data, Map<String, String> key})> lock(Uint8List plain) async =>
+      load == null || plain.length < _small ? encrypt(plain) : apart(_lock, (load!, plain));
+  static Future<({Uint8List data, Map<String, String> key})> _lock((Future<void> Function(), Uint8List) a) async {
+    await a.$1();
+    return encrypt(a.$2);
+  }
+
+  static Future<Uint8List> unlock(Uint8List data, Map key) async =>
+      load == null || data.length < _small ? decrypt(data, key) : apart(_unlock, (load!, data, key));
+  static Future<Uint8List> _unlock((Future<void> Function(), Uint8List, Map) a) async {
+    await a.$1();
+    return decrypt(a.$2, a.$3);
+  }
+
   static ({Uint8List data, Map<String, String> key}) encrypt(Uint8List plain) {
     final k = randomBytes(32);
     // Low half zero so the counter cannot overflow into the random half.
@@ -184,7 +223,9 @@ class BackupCipher {
   static final _aead = c.AesGcm.with256bits();
   static final _magic = utf8.encode('TACITLY1');
 
-  static Future<Uint8List> encrypt(Uint8List entropy, List<int> plain) async {
+  static Future<Uint8List> encrypt(Uint8List entropy, List<int> plain) => apart(_encrypt, (entropy, plain));
+  static Future<Uint8List> _encrypt((Uint8List, List<int>) a) async {
+    final (entropy, plain) = a;
     final salt = randomBytes(16);
     final nonce = randomBytes(12);
     final key = await hkdf(entropy, 'tacitly-backup-v1', salt: salt);
@@ -199,7 +240,9 @@ class BackupCipher {
     ]);
   }
 
-  static Future<Uint8List> decrypt(Uint8List entropy, Uint8List f) async {
+  static Future<Uint8List> decrypt(Uint8List entropy, Uint8List f) => apart(_decrypt, (entropy, f));
+  static Future<Uint8List> _decrypt((Uint8List, Uint8List) a) async {
+    final (entropy, f) = a;
     if (f.length < 52 || utf8.decode(f.sublist(0, 8), allowMalformed: true) != 'TACITLY1') {
       throw const FormatException('not a Tacitly backup');
     }

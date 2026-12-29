@@ -135,13 +135,18 @@ Future<bool> screenService(bool on) async => true;
 
 final _sounds = <Tones, web.HTMLAudioElement>{};
 web.HTMLAudioElement? _playing;
+int _turn = 0;
 
 /// Browsers stay silent until someone has clicked on the page once.
 Future<void> playTone(Tones? t, {bool aloud = false}) async {
   _playing?.pause();
+  final turn = ++_turn;
   if (t == null) return;
+  final wav = _sounds.containsKey(t) ? null : await t.wav;
+  // Another took its place while it was being made.
+  if (turn != _turn) return;
   final a = _playing = _sounds[t] ??= web.HTMLAudioElement()
-    ..src = web.URL.createObjectURL(web.Blob([t.wav.toJS].toJS, web.BlobPropertyBag(type: 'audio/wav')))
+    ..src = web.URL.createObjectURL(web.Blob([wav!.toJS].toJS, web.BlobPropertyBag(type: 'audio/wav')))
     ..loop = t.loop;
   a.currentTime = 0;
   await a.play().toDart.then((_) {}, onError: (_) {});

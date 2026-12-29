@@ -25,7 +25,10 @@ import 'lan.dart';
 
 export 'lan.dart';
 
-Future<void> initCrypto() => fvod.init();
+Future<void> initCrypto() {
+  FileCipher.load = fvod.init;
+  return fvod.init();
+}
 
 // Never resetOnError: a passing keystore fault would delete the key, and with it
 // everything on this phone.
@@ -200,12 +203,17 @@ Future<void> setPip({required bool on, required bool leave, required bool muted,
   if (Platform.isAndroid) await _system.invokeMethod('pip', {'on': on, 'leave': leave, 'muted': muted, 'w': shape.$1, 'h': shape.$2}).catchError((_) {});
 }
 
+int _turn = 0;
+
 /// Plays a sound of the call where the call itself is heard: at the ear, on the
 /// loudspeaker or in headphones. Takes the place of the one before. Once, and
 /// [aloud], to try out a ringtone.
 Future<void> playTone(Tones? t, {bool aloud = false}) async {
   if (!Platform.isAndroid) return;
-  await (t == null ? _system.invokeMethod('quiet') : _system.invokeMethod('tone', {'pcm': t.pcm, 'rate': Tones.rate, 'loop': t.loop && !aloud, 'aloud': aloud})).catchError((_) {});
+  final turn = ++_turn, pcm = await t?.pcm;
+  // Another took its place while it was being made.
+  if (turn != _turn) return;
+  await (t == null ? _system.invokeMethod('quiet') : _system.invokeMethod('tone', {'pcm': pcm, 'rate': Tones.rate, 'loop': t.loop && !aloud, 'aloud': aloud})).catchError((_) {});
 }
 
 /// Android allows showing the screen only while a notice says so. False when it

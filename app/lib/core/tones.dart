@@ -1,6 +1,8 @@
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'aside.dart';
+
 /// The sounds of a call. They are worked out here instead of being files, so
 /// they are the same everywhere and weigh nothing.
 enum Tones {
@@ -50,14 +52,18 @@ enum Tones {
   final double flat;
 
   static const rate = 22050;
-  static final _made = <Tones, Uint8List>{};
+  static final _made = <Tones, Future<Uint8List>>{};
 
-  /// One channel of 16-bit samples.
-  Uint8List get pcm => _made[this] ??= _make();
+  /// One channel of 16-bit samples. A long one takes a while to work out, so it
+  /// helps to ask for it before it is needed.
+  Future<Uint8List> get pcm => _made[this] ??= hasThreads ? apart(_of, index) : _make();
+  static Future<Uint8List> _of(int i) => values[i]._make();
 
-  Uint8List _make() {
+  Future<Uint8List> _make() async {
     final n = (seconds * rate).round(), mix = Float64List(n);
     for (final (at, high, loud) in notes) {
+      // Lets the page draw in between, where there is only one thread.
+      if (!hasThreads) await Future<void>.delayed(Duration.zero);
       // After this long there is nothing left of it to hear.
       final last = min(n, ((at + 2.5) * rate).round());
       for (var i = (at * rate).round(), k = 0; i < last; i++, k++) {
@@ -90,8 +96,8 @@ enum Tones {
   }
 
   /// The same with the header that makes it a file.
-  Uint8List get wav {
-    final d = pcm, h = ByteData(44);
+  Future<Uint8List> get wav async {
+    final d = await pcm, h = ByteData(44);
     void word(int at, String s) {
       for (final (i, c) in s.codeUnits.indexed) {
         h.setUint8(at + i, c);
@@ -111,6 +117,6 @@ enum Tones {
       ..setUint16(34, 16, Endian.little);
     word(36, 'data');
     h.setUint32(40, d.length, Endian.little);
-    return Uint8List.fromList([...h.buffer.asUint8List(), ...d]);
+    return (BytesBuilder(copy: false)..add(h.buffer.asUint8List())..add(d)).takeBytes();
   }
 }

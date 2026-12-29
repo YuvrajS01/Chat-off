@@ -71,12 +71,12 @@ void main() {
       final n = DateTime.now();
       final plan = await a.sendPlan(b.uid, 'Dinner', n.add(const Duration(hours: 5)));
       final list = await a.sendList(b.uid, 'Shop', ['Milk']), note = await a.sendText(b.uid, 'call mum');
-      await a.sendText(b.uid, 'boo', opens: n.add(const Duration(hours: 1)));
+      final boo = await a.sendText(b.uid, 'boo', opens: n.add(const Duration(hours: 1)));
       await a.remind(note, n.add(const Duration(hours: 2)));
       var up = await a.agenda();
       expect([for (final s in up.soon) s.m.summary], ['Time capsule', 'call mum', 'Plan: Dinner']);
       expect(up.lists.single.id, list);
-      await eventually(() async => await b.message(list) != null, 'arrives');
+      await eventually(() async => await b.message(boo) != null, 'arrives');
       await b.vote((await b.message(plan))!, 2);
       expect([for (final s in (await b.agenda()).soon) s.m.kind], ['text']);
       await a.changeList(list, set: {'0': 1});

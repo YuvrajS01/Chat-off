@@ -17,8 +17,11 @@ import 'package:vodozemac/vodozemac.dart' as vod;
 Future<void> initCrypto() async {
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
   HttpOverrides.global = null; // flutter_test blocks real sockets by default
-  await vod.init(libraryPath: '${Directory.current.path}/.cache/');
+  FileCipher.load = _load;
+  await _load();
 }
+
+Future<void> _load() => vod.init(libraryPath: '${Directory.current.path}/.cache/');
 
 final phrase = Phrase(File('assets/words.txt').readAsStringSync().trim().split('\n'));
 

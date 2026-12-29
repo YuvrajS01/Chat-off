@@ -365,6 +365,8 @@ class App with WidgetsBindingObserver {
         : p == CallPhase.ringing && kIsWeb
         ? Tones.ring
         : null;
+    // It takes a moment to make, and is needed soon.
+    if (p == CallPhase.calling) unawaited(Tones.dial.pcm);
     final once = p == CallPhase.idle && (_was == CallPhase.active || _was == CallPhase.calling)
         ? (calls.refused ? Tones.busy : Tones.end)
         : p == CallPhase.active && there != _there
@@ -605,6 +607,8 @@ class App with WidgetsBindingObserver {
     if (kIsWeb) {
       a.engine.changes.listen((_) => a._count());
       unawaited(a._count());
+      // A call must not wait for its ringtone to be made.
+      Timer(const Duration(seconds: 5), () => unawaited(Tones.ring.wav));
     }
     var pushed = false;
     Timer? soon;

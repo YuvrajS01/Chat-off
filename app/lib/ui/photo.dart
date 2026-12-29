@@ -10,6 +10,7 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app.dart';
+import '../core/aside.dart';
 import '../core/checks.dart';
 import '../platform/platform.dart';
 import 'face.dart';
@@ -44,7 +45,12 @@ Future<Uint8List?> pickBehind() async {
 /// A picture as a JPEG small enough for a profile, or for [most] bytes.
 Future<Uint8List> jpegOf(ui.Image p, {int most = maxPhoto}) async {
   final raw = (await p.toByteData(format: ui.ImageByteFormat.rawRgba))!;
-  final pixels = img.Image.fromBytes(width: p.width, height: p.height, bytes: raw.buffer, numChannels: 4);
+  return apart(_squeeze, (p.width, p.height, raw.buffer.asUint8List(), most));
+}
+
+Uint8List _squeeze((int, int, Uint8List, int) a) {
+  final (w, h, raw, most) = a;
+  final pixels = img.Image.fromBytes(width: w, height: h, bytes: raw.buffer, numChannels: 4);
   Uint8List data;
   var quality = 88;
   do {
