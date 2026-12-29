@@ -202,8 +202,10 @@ void main() {
     t = t.add(const Duration(minutes: 1));
     s.heard.clear();
     s.link(true);
+    int heard() => {for (final p in s.heard) b64(p)}.length;
+    await until(() => heard() >= 100, 'all it may still say');
     await settle();
-    expect({for (final p in s.heard) b64(p)}.length, inInclusiveRange(100, 120));
+    expect(heard(), inInclusiveRange(100, 120));
   });
 
   test('one phone that sends without end pushes out only its own', () async {
