@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/physics.dart' show SpringSimulation;
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:material_ui/material_ui.dart';
 
@@ -444,16 +445,23 @@ class Spring extends StatefulWidget {
 }
 
 class _SpringState extends State<Spring> with SingleTickerProviderStateMixin {
-  late final _a = AnimationController(vsync: this, duration: const Duration(milliseconds: 620), value: 1);
-  late final _size = _a.drive(Tween(begin: widget.from, end: 1.0).chain(CurveTween(curve: Curves.elasticOut)));
+  static final _spring = SpringDescription.withDampingRatio(mass: 1, stiffness: 320, ratio: .5);
+  late final _a = AnimationController.unbounded(vsync: this, value: 1);
   bool _begun = false;
 
-  void _go() => MediaQuery.disableAnimationsOf(context) ? null : unawaited(_a.forward(from: 0));
+  /// What is already there is pushed in and comes back, from wherever it is by
+  /// now. Setting it to a smaller size at once would be seen as a jump.
+  void _go({bool appears = false}) {
+    if (MediaQuery.disableAnimationsOf(context)) return;
+    if (appears) _a.value = widget.from;
+    final push = appears ? 0.0 : min(_a.isAnimating ? _a.velocity : 0.0, (widget.from - 1) * 16);
+    unawaited(_a.animateWith(SpringSimulation(_spring, _a.value, 1, push, snapToEnd: true)));
+  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!_begun && widget.first) _go();
+    if (!_begun && widget.first) _go(appears: true);
     _begun = true;
   }
 
@@ -470,7 +478,92 @@ class _SpringState extends State<Spring> with SingleTickerProviderStateMixin {
   }
 
   @override
-  Widget build(BuildContext context) => ScaleTransition(scale: _size, child: widget.child);
+  Widget build(BuildContext context) => ScaleTransition(scale: _a, child: widget.child);
+}
+
+/// Can be pulled aside to do something. It follows the finger, gets heavier once
+/// far enough, and springs back when let go.
+class Pull extends StatefulWidget {
+  const Pull({super.key, this.onRight, this.onLeft, this.reach = 52, required this.under, required this.child});
+  final VoidCallback? onRight, onLeft;
+
+  /// How far it has to be pulled.
+  final double reach;
+
+  /// What shows behind it: whether it was pulled to the right, and how much of
+  /// the way it has come.
+  final Widget Function(BuildContext, bool right, double far) under;
+  final Widget child;
+  @override
+  State<Pull> createState() => _PullState();
+}
+
+class _PullState extends State<Pull> with SingleTickerProviderStateMixin {
+  static const _heavy = .3;
+  late final _at = AnimationController.unbounded(vsync: this, value: 0);
+  double _finger = 0;
+  bool _ready = false;
+
+  double _held(double f) => f.abs() <= widget.reach ? f : f.sign * (widget.reach + (f.abs() - widget.reach) * _heavy);
+
+  void _start(DragStartDetails _) {
+    _at.stop();
+    final v = _at.value;
+    _finger = v.abs() <= widget.reach ? v : v.sign * (widget.reach + (v.abs() - widget.reach) / _heavy);
+    _ready = false;
+  }
+
+  void _move(DragUpdateDetails d) {
+    _finger = (_finger + d.delta.dx).clamp(widget.onLeft == null ? 0 : double.negativeInfinity, widget.onRight == null ? 0 : double.infinity);
+    _at.value = _held(_finger);
+    final ready = _finger.abs() >= widget.reach;
+    if (ready && !_ready) unawaited(HapticFeedback.selectionClick());
+    _ready = ready;
+  }
+
+  void _drop([double speed = 0]) {
+    final right = _finger > 0;
+    final flung = _finger.abs() > widget.reach * .4 && speed.abs() > 700 && (speed > 0) == right;
+    final act = _ready || flung ? (right ? widget.onRight : widget.onLeft) : null;
+    _finger = 0;
+    _ready = false;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _at.value = 0;
+    } else {
+      unawaited(_at.animateWith(SpringSimulation(release, _at.value, 0, (speed * _heavy).clamp(-600, 600), snapToEnd: true)));
+    }
+    act?.call();
+  }
+
+  void _cancel() {
+    _ready = false;
+    _finger = 0;
+    if (_at.value != 0) _drop();
+  }
+
+  @override
+  void dispose() {
+    _at.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final can = widget.onRight != null || widget.onLeft != null;
+    return GestureDetector(
+      // The same can be done from the menu, which screen readers use.
+      excludeFromSemantics: true,
+      onHorizontalDragStart: can ? _start : null, onHorizontalDragUpdate: can ? _move : null, //
+      onHorizontalDragEnd: can ? (d) => _drop(d.velocity.pixelsPerSecond.dx) : null, onHorizontalDragCancel: can ? _cancel : null,
+      child: AnimatedBuilder(
+        animation: _at, child: widget.child, //
+        builder: (c, child) => Stack(fit: StackFit.passthrough, children: [
+          Positioned.fill(child: _at.value == 0 ? const SizedBox.shrink() : widget.under(c, _at.value > 0, _at.value.abs() / widget.reach)),
+          Transform.translate(offset: Offset(_at.value, 0), child: child),
+        ]),
+      ),
+    );
+  }
 }
 
 /// Poking what is inside makes it jump, and startles a drawn face.

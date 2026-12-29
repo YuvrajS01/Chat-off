@@ -117,8 +117,8 @@ class _AboutPageState extends State<AboutPage> {
           Positioned(
             right: -6, bottom: -4, //
             child: AnimatedSwitcher(
-              duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 260),
-              switchInCurve: Curves.easeOutBack,
+              duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : steady,
+              switchInCurve: lively, switchOutCurve: const Interval(.5, 1),
               transitionBuilder: (w, a) => ScaleTransition(scale: a, child: w),
               child: _emoji.isEmpty
                   ? const SizedBox.shrink()

@@ -212,7 +212,7 @@ class _CallScreenState extends State<CallScreen> {
           child: chrome(CallDock(onAdd: _adding)),
         ),
         AnimatedPositioned(
-          duration: time, curve: Curves.easeOutCubic, //
+          duration: time, curve: glide, //
           left: side.left + (bare ? 0 : 6), right: side.right + (bare ? 0 : 6), top: bare ? 0 : top, bottom: bare ? 0 : low,
           child: GestureDetector(
             behavior: HitTestBehavior.opaque, excludeFromSemantics: true, onTap: () => setState(() => _bare = !bare), //

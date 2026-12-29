@@ -191,7 +191,7 @@ class _ViewerState extends State<_Viewer> {
   void _turn(int by) {
     final to = _i + by;
     if (to < 0 || to >= widget.all.length) return;
-    MediaQuery.disableAnimationsOf(context) ? _pages.jumpToPage(to) : _pages.animateToPage(to, duration: const Duration(milliseconds: 200), curve: Curves.easeOutCubic);
+    MediaQuery.disableAnimationsOf(context) ? _pages.jumpToPage(to) : _pages.animateToPage(to, duration: steady, curve: glide);
   }
 
   @override

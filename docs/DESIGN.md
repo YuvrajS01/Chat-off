@@ -71,6 +71,17 @@ not cover the page.
 - Icons: 12, 16, 20, 24, 32.
 - Avatars: multiples of 4.
 
+## Motion
+
+- Two times and two curves, all in `lib/ui/motion.dart`. `swift` for what shows
+  up or goes away, `steady` for what changes its place or size. `glide` comes to
+  rest exactly. `lively` goes a touch too far, for small things only.
+- Nothing jumps, not even at the start: what is already there is pushed, never
+  set to another size at once.
+- What can be interrupted goes on from where it is.
+- What is pulled follows the finger, and springs back when let go.
+- Pages and tabs move sideways towards where they are.
+
 ## Windows
 
 | Width | What changes |

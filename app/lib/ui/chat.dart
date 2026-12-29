@@ -263,7 +263,7 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
         behavior: HitTestBehavior.opaque, onTap: () => _toggle(all), //
         child: Row(children: [
           AnimatedContainer(
-            duration: const Duration(milliseconds: 120), width: s24, height: s24, margin: const EdgeInsets.only(right: s12), //
+            duration: timeOf(c, swift), curve: glide, width: s24, height: s24, margin: const EdgeInsets.only(right: s12), //
             decoration: BoxDecoration(color: on ? t.main : t.paper, shape: BoxShape.circle, border: Border.all(color: on ? t.main : t.quiet.withValues(alpha: .6), width: 1.4)),
             child: on ? Icon(LucideIcons.check, size: i16, color: t.onMain) : null,
           ),
@@ -380,7 +380,7 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
       if (!mounted) return;
       final at = _targetKey.currentContext;
       if (at != null && at.mounted) {
-        await Scrollable.ensureVisible(at, alignment: .5, duration: Duration(milliseconds: i < 2 && !MediaQuery.disableAnimationsOf(context) ? 220 : 0), curve: Curves.easeOutCubic);
+        await Scrollable.ensureVisible(at, alignment: .5, duration: Duration(milliseconds: i < 2 && !MediaQuery.disableAnimationsOf(context) ? 340 : 0), curve: glide);
         break;
       }
       // Rows have different heights, so step through until it is built.
@@ -656,7 +656,7 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
                     child: ValueListenableBuilder(valueListenable: _away, builder: (c, away, _) => _ToLatest(
                       shown: away != null,
                       count: away == null ? 0 : _all.where((m) => m.ts > away && m.sender != App.i.engine.uid && m.kind != 'info').length,
-                      onTap: () => _scroll.offset > 3000 || MediaQuery.disableAnimationsOf(c) ? _scroll.jumpTo(0) : _scroll.animateTo(0, duration: const Duration(milliseconds: 240), curve: Curves.easeOutCubic),
+                      onTap: () => _scroll.offset > 3000 || MediaQuery.disableAnimationsOf(c) ? _scroll.jumpTo(0) : _scroll.animateTo(0, duration: const Duration(milliseconds: 420), curve: glide),
                     )),
                   ),
                 ]);
@@ -746,7 +746,7 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
       excluding: off,
       child: ExcludeSemantics(
         excluding: off,
-        child: IgnorePointer(ignoring: off, child: AnimatedOpacity(duration: const Duration(milliseconds: 120), opacity: off ? 0 : 1, child: child)),
+        child: IgnorePointer(ignoring: off, child: AnimatedOpacity(duration: timeOf(context, swift), curve: glide, opacity: off ? 0 : 1, child: child)),
       ),
     );
   }
@@ -829,7 +829,7 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
       else
         AnimatedContainer(
           key: target ? _targetKey : null,
-          duration: const Duration(milliseconds: 260),
+          duration: timeOf(c, steady), curve: glide, //
           decoration: BoxDecoration(color: Tone.of(c).signal.withValues(alpha: lit ? .13 : 0), borderRadius: BorderRadius.circular(r12)),
           child: pickable(Bubble(
           m,
@@ -1058,7 +1058,7 @@ class _DayPill extends StatelessWidget {
     builder: (c, at, _) {
       final t = Tone.of(c);
       return AnimatedSwitcher(
-        duration: MediaQuery.disableAnimationsOf(c) ? Duration.zero : const Duration(milliseconds: 140),
+        duration: timeOf(c, swift), switchInCurve: glide, switchOutCurve: glide.flipped,
         // A change of day swaps at once. Only coming and going fades.
         child: at == null
             ? const SizedBox.shrink()
@@ -1099,7 +1099,7 @@ class _EnterState extends State<_Enter> with SingleTickerProviderStateMixin {
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_a != null || !widget.on || MediaQuery.disableAnimationsOf(context)) return;
-    _a = AnimationController(vsync: this, duration: const Duration(milliseconds: 260))..forward().whenComplete(() => mounted ? setState(() {}) : null);
+    _a = AnimationController(vsync: this, duration: steady)..forward().whenComplete(() => mounted ? setState(() {}) : null);
   }
 
   @override
@@ -1111,9 +1111,9 @@ class _EnterState extends State<_Enter> with SingleTickerProviderStateMixin {
   @override
   Widget build(BuildContext context) {
     final a = _a, moving = a != null && !a.isCompleted;
-    final v = moving ? CurvedAnimation(parent: a, curve: Curves.easeOutCubic) : kAlwaysCompleteAnimation;
-    // Pops out of the side it was sent from.
-    final size = moving ? a.drive(Tween(begin: .82, end: 1.0).chain(CurveTween(curve: Curves.easeOutBack))) : kAlwaysCompleteAnimation;
+    final v = moving ? a.drive(CurveTween(curve: glide)) : kAlwaysCompleteAnimation;
+    // Grows out of the side it was sent from. Not beyond its size, which is cut off.
+    final size = moving ? a.drive(Tween(begin: .88, end: 1.0).chain(CurveTween(curve: glide))) : kAlwaysCompleteAnimation;
     return SizeTransition(
       sizeFactor: v, alignment: Alignment.topCenter, //
       child: FadeTransition(opacity: v, child: ScaleTransition(scale: size, alignment: widget.mine ? Alignment.bottomRight : Alignment.bottomLeft, child: widget.child)),
@@ -1343,15 +1343,16 @@ class Bubble extends StatelessWidget {
     body = Cheer(reacts: m.reacts, arriving: large && fresh ? m.text.trim().characters.first : null, child: body);
     if (wide && !deleted) body = _Hover(mine: mine, onReply: onReply, onMenu: onMenu, child: body);
 
-    return Dismissible(
+    return Pull(
       key: ValueKey('s${m.id}'),
-      direction: deleted || wide ? DismissDirection.none : DismissDirection.startToEnd,
-      dismissThresholds: const {DismissDirection.startToEnd: .15},
-      confirmDismiss: (_) async {
-        onReply();
-        return false;
-      },
-      background: Align(alignment: Alignment.centerLeft, child: Icon(LucideIcons.reply, size: i20, color: t.quiet)),
+      onRight: deleted || wide ? null : onReply,
+      under: (_, _, far) => Align(
+        alignment: Alignment.centerLeft,
+        child: Opacity(
+          opacity: ((far - .4) / .6).clamp(0, 1),
+          child: Transform.scale(scale: .6 + .4 * far.clamp(0, 1), child: Icon(LucideIcons.reply, size: i20, color: far >= 1 ? t.signal : t.quiet)),
+        ),
+      ),
       // One item per message, or a screen reader joins neighbours together. It
       // opens the menu with an ordinary press there: holding is not always possible.
       child: Semantics(container: true, button: true, onTap: onMenu, onLongPress: onMenu, onTapHint: 'open options', child: Container(
@@ -1472,7 +1473,7 @@ class _HoverState extends State<_Hover> {
         ignoring: !_on,
         child: AnimatedOpacity(
           opacity: _on ? 1 : 0,
-          duration: const Duration(milliseconds: 90),
+          duration: timeOf(context, const Duration(milliseconds: 120)),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: s8),
             child: ExcludeFocus(
@@ -1708,7 +1709,7 @@ class _ToLatest extends StatelessWidget {
       child: IgnorePointer(
         ignoring: !shown,
         child: AnimatedOpacity(
-          opacity: shown ? 1 : 0, duration: const Duration(milliseconds: 130), //
+          opacity: shown ? 1 : 0, duration: timeOf(context, swift), curve: glide, //
           child: Semantics(
             button: true, label: count == 0 ? 'Go to latest' : 'Go to latest, $count new', excludeSemantics: true, onTap: onTap, //
             child: Squish(

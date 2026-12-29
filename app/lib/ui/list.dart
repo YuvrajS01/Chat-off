@@ -86,8 +86,8 @@ class Progress extends StatelessWidget {
             child: full
                 ? DecoratedBox(decoration: BoxDecoration(color: t.main, shape: BoxShape.circle), child: Icon(LucideIcons.check, size: i12, color: t.onMain))
                 : TweenAnimationBuilder(
-                    tween: Tween<double>(end: all == 0 ? 0 : done / all), curve: Curves.easeOutCubic, //
-                    duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 300),
+                    tween: Tween<double>(end: all == 0 ? 0 : done / all), curve: glide, //
+                    duration: timeOf(context, steady),
                     builder: (_, v, _) => CircularProgressIndicator(value: v, strokeWidth: 3, color: t.main, backgroundColor: t.fill, strokeCap: StrokeCap.round),
                   ),
           ),

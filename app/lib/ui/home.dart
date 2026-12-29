@@ -35,7 +35,7 @@ class Home extends StatefulWidget {
   State<Home> createState() => HomeState();
 }
 
-class HomeState extends State<Home> with SingleTickerProviderStateMixin {
+class HomeState extends State<Home> {
   static HomeState? current;
   String? _selected, _at;
   int _opened = 0;
@@ -62,7 +62,6 @@ class HomeState extends State<Home> with SingleTickerProviderStateMixin {
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_key);
     if (current == this) current = null;
-    _come.dispose();
     super.dispose();
   }
 
@@ -83,7 +82,6 @@ class HomeState extends State<Home> with SingleTickerProviderStateMixin {
 
   Place _tab = Place.chats;
   final _seen = {Place.chats};
-  late final _come = AnimationController(vsync: this, duration: const Duration(milliseconds: 200), value: 1);
 
   void show(Place k) {
     // Looking at the list, or leaving it, is having seen what was missed.
@@ -94,29 +92,22 @@ class HomeState extends State<Home> with SingleTickerProviderStateMixin {
       _tab = k;
       _seen.add(k);
     });
-    if (!MediaQuery.disableAnimationsOf(context)) _come.forward(from: 0);
   }
 
   /// The open tab. The others keep their place, and are not built until needed.
-  Widget _pages(bool wide) => FadeTransition(
-        opacity: CurvedAnimation(parent: _come, curve: Curves.easeOut),
-        child: SlideTransition(
-          position: Tween(begin: const Offset(0, .012), end: Offset.zero).animate(CurvedAnimation(parent: _come, curve: Curves.easeOutCubic)),
-          child: IndexedStack(index: _tab.index, sizing: StackFit.expand, children: [
-            for (final k in Place.values)
-              !_seen.contains(k)
-                  ? const SizedBox.shrink()
-                  : TickerMode(
-                      enabled: k == _tab,
-                      child: switch (k) {
-                        Place.chats => ChatList(selected: wide ? _selected : null, wide: wide),
-                        Place.calls => CallsPage(wide: wide),
-                        Place.people => PeoplePage(wide: wide, selected: wide ? _selected : null),
-                      },
-                    ),
-          ]),
-        ),
-      );
+  Widget _pages(bool wide) => Stack(fit: StackFit.expand, children: [
+    for (final k in Place.values)
+      _Beside(
+        side: k.index - _tab.index,
+        child: !_seen.contains(k)
+            ? const SizedBox.shrink()
+            : switch (k) {
+                Place.chats => ChatList(selected: wide ? _selected : null, wide: wide),
+                Place.calls => CallsPage(wide: wide),
+                Place.people => PeoplePage(wide: wide, selected: wide ? _selected : null),
+              },
+      ),
+  ]);
 
   Widget _main() {
     final (tip, icon, go_) = switch (_tab) {
@@ -180,7 +171,7 @@ class HomeState extends State<Home> with SingleTickerProviderStateMixin {
         child: Scaffold(
           extendBody: true, body: SafeArea(top: false, bottom: false, child: _pages(false)),
           floatingActionButton: AnimatedSwitcher(
-            duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 200), switchInCurve: Curves.easeOutBack, //
+            duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : steady, switchInCurve: lively, switchOutCurve: const Interval(.5, 1), //
             transitionBuilder: (w, a) => ScaleTransition(scale: a, child: w),
             child: _main(),
           ),
@@ -263,11 +254,62 @@ Future<void> openCommands(BuildContext c, {Chat? within}) async {
     _Command('How Tacitly works', () => go(c, const Help()), icon: LucideIcons.circleQuestionMark),
   ];
   final pick = await showGeneralDialog<_Command>(
-    context: c, barrierDismissible: true, barrierLabel: 'Close search', barrierColor: Color(dark ? 0x99000000 : 0x3318191B), transitionDuration: const Duration(milliseconds: 120), //
-    transitionBuilder: (_, a, _, child) => FadeTransition(opacity: a, child: child),
+    context: c, barrierDismissible: true, barrierLabel: 'Close search', barrierColor: Color(dark ? 0x99000000 : 0x3318191B), transitionDuration: swift, //
+    transitionBuilder: (_, a, _, child) => FadeTransition(opacity: a.drive(CurveTween(curve: glide)), child: child),
     pageBuilder: (_, _, _) => _Commands(all, within: within),
   );
   if (c.mounted) pick?.run();
+}
+
+/// One of the tabs. It leaves towards the [side] it lies on while the next one
+/// comes from its own, and either can turn round halfway.
+class _Beside extends StatefulWidget {
+  const _Beside({required this.side, required this.child});
+
+  /// Nought is the open one.
+  final int side;
+  final Widget child;
+  @override
+  State<_Beside> createState() => _BesideState();
+}
+
+class _BesideState extends State<_Beside> with SingleTickerProviderStateMixin {
+  late final _a = AnimationController(vsync: this, duration: steady, reverseDuration: const Duration(milliseconds: 160), value: widget.side == 0 ? 1 : 0);
+  late final _move = _a.drive(CurveTween(curve: glide));
+  late int _side = widget.side;
+
+  @override
+  void didUpdateWidget(_Beside old) {
+    super.didUpdateWidget(old);
+    if (widget.side != 0) _side = widget.side;
+    if ((widget.side == 0) == (old.side == 0)) return;
+    if (_side == 0) _side = old.side;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _a.value = widget.side == 0 ? 1 : 0;
+    } else {
+      unawaited(widget.side == 0 ? _a.forward() : _a.reverse());
+    }
+  }
+
+  @override
+  void dispose() {
+    _a.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final on = widget.side == 0;
+    return AnimatedBuilder(
+      animation: _a,
+      // The others keep their place, and stand still.
+      child: TickerMode(enabled: on, child: ExcludeFocus(excluding: !on, child: ExcludeSemantics(excluding: !on, child: IgnorePointer(ignoring: !on, child: widget.child)))),
+      builder: (_, child) => Offstage(
+        offstage: !on && _a.isDismissed,
+        child: Transform.translate(offset: Offset(_side.sign * s24 * (1 - _move.value), 0), child: FadeTransition(opacity: _move, child: child)),
+      ),
+    );
+  }
 }
 
 class _Command {
@@ -558,7 +600,7 @@ class _Tabs extends StatelessWidget {
                   // Slides to the open tab.
                   Positioned.fill(
                     child: AnimatedAlign(
-                      alignment: Alignment(now.index - 1.0, 0), duration: still ? Duration.zero : const Duration(milliseconds: 280), curve: Curves.easeOutCubic, //
+                      alignment: Alignment(now.index - 1.0, 0), duration: still ? Duration.zero : steady, curve: glide, //
                       child: FractionallySizedBox(
                         widthFactor: 1 / 3, heightFactor: 1,
                         child: DecoratedBox(decoration: BoxDecoration(color: t.signal.withValues(alpha: .13), borderRadius: BorderRadius.circular(full))),
@@ -1029,18 +1071,13 @@ class _Swipe extends StatelessWidget {
       decoration: BoxDecoration(color: Color.alphaBlend(t.ink.withValues(alpha: .1), t.paper), borderRadius: BorderRadius.circular(r8)),
       child: Column(mainAxisSize: MainAxisSize.min, children: [Icon(i, size: i20, color: t.ink), const SizedBox(height: s4), Text(s, style: x.labelSmall!.copyWith(color: t.ink))]),
     );
-    return Dismissible(
-      key: ValueKey('w${c.id}'),
-      direction: c.archived ? DismissDirection.endToStart : DismissDirection.horizontal,
-      dismissThresholds: const {DismissDirection.startToEnd: .22, DismissDirection.endToStart: .22},
-      background: read ? under(LucideIcons.checkCheck, 'Read', left: true) : under(c.pinned ? LucideIcons.pinOff : LucideIcons.pin, c.pinned ? 'Unpin' : 'Pin', left: true),
-      secondaryBackground: under(c.archived ? LucideIcons.archiveRestore : LucideIcons.archive, c.archived ? 'Move back' : 'Archive', left: false),
-      // The list itself says what happened, so the row always slides back.
-      confirmDismiss: (d) async {
-        unawaited(HapticFeedback.selectionClick());
-        await (d == DismissDirection.endToStart ? _archive(context, c) : attempt(context, () => read ? e.markRead(c.id) : e.setPinned(c.id, !c.pinned)));
-        return false;
-      },
+    return Pull(
+      key: ValueKey('w${c.id}'), reach: s64, //
+      onRight: c.archived ? null : () => attempt(context, () => read ? e.markRead(c.id) : e.setPinned(c.id, !c.pinned)),
+      onLeft: () => _archive(context, c),
+      under: (_, right, _) => right
+          ? (read ? under(LucideIcons.checkCheck, 'Read', left: true) : under(c.pinned ? LucideIcons.pinOff : LucideIcons.pin, c.pinned ? 'Unpin' : 'Pin', left: true))
+          : under(c.archived ? LucideIcons.archiveRestore : LucideIcons.archive, c.archived ? 'Move back' : 'Archive', left: false),
       // Solid, or what lies under it would show through.
       child: ColoredBox(color: t.paper, child: child),
     );
