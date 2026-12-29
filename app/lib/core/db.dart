@@ -11,7 +11,7 @@ class Db extends GeneratedDatabase {
   Iterable<TableInfo<Table, dynamic>> get allTables => const [];
 
   @override
-  int get schemaVersion => 11;
+  int get schemaVersion => 12;
 
   /// Keeps counting unread messages quick however long the history gets.
   static const _unread = 'CREATE INDEX msgs_unread ON msgs(chat, sender) WHERE status=0';
@@ -43,6 +43,9 @@ class Db extends GeneratedDatabase {
 
   /// Messages we want to be reminded of.
   static const _reminders = "CREATE INDEX msgs_remind ON msgs(ts) WHERE json_extract(body,'\$.remind') IS NOT NULL";
+
+  /// Notes that call. Looked for each time something changes.
+  static const _rings = "CREATE INDEX msgs_ring ON msgs(json_extract(body,'\$.ring')) WHERE json_extract(body,'\$.ring') IS NOT NULL";
 
   /// What people said to a question that is answered before it is read. hash is
   /// known first, text only once we have answered too.
@@ -81,6 +84,7 @@ class Db extends GeneratedDatabase {
     _calls,
     _capsules,
     _reminders,
+    _rings,
     _photos,
     _votes,
     _answers,
@@ -150,6 +154,7 @@ class Db extends GeneratedDatabase {
         await customStatement('ALTER TABLE msgs ADD COLUMN passed INTEGER NOT NULL DEFAULT 0');
       }
       if (from < 11) await customStatement(_carried);
+      if (from < 12) await customStatement(_rings);
     },
   );
 
@@ -162,6 +167,22 @@ class Db extends GeneratedDatabase {
   }
 
   Future<void> run(String sql, [List<Object?> a = const []]) => customStatement(sql, a);
+
+  /// Runs [f], which writes many small things, without waiting for the disk after
+  /// each of them. All of it is safely on the disk before this returns, so do
+  /// what others rely on only afterwards: a power cut that brought back a used
+  /// key, or lost what the server was told we have, must stay impossible. Not
+  /// within a transaction.
+  Future<T> swiftly<T>(Future<T> Function() f) async {
+    await run('PRAGMA synchronous=NORMAL');
+    try {
+      return await f();
+    } finally {
+      await run('PRAGMA synchronous=FULL');
+      // Saving anything in full also saves all that came before it.
+      await set('saved', '${DateTime.now().microsecondsSinceEpoch}');
+    }
+  }
 
   Future<String?> get(String k) async => (await one('SELECT v FROM kv WHERE k=?', [k]))?['v'] as String?;
 

@@ -70,6 +70,8 @@ Future<Db> openDb() async {
         db.execute("PRAGMA key = \"x'$hex'\"");
         db.execute('PRAGMA journal_mode = WAL');
         db.execute('PRAGMA secure_delete = ON');
+        // A power cut must never bring back a key that was used already.
+        db.execute('PRAGMA synchronous = FULL');
       },
     ),
   );

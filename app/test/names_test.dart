@@ -69,6 +69,12 @@ void main() {
     expect((await a.search('nine')).single.text, 'Leaving at Nine');
     expect((await a.search('0% s')).single.id, id);
     expect((await a.search('e_t')).single.id, id);
+    final odd = await a.sendText(b.uid, 'He said "no\\way"\nand left, naïve 😀');
+    for (final q in ['"no', 'no\\w', '"\nand', 'NAÏVE'.toLowerCase(), '😀', 'left, na']) {
+      expect([for (final m in await a.search(q)) m.id], [odd], reason: q);
+    }
+    await a.sendList(b.uid, 'Shopping', ['Oat milk']);
+    expect((await a.search('oat')).single.kind, 'list');
     expect(await a.search('n_ne'), isEmpty);
     await a.block(b.uid);
     expect(await a.search('nine'), isEmpty);
@@ -115,6 +121,7 @@ void main() {
     expect(await db.one('SELECT pinned,archived,top,later FROM chats'), {'pinned': 0, 'archived': 0, 'top': null, 'later': 0});
     expect(await db.one('SELECT about,about_until,about_at FROM peers'), {'about': '', 'about_until': 0, 'about_at': 0});
     expect(await db.one("SELECT 1 FROM sqlite_master WHERE name='msgs_call'"), isNotNull);
+    expect(await db.one("SELECT 1 FROM sqlite_master WHERE name='msgs_ring'"), isNotNull);
     expect(await db.all('SELECT * FROM votes'), isEmpty);
     expect(await db.all('SELECT * FROM items'), isEmpty);
     expect(await db.all('SELECT * FROM photos'), isEmpty);

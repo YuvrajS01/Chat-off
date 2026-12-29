@@ -144,6 +144,7 @@ void main() {
     await befriend(a, b);
     final one = await a.sendText(b.uid, 'one'), two = await a.sendText(b.uid, 'two');
     await eventually(() async => (await texts(b, a.uid)).length == 2, 'arrive');
+    await eventually(() async => await b.db.one('SELECT 1 AS x FROM jobs') == null, 'receipts sent');
     await b.setStarred([one, two], true);
     expect([for (final m in await b.starred()) m.text], ['two', 'one']);
     expect((await b.starred(chat: a.uid)).length, 2);

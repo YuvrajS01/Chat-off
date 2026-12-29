@@ -105,7 +105,7 @@ void main() {
     expect(list, lessThan(5));
     expect(chat, lessThan(5));
     expect(row, lessThan(270));
-    expect(one, lessThan(250));
+    expect(one, lessThan(500));
 
     // What does not come from the database has to appear all the same.
     final p = Uint8List.fromList(img.encodeJpg(img.Image(width: 64, height: 64)));

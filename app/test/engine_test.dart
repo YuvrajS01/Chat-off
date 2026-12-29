@@ -1,8 +1,11 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tacitly/core/crypto.dart';
+import 'package:tacitly/core/db.dart';
 import 'package:tacitly/core/engine.dart';
 import 'package:tacitly/core/mesh.dart';
 import 'package:tacitly/core/models.dart';
@@ -196,5 +199,54 @@ void main() {
     final i = Invite.parse((await a.invite()).link)!;
     expect((i.uid, i.name, i.server), (a.uid, 'Ünï', '${s.uri}'));
     expect(Invite.parse('https://example.com/'), isNull);
+  });
+
+  test('a server that takes its time holds nobody up', () async {
+    final own = await TestServer.start();
+    addTearDown(own.stop);
+    final a = await join(own, 'Asha'), b = await join(own, 'Ben');
+    await befriend(a, b);
+    await b.sendText(a.uid, 'Before');
+    await eventually(() async => (await texts(a, b.uid)).contains('Before'), 'arrives');
+    own.freeze(true);
+    addTearDown(() => own.freeze(false));
+    await a.sendText(b.uid, 'One');
+    await Future<void>.delayed(const Duration(milliseconds: 200)); // On its way now.
+    final w = Stopwatch()..start();
+    await a.sendText(b.uid, 'Two');
+    await a.markRead(b.uid);
+    // Called off while it is on its way, or while it waits.
+    final gone = await a.sendText(b.uid, 'Three');
+    await a.deleteForEveryone(gone);
+    expect(w.elapsedMilliseconds, lessThan(1500));
+    own.freeze(false);
+    await eventually(() async => (await texts(b, a.uid)).contains('Two'), 'all', seconds: 30);
+    await eventually(() async => await a.db.one('SELECT 1 AS x FROM jobs') == null, 'nothing left', seconds: 30);
+    expect(await texts(b, a.uid), ['Before', 'One', 'Two']);
+  });
+
+  test('much that arrives at once is stored for good before the server forgets it', () async {
+    final own = await TestServer.start(), file = File('${own.dir.path}/client.db');
+    addTearDown(own.stop);
+    final db = Db(NativeDatabase(file)), a = Engine(db: db, files: MemFiles(), phrase: phrase), b = await join(own, 'Ben');
+    addTearDown(a.close);
+    await a.open();
+    await a.createAccount(displayName: 'Asha', srv: own.uri);
+    await until(() => a.online && a.problem == null, 'online');
+    await eventually(() async => await a.db.get('fallback_at') != null, 'keys');
+    await befriend(a, b);
+    await a.relay!.stop();
+    for (var i = 0; i < 45; i++) {
+      await b.sendText(a.uid, '$i');
+    }
+    await eventually(() async => await b.db.one('SELECT 1 AS x FROM jobs') == null, 'sent', seconds: 30);
+    a.reconnect();
+    await eventually(() async => (await texts(a, b.uid)).length == 45, 'all', seconds: 30);
+    expect(await texts(a, b.uid), [for (var i = 0; i < 45; i++) '$i']);
+    // And from then on every change is safe at once again.
+    await eventually(() async => (await db.one('PRAGMA synchronous'))!.values.single == 2, 'safe');
+    await a.sendText(b.uid, 'Back');
+    await eventually(() async => (await texts(b, a.uid)).contains('Back'), 'answer');
+    await eventually(() async => (await db.one('PRAGMA synchronous'))!.values.single == 2, 'safe');
   });
 }

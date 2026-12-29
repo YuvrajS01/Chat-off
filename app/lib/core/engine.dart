@@ -32,11 +32,17 @@ abstract class FileStore {
 /// Runs async sections one at a time. Ratchet state must never fork.
 class Lock {
   Future<void> _tail = Future.value();
+  int _in = 0;
+  bool get busy => _in > 0;
   Future<T> run<T>(Future<T> Function() f) {
     final done = Completer<void>();
     final prev = _tail;
     _tail = done.future;
-    return prev.then((_) => f()).whenComplete(done.complete);
+    _in++;
+    return prev.then((_) => f()).whenComplete(() {
+      _in--;
+      done.complete();
+    });
   }
 }
 
@@ -53,6 +59,12 @@ const maxGroup = 50;
 const maxText = 16000;
 const maxAnswer = 1000;
 const _day = 86400000;
+
+/// Sealed messages on their way to the server, and the work they came from.
+typedef _Sent = ({
+  String wake, List<Json> to, List<Json> done, Map<String, String> owner, //
+  Map<int, List<String>> sentTo, Map<int, Set<String>> missed, List<({Json j, String i, String dev, String body})> offers,
+});
 
 class Engine {
   Engine({required this.db, required this.files, required this.phrase, DateTime Function()? clock})
@@ -548,11 +560,13 @@ class Engine {
 
   // ----------------------------------------------------------------- sessions
 
-  Future<void> _saveSession(String dev, vod.Session s) async {
+  /// [known] when it only moved on, and cannot be one too many.
+  Future<void> _saveSession(String dev, vod.Session s, {bool known = false}) async {
     await db.run(
       'INSERT INTO sessions VALUES(?,?,?,?) ON CONFLICT(device,sid) DO UPDATE SET pickle=excluded.pickle,used=excluded.used',
       [dev, s.sessionId, s.toPickleEncrypted(_pickleKey), now],
     );
+    if (known) return;
     await db.run(
       'DELETE FROM sessions WHERE device=?1 AND sid NOT IN (SELECT sid FROM sessions WHERE device=?1 ORDER BY used DESC LIMIT 5)',
       [dev],
@@ -588,7 +602,7 @@ class Engine {
     final n = utf8.encode(plain).length;
     plain += ' ' * ((256 - n % 256) % 256);
     final e = s.encrypt(plain);
-    await _saveSession(id, s);
+    await _saveSession(id, s, known: true);
     final outer = jsonEncode({'u': uid, 'd': device, 'c': _curve, 'y': e.messageType, 'b': e.ciphertext});
     return b64(await Seal.seal(dev['s'] as String, utf8.encode(outer)));
   }
@@ -612,7 +626,7 @@ class Engine {
     try {
       do {
         _pumpAgain = false;
-        while (phase == Phase.ready && await _lock.run(online ? _pumpRelay : _pumpMesh)) {}
+        while (phase == Phase.ready && await (online ? _pumpRelay() : _lock.run(_pumpMesh))) {}
         if (online) await _lock.run(_offerSoon);
       } while (_pumpAgain);
     } catch (e) {
@@ -640,7 +654,18 @@ class Engine {
 
   static const _maxEnvelope = 96 << 10;
 
+  /// Others may go on while we wait for the server, which can take a while. All
+  /// keys used are safely stored before anything leaves.
   Future<bool> _pumpRelay() async {
+    final s = await _lock.run(() => db.swiftly(_sealJobs));
+    if (s == null) return false;
+    final r = s.to.isEmpty ? const <String, dynamic>{} : await relay!.request({'t': 'send', 'to': s.to, if (s.wake != '') 'wake': s.wake});
+    await _lock.run(() => _settle(s, r));
+    _wrote();
+    return true;
+  }
+
+  Future<_Sent?> _sealJobs() async {
     await db.run('DELETE FROM jobs WHERE expires<?', [now]);
     final held = [for (final h in _held.entries) if (h.value.until > now) h.key];
     final jobs = await db.all('SELECT * FROM jobs WHERE uid NOT IN (${_marks(held.length)}) AND device NOT IN (${_marks(held.length)}) ORDER BY id LIMIT 100', [...held, ...held]);
@@ -648,9 +673,9 @@ class Engine {
       if (held.isNotEmpty && await db.one('SELECT 1 AS x FROM jobs LIMIT 1') != null) {
         _pumpIn(Duration(milliseconds: max(1000, _held.values.map((h) => h.until).where((t) => t > now).fold(now + 3600000, min) - now)));
       }
-      return false;
+      return null;
     }
-    final wake = jobs.first['wake'];
+    final wake = jobs.first['wake'] as String;
     final to = <Json>[];
     final done = <Json>[];
     final owner = <String, String>{};
@@ -697,12 +722,17 @@ class Engine {
       }
       done.add(j);
     }
-    var unknown = const <dynamic>[], full = const <dynamic>[];
-    if (to.isNotEmpty) {
-      final r = await relay!.request({'t': 'send', 'to': to, if (wake != '') 'wake': wake});
-      unknown = r['unknown'] as List? ?? const [];
-      full = r['full'] as List? ?? const [];
-    }
+    return (wake: wake, to: to, done: done, owner: owner, sentTo: sentTo, missed: missed, offers: offers);
+  }
+
+  Future<void> _settle(_Sent s, Json r) async {
+    if (phase != Phase.ready) return;
+    final (wake: _, to: _, :done, :owner, :sentTo, :missed, :offers) = s;
+    final unknown = r['unknown'] as List? ?? const [], full = r['full'] as List? ?? const [];
+    // What was called off while it was on its way must not come back.
+    final left = {for (final j in await _in('SELECT id FROM jobs WHERE id IN', [for (final j in done) j['id'] as int])) j['id']};
+    done.removeWhere((j) => !left.contains(j['id']));
+    offers.removeWhere((o) => !left.contains(o.j['id']));
     for (final d in full) {
       _hold(d as String);
       for (final e in sentTo.entries) {
@@ -751,8 +781,6 @@ class Engine {
         }
       }
     });
-    _wrote();
-    return true;
   }
 
   // ------------------------------------------------------------------- nearby
@@ -1330,13 +1358,22 @@ class Engine {
     // Several in one go. Taking turns with what we send ourselves, one by one,
     // made catching up during a call take half a minute.
     for (var i = 0; i < msgs.length; i += 20) {
-      final got = await _lock.run(() async {
-        for (final m in msgs.skip(i).take(20)) {
+      final part = msgs.skip(i).take(20);
+      Future<bool> take() async {
+        for (final m in part) {
           if (await _takeOne(m.body, age: m.age) == _Got.broken) return false;
-          done.add(m.seq);
         }
         return true;
-      });
+      }
+
+      bool got;
+      try {
+        got = await _lock.run(() => part.length > 1 ? db.swiftly(take) : take());
+      } catch (_) {
+        got = false;
+      }
+      // Only what is safely stored, as the server forgets it then.
+      if (got) done.addAll([for (final m in part) m.seq]);
       if (!got) {
         // Our storage is full or damaged. Not acknowledged, so the relay keeps
         // the rest until we come back for it.
@@ -1465,7 +1502,7 @@ class Engine {
     for (final s in await _sessions(dev)) {
       try {
         final p = s.decrypt(messageType: type, ciphertext: ct);
-        await _saveSession(dev, s);
+        await _saveSession(dev, s, known: true);
         return p;
       } catch (_) {
         continue;
@@ -2363,14 +2400,15 @@ class Engine {
   /// one arrives without a notification.
   Future<String> sendText(String chat, String text, {String? reply, String? fx, DateTime? opens, bool quiet = false}) async {
     if (opens != null) return _post(chat, 'text', cleanBody('text', {'text': text.trim(), 'opens': opens.millisecondsSinceEpoch}, maxText)!, reply: reply);
-    final kept = (chat, _cap(text.trim()));
+    // Without anything to wait for it is stored for good just as soon.
+    final kept = (chat, _cap(text.trim())), waits = _lock.busy;
     _unsent.add(kept);
-    unawaited(_saveDrafts().catchError((_) {}));
+    if (waits) unawaited(_saveDrafts().catchError((_) {}));
     try {
       return await _sendText(chat, kept.$2, reply, fx, quiet);
     } finally {
       _unsent.removeWhere((u) => identical(u, kept));
-      unawaited(_saveDrafts().catchError((_) {}));
+      if (waits) unawaited(_saveDrafts().catchError((_) {}));
     }
   }
 
@@ -3153,9 +3191,13 @@ class Engine {
   /// In one [chat], or in all but those in [without].
   Future<List<Msg>> search(String words, {int limit = 20, String? chat, Set<String> without = const {}}) async {
     final like = words.replaceAllMapped(RegExp(r'[\\%_]'), (m) => '\\${m[0]}');
+    // Looks at the message as it is stored first, which is much quicker than
+    // taking each one apart. Only where that says the same.
+    final odd = words.contains(RegExp(r'[\x00-\x1f"\\\x7f]'));
     return [
       for (final r in await db.all(
         "SELECT m.* FROM msgs m LEFT JOIN peers p ON p.uid=m.chat WHERE m.kind IN $_said AND coalesce(p.state,'')<>'blocked' ${chat != null ? 'AND m.chat=?2 ' : without.isEmpty ? '' : 'AND m.chat NOT IN (${[for (var i = 0; i < without.length; i++) '?${i + 2}'].join(',')}) '}"
+        "${odd ? '' : "AND (m.kind IN ('list','costs') OR m.body LIKE ?1 ESCAPE '\\') "}"
         "AND (json_extract(m.body,'\$.text') LIKE ?1 ESCAPE '\\' OR m.kind='plan' AND json_extract(m.body,'\$.place') LIKE ?1 ESCAPE '\\' "
         "OR m.kind='card' AND json_extract(m.body,'\$.name') LIKE ?1 ESCAPE '\\' OR m.kind IN ('list','costs') AND (json_extract(m.body,'\$.items') LIKE ?1 ESCAPE '\\' OR EXISTS(SELECT 1 FROM items i WHERE i.msg=m.id AND i.state<2 AND i.text LIKE ?1 ESCAPE '\\'))) AND (json_extract(m.body,'\$.opens') IS NULL OR json_extract(m.body,'\$.opened')=1) ORDER BY m.ts DESC LIMIT $limit",
         ['%$like%', if (chat != null) chat else ...without],
@@ -3172,7 +3214,6 @@ class Engine {
 
   static List<int> _picks(Json v) => [for (final i in (v['picks'] as String).split(',')) int.parse(i)];
 
-  /// Newest first.
   /// The newest messages after the first [skip], newest first. [had] are those
   /// already read, which saves work.
   Future<List<Msg>> messages(String chat, {int limit = 60, int skip = 0, List<Msg> had = const []}) async {
@@ -3340,7 +3381,7 @@ class Engine {
     }
   }
 
-  Future<List<Json>> _in(String sql, List<String> ids) async => [
+  Future<List<Json>> _in(String sql, List<Object> ids) async => [
     for (var i = 0; i < ids.length; i += 500) ...await db.all('$sql (${_marks(min(500, ids.length - i))})', ids.sublist(i, min(i + 500, ids.length))),
   ];
 
