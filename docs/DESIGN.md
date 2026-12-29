@@ -82,8 +82,8 @@ not cover the page.
   set to another size at once.
 - What can be interrupted goes on from where it is.
 - What is pulled follows the finger, and springs back when let go.
-- Chats, Calls and People fade into each other and stay in place. Whole pages
-  that move, that often, make people dizzy.
+- Changing between Chats, Calls and People is the exception: short and quick, as
+  it happens so often. Sliding and slow fades were tried there and felt bad.
 
 ## Windows
 

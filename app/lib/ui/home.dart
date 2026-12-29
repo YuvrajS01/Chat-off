@@ -35,7 +35,7 @@ class Home extends StatefulWidget {
   State<Home> createState() => HomeState();
 }
 
-class HomeState extends State<Home> {
+class HomeState extends State<Home> with SingleTickerProviderStateMixin {
   static HomeState? current;
   String? _selected, _at;
   int _opened = 0;
@@ -61,6 +61,7 @@ class HomeState extends State<Home> {
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_key);
+    _come.dispose();
     if (current == this) current = null;
     super.dispose();
   }
@@ -82,6 +83,7 @@ class HomeState extends State<Home> {
 
   Place _tab = Place.chats;
   final _seen = {Place.chats};
+  late final _come = AnimationController(vsync: this, duration: const Duration(milliseconds: 200), value: 1);
 
   void show(Place k) {
     // Looking at the list, or leaving it, is having seen what was missed.
@@ -92,22 +94,29 @@ class HomeState extends State<Home> {
       _tab = k;
       _seen.add(k);
     });
+    if (!MediaQuery.disableAnimationsOf(context)) _come.forward(from: 0);
   }
 
   /// The open tab. The others keep their place, and are not built until needed.
-  Widget _pages(bool wide) => Stack(fit: StackFit.expand, children: [
-    for (final k in Place.values)
-      _TabPage(
-        on: k == _tab,
-        child: !_seen.contains(k)
-            ? const SizedBox.shrink()
-            : switch (k) {
-                Place.chats => ChatList(selected: wide ? _selected : null, wide: wide),
-                Place.calls => CallsPage(wide: wide),
-                Place.people => PeoplePage(wide: wide, selected: wide ? _selected : null),
-              },
-      ),
-  ]);
+  Widget _pages(bool wide) => FadeTransition(
+        opacity: CurvedAnimation(parent: _come, curve: Curves.easeOut),
+        child: SlideTransition(
+          position: Tween(begin: const Offset(0, .012), end: Offset.zero).animate(CurvedAnimation(parent: _come, curve: Curves.easeOutCubic)),
+          child: IndexedStack(index: _tab.index, sizing: StackFit.expand, children: [
+            for (final k in Place.values)
+              !_seen.contains(k)
+                  ? const SizedBox.shrink()
+                  : TickerMode(
+                      enabled: k == _tab,
+                      child: switch (k) {
+                        Place.chats => ChatList(selected: wide ? _selected : null, wide: wide),
+                        Place.calls => CallsPage(wide: wide),
+                        Place.people => PeoplePage(wide: wide, selected: wide ? _selected : null),
+                      },
+                    ),
+          ]),
+        ),
+      );
 
   Widget _main() {
     final (tip, icon, go_) = switch (_tab) {
@@ -171,8 +180,8 @@ class HomeState extends State<Home> {
         child: Scaffold(
           extendBody: true, body: SafeArea(top: false, bottom: false, child: _pages(false)),
           floatingActionButton: AnimatedSwitcher(
-            duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : swift, switchInCurve: glide, //
-            transitionBuilder: (w, a) => FadeTransition(opacity: a, child: w),
+            duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 200), switchInCurve: Curves.easeOutBack, //
+            transitionBuilder: (w, a) => ScaleTransition(scale: a, child: w),
             child: _main(),
           ),
           bottomNavigationBar: _Tabs(_tab, show),
@@ -259,52 +268,6 @@ Future<void> openCommands(BuildContext c, {Chat? within}) async {
     pageBuilder: (_, _, _) => _Commands(all, within: within),
   );
   if (c.mounted) pick?.run();
-}
-
-/// One of the tabs. They fade into each other and stay where they are: whole
-/// pages that move, this often, make people dizzy.
-class _TabPage extends StatefulWidget {
-  const _TabPage({required this.on, required this.child});
-  final bool on;
-  final Widget child;
-  @override
-  State<_TabPage> createState() => _TabState();
-}
-
-class _TabState extends State<_TabPage> with SingleTickerProviderStateMixin {
-  late final _a = AnimationController(vsync: this, duration: swift, value: widget.on ? 1 : 0);
-  late final _shown = _a.drive(CurveTween(curve: glide));
-
-  @override
-  void didUpdateWidget(_TabPage old) {
-    super.didUpdateWidget(old);
-    if (widget.on == old.on) return;
-    if (MediaQuery.disableAnimationsOf(context)) {
-      _a.value = widget.on ? 1 : 0;
-    } else {
-      unawaited(widget.on ? _a.forward() : _a.reverse());
-    }
-  }
-
-  @override
-  void dispose() {
-    _a.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final on = widget.on;
-    return AnimatedBuilder(
-      animation: _a,
-      // The others keep their place, and stand still.
-      child: TickerMode(enabled: on, child: ExcludeFocus(excluding: !on, child: ExcludeSemantics(excluding: !on, child: IgnorePointer(ignoring: !on, child: widget.child)))),
-      builder: (_, child) => Offstage(
-        offstage: !on && _a.isDismissed,
-        child: FadeTransition(opacity: _shown, child: child),
-      ),
-    );
-  }
 }
 
 class _Command {
@@ -595,7 +558,7 @@ class _Tabs extends StatelessWidget {
                   // Slides to the open tab.
                   Positioned.fill(
                     child: AnimatedAlign(
-                      alignment: Alignment(now.index - 1.0, 0), duration: still ? Duration.zero : bouncy, curve: springy, //
+                      alignment: Alignment(now.index - 1.0, 0), duration: still ? Duration.zero : const Duration(milliseconds: 280), curve: Curves.easeOutCubic, //
                       child: FractionallySizedBox(
                         widthFactor: 1 / 3, heightFactor: 1,
                         child: DecoratedBox(decoration: BoxDecoration(color: t.signal.withValues(alpha: .13), borderRadius: BorderRadius.circular(full))),
@@ -606,7 +569,7 @@ class _Tabs extends StatelessWidget {
                     first: const (0, 0),
                     query: () async => ((await App.i.engine.chats()).where((k) => k.waiting && !k.muted && !k.archived && k.peer?.state != 'in').length, await App.i.engine.missedCalls()),
                     builder: (c, d) => Row(children: [
-                      for (final k in Place.values) Expanded(child: Squish(to: .93, child: _tab(c, k, switch (k) { Place.chats => d.$1, Place.calls => now == k ? 0 : d.$2, _ => 0 }, t, x))),
+                      for (final k in Place.values) Expanded(child: Squish(to: .93, brisk: true, child: _tab(c, k, switch (k) { Place.chats => d.$1, Place.calls => now == k ? 0 : d.$2, _ => 0 }, t, x))),
                     ]),
                   ),
                 ]),
@@ -631,7 +594,7 @@ class _Tabs extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: s4),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             Stack(clipBehavior: Clip.none, children: [
-              SizedBox(width: s32, height: s24, child: Spring(on: on, from: .55, child: Icon(k.icon, size: i20, color: on ? t.signal : color))),
+              SizedBox(width: s32, height: s24, child: _Pop(on: on, child: Icon(k.icon, size: i20, color: on ? t.signal : color))),
               if (n > 0)
                 Positioned(
                   right: -s8, top: -s8, //
@@ -1208,4 +1171,33 @@ class _Row extends StatelessWidget {
       ),
     )));
   }
+}
+
+/// The icon of a tab as it is opened.
+class _Pop extends StatefulWidget {
+  const _Pop({required this.on, required this.child});
+  final bool on;
+  final Widget child;
+  @override
+  State<_Pop> createState() => _PopState();
+}
+
+class _PopState extends State<_Pop> with SingleTickerProviderStateMixin {
+  late final _a = AnimationController(vsync: this, duration: const Duration(milliseconds: 620), value: 1);
+  late final _size = _a.drive(Tween(begin: .55, end: 1.0).chain(CurveTween(curve: Curves.elasticOut)));
+
+  @override
+  void didUpdateWidget(_Pop old) {
+    super.didUpdateWidget(old);
+    if (widget.on && !old.on && !MediaQuery.disableAnimationsOf(context)) unawaited(_a.forward(from: 0));
+  }
+
+  @override
+  void dispose() {
+    _a.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ScaleTransition(scale: _size, child: widget.child);
 }

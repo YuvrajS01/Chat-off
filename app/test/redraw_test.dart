@@ -105,23 +105,6 @@ void main() {
     expect(find.text('Person 3!!!'), findsOneWidget);
     expect(find.byType(Avatar), findsWidgets);
 
-    // From tab to tab there is always something to see, also when the finger
-    // changes its mind, and in the end just the open one is left.
-    final home = tester.state<HomeState>(find.byType(Home));
-    double seen() => tester.widgetList<FadeTransition>(find.byWidgetPredicate((w) => w is FadeTransition && w.child is TickerMode)).fold(0, (s, w) => s + w.opacity.value);
-    int laid() => tester.widgetList<Offstage>(find.byWidgetPredicate((w) => w is Offstage && w.child is FadeTransition)).where((w) => !w.offstage).length;
-    expect((laid(), seen()), (1, 1));
-    for (final to in [Place.calls, Place.people, Place.chats]) {
-      home.show(to);
-      for (var i = 0; i < 6; i++) {
-        await tester.pump(const Duration(milliseconds: 8));
-        expect(seen(), greaterThan(.4), reason: 'an empty page on the way to $to');
-      }
-    }
-    await settle(12);
-    expect((laid(), seen()), (1, 1));
-    expect(find.text('Person 3!!!'), findsOneWidget);
-
     await tester.pumpWidget(app(ChatScreen(b.uid)));
     await settle();
     final chat = await built(nothing);
