@@ -1343,14 +1343,9 @@ class Bubble extends StatelessWidget {
     body = Cheer(reacts: m.reacts, arriving: large && fresh ? m.text.trim().characters.first : null, child: body);
     if (wide && !deleted) body = _Hover(mine: mine, onReply: onReply, onMenu: onMenu, child: body);
 
-    return Dismissible(
-      key: ValueKey('s${m.id}'),
-      direction: deleted || wide ? DismissDirection.none : DismissDirection.startToEnd,
-      dismissThresholds: const {DismissDirection.startToEnd: .15},
-      confirmDismiss: (_) async {
-        onReply();
-        return false;
-      },
+    return Swipe(
+      key: ValueKey('s${m.id}'), far: .15, //
+      onRight: deleted || wide ? null : onReply,
       background: Align(alignment: Alignment.centerLeft, child: Icon(LucideIcons.reply, size: i20, color: t.quiet)),
       // One item per message, or a screen reader joins neighbours together. It
       // opens the menu with an ordinary press there: holding is not always possible.

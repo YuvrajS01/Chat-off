@@ -1029,18 +1029,17 @@ class _Swipe extends StatelessWidget {
       decoration: BoxDecoration(color: Color.alphaBlend(t.ink.withValues(alpha: .1), t.paper), borderRadius: BorderRadius.circular(r8)),
       child: Column(mainAxisSize: MainAxisSize.min, children: [Icon(i, size: i20, color: t.ink), const SizedBox(height: s4), Text(s, style: x.labelSmall!.copyWith(color: t.ink))]),
     );
-    return Dismissible(
-      key: ValueKey('w${c.id}'),
-      direction: c.archived ? DismissDirection.endToStart : DismissDirection.horizontal,
-      dismissThresholds: const {DismissDirection.startToEnd: .22, DismissDirection.endToStart: .22},
+    void act(Future<void> f) {
+      unawaited(HapticFeedback.selectionClick());
+      unawaited(f);
+    }
+
+    return Swipe(
+      key: ValueKey('w${c.id}'), far: .22, //
+      onRight: c.archived ? null : () => act(attempt(context, () => read ? e.markRead(c.id) : e.setPinned(c.id, !c.pinned))),
+      onLeft: () => act(_archive(context, c)),
       background: read ? under(LucideIcons.checkCheck, 'Read', left: true) : under(c.pinned ? LucideIcons.pinOff : LucideIcons.pin, c.pinned ? 'Unpin' : 'Pin', left: true),
       secondaryBackground: under(c.archived ? LucideIcons.archiveRestore : LucideIcons.archive, c.archived ? 'Move back' : 'Archive', left: false),
-      // The list itself says what happened, so the row always slides back.
-      confirmDismiss: (d) async {
-        unawaited(HapticFeedback.selectionClick());
-        await (d == DismissDirection.endToStart ? _archive(context, c) : attempt(context, () => read ? e.markRead(c.id) : e.setPinned(c.id, !c.pinned)));
-        return false;
-      },
       // Solid, or what lies under it would show through.
       child: ColoredBox(color: t.paper, child: child),
     );

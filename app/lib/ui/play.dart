@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
-import 'package:flutter/gestures.dart' show PointerDeviceKind;
+import 'package:flutter/gestures.dart' show PointerDeviceKind, VelocityTracker, kTouchSlop;
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:material_ui/material_ui.dart';
 
@@ -471,6 +471,63 @@ class _SpringState extends State<Spring> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) => ScaleTransition(scale: _size, child: widget.child);
+}
+
+/// Can be swiped aside to do something, which happens the moment it is let go.
+class Swipe extends StatefulWidget {
+  const Swipe({required Key super.key, this.onRight, this.onLeft, required this.far, this.background, this.secondaryBackground, required this.child});
+  final VoidCallback? onRight, onLeft;
+
+  /// How much of its width is far enough.
+  final double far;
+  final Widget? background, secondaryBackground;
+  final Widget child;
+  @override
+  State<Swipe> createState() => _SwipeState();
+}
+
+class _SwipeState extends State<Swipe> {
+  double _at = 0;
+  Offset? _from;
+  VelocityTracker? _speed;
+
+  void _up(PointerUpEvent e) {
+    final from = _from, v = _speed?.getVelocity().pixelsPerSecond ?? Offset.zero;
+    _from = _speed = null;
+    if (from == null) return;
+    // It may still be on its way back from the last time.
+    final by = e.position - from, right = by.dx > 0;
+    if (by.dx.abs() < kTouchSlop || _at == 0) return;
+    final flung = v.dx.abs() > 700 && v.dx.abs() > v.dy.abs() && v.dx > 0 == right;
+    if (_at > widget.far ? v.dx.abs() < 700 || flung : flung) (right ? widget.onRight : widget.onLeft)?.call();
+  }
+
+  @override
+  Widget build(BuildContext context) => Listener(
+    onPointerDown: (e) {
+      if (_from != null) return; // A second finger.
+      _from = e.position;
+      _speed = VelocityTracker.withKind(e.kind)..addPosition(e.timeStamp, e.position);
+    },
+    onPointerMove: (e) => _speed?.addPosition(e.timeStamp, e.position),
+    onPointerCancel: (_) => _from = _speed = null,
+    onPointerUp: _up,
+    child: Dismissible(
+      key: ValueKey(('swipe', widget.key)),
+      direction: switch ((widget.onRight != null, widget.onLeft != null)) {
+        (true, true) => DismissDirection.horizontal,
+        (true, false) => DismissDirection.startToEnd,
+        (false, true) => DismissDirection.endToStart,
+        _ => DismissDirection.none,
+      },
+      // Out of reach, so that it always goes straight back.
+      dismissThresholds: const {DismissDirection.startToEnd: 1, DismissDirection.endToStart: 1},
+      movementDuration: const Duration(milliseconds: 500), // For the whole width. It is never that far.
+      onUpdate: (d) => _at = d.progress,
+      background: widget.background, secondaryBackground: widget.secondaryBackground, //
+      child: widget.child,
+    ),
+  );
 }
 
 /// Poking what is inside makes it jump, and startles a drawn face.

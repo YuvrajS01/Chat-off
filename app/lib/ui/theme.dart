@@ -114,6 +114,13 @@ class Tone extends ThemeExtension<Tone> {
   }
 }
 
+/// Android's own way from page to page, in little more than half the time.
+class _Quick extends PredictiveBackPageTransitionsBuilder {
+  const _Quick();
+  @override
+  Duration get transitionDuration => const Duration(milliseconds: 250);
+}
+
 class _Fade extends PageTransitionsBuilder {
   const _Fade();
   @override
@@ -187,7 +194,7 @@ ThemeData _theme(Brightness b, Accent accent, bool strong, bool clear, bool dens
     fontFamily: 'Geist', textTheme: text, extensions: [t], splashFactory: NoSplash.splashFactory,
     highlightColor: t.fill, hoverColor: t.ink.withValues(alpha: .045), focusColor: t.signal.withValues(alpha: .16),
     pageTransitionsTheme: const PageTransitionsTheme(builders: {
-      TargetPlatform.android: PredictiveBackPageTransitionsBuilder(), //
+      TargetPlatform.android: _Quick(), //
       TargetPlatform.linux: _Fade(), TargetPlatform.macOS: _Fade(), TargetPlatform.windows: _Fade(),
     }),
     actionIconTheme: ActionIconThemeData(backButtonIconBuilder: (_) => const Icon(LucideIcons.arrowLeft, size: i20)),
