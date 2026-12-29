@@ -128,11 +128,29 @@ void main() {
     expect(find.text('After'), findsOneWidget);
     expect(find.text('👍'), findsWidgets);
 
+    // Back to the very first message, page by page, and nothing twice.
+    final view = find.descendant(of: find.byType(ChatScreen), matching: find.byType(Scrollable)).first;
+    final old = find.textContaining('message 0 ');
+    for (var i = 0; i < 60 && old.evaluate().isEmpty; i++) {
+      await tester.drag(view, const Offset(0, 2500), warnIfMissed: false);
+      await settle(2);
+    }
+    expect(old, findsOneWidget);
+    // What changes that far back is noticed as well.
+    await go(() => a.react('m0', '🎉'));
+    await settle();
+    expect(find.text('🎉'), findsWidgets);
+    // And once at the end again, so is what is new there.
+    tester.state<ScrollableState>(view).position.jumpTo(0);
+    await settle();
+    await go(() => b.sendText(a.uid, 'Fresh from Ben'));
+    await go(() => eventually(() async => (await a.messages(b.uid, limit: 1)).first.text == 'Fresh from Ben', 'news'));
+    await settle(12);
+    expect(find.text('Fresh from Ben'), findsOneWidget);
+
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 6));
-    await tester.runAsync(() async {
-      await a.close();
-      await b.close();
-    });
+    await go(a.close);
+    await go(b.close);
   });
 }

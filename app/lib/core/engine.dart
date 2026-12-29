@@ -3173,8 +3173,11 @@ class Engine {
   static List<int> _picks(Json v) => [for (final i in (v['picks'] as String).split(',')) int.parse(i)];
 
   /// Newest first.
-  Future<List<Msg>> messages(String chat, {int limit = 60}) async {
-    final rows = await db.all('SELECT * FROM msgs WHERE chat=? ORDER BY ts DESC, rowid DESC LIMIT ?', [chat, limit]);
+  /// The newest messages after the first [skip], newest first. [had] are those
+  /// already read, which saves work.
+  Future<List<Msg>> messages(String chat, {int limit = 60, int skip = 0, List<Msg> had = const []}) async {
+    final rows = await db.all('SELECT * FROM msgs WHERE chat=? ORDER BY ts DESC, rowid DESC LIMIT ? OFFSET ?', [chat, limit, skip]);
+    final old = {for (final m in had) m.id: m};
     // By id, or a long history would be read in full for each redraw.
     final rs = <String, Map<String, String>>{};
     for (final r in await _in('SELECT * FROM reacts WHERE msg IN', [for (final r in rows) r['id'] as String])) {
@@ -3192,7 +3195,7 @@ class Engine {
     for (final c in await _in('SELECT * FROM items WHERE msg IN', [for (final r in rows) if (_listed.contains(r['kind'])) r['id'] as String])) {
       (items[c['msg'] as String] ??= []).add(c);
     }
-    return [for (final r in rows) Msg(r, reacts: rs[r['id']] ?? const {}, votes: vs[r['id']] ?? const {}, given: _given(said[r['id']] ?? const []), changes: items[r['id']] ?? const [])];
+    return [for (final r in rows) Msg(r, was: old[r['id']], reacts: rs[r['id']] ?? const {}, votes: vs[r['id']] ?? const {}, given: _given(said[r['id']] ?? const []), changes: items[r['id']] ?? const [])];
   }
 
   /// Photos and files in a chat, newest first.

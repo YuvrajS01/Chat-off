@@ -59,12 +59,21 @@ export 'home.dart' show openChat;
 /// All that a chat's page shows.
 typedef _Page = (Chat?, List<Msg>, Peer?, Map<String, String>, Map<String, Msg>, Msg?);
 
-Future<_Page> _look(String id, int limit) async {
+Future<_Page> _look(String id, int limit, {List<Msg> had = const []}) async {
   final e = App.i.engine, k = await e.chat(id), p = k?.peer;
-  final msgs = await e.messages(id, limit: limit);
+  final msgs = await e.messages(id, limit: limit, had: had);
   // Read together here, so that messages need no queries of their own.
   final names = k == null ? const <String, String>{} : await e.namesIn(k, msgs);
   return (k, msgs, p == null ? null : await e.namesake(p.uid, p.label), names, await e.quotes(msgs), k?.top == null ? null : await e.message(k!.top!));
+}
+
+/// The same page with older messages below those it has.
+Future<_Page> _further(_Page d, int limit) async {
+  final e = App.i.engine, k = d.$1!, had = d.$2, ids = {for (final m in had) m.id};
+  // Something may have arrived meanwhile and moved the rest. All is read again
+  // then anyway, but nothing may be here twice until it is.
+  final more = [for (final m in await e.messages(k.id, limit: limit - had.length, skip: had.length)) if (!ids.contains(m.id)) m];
+  return (k, [...had, ...more], d.$3, {...d.$4, ...await e.namesIn(k, more)}, {...d.$5, ...await e.quotes(more)}, d.$6);
 }
 
 /// Reads a chat as soon as a finger lands on it, so that its page opens with
@@ -132,6 +141,20 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
   /// the parts of this page are only built again when they look different.
   late Chat _now;
   List<Msg> _all = const [];
+  _Page? _page;
+
+  /// Whether something has changed since [_page] was read.
+  bool _behind = false;
+
+  Future<_Page> _ask() async {
+    final had = _page, n = _limit, further = !_behind && had?.$1 != null && n > had!.$2.length;
+    _behind = false;
+    // Scrolling back only adds to what is here.
+    return _page = further ? await _further(had, n) : await _look(widget.id, n, had: had?.$2 ?? const []);
+  }
+
+  /// Whether the list is on its way to a certain message.
+  bool _finding = false;
   Msg? _reply, _editing;
 
   /// The messages chosen to do something with, or null when not choosing.
@@ -303,6 +326,7 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
       if (_limit < n + 40) _limit = n + 40;
       _target = id;
     });
+    _finding = true;
     var last = -1.0;
     for (var i = 0; i < 400; i++) {
       await Future<void>.delayed(const Duration(milliseconds: 16));
@@ -319,6 +343,7 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
       last = to;
       _scroll.jumpTo(to);
     }
+    _finding = false;
     if (!mounted) return;
     setState(() => _lit = id);
     Timer(const Duration(milliseconds: 1300), () => mounted ? setState(() => _lit = null) : null);
@@ -392,8 +417,13 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     App.i.openChat = widget.id;
     Notices.clear(widget.id);
-    _sub = App.i.engine.changes.listen((_) => _read());
+    // Before the page hears of it, which then asks again.
+    _sub = App.i.engine.changes.listen((_) {
+      _behind = true;
+      _read();
+    });
     _first = _Early.take(widget.id);
+    _page = _first?.$1;
     if (_first case (_, final v)?) {
       _firstNew = v;
       _ready = true;
@@ -409,13 +439,16 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
     _scroll.addListener(() {
       _showDay();
       final up = _scroll.offset > 320;
-      if (up != (_away != null)) setState(() => _away = up ? DateTime.now().millisecondsSinceEpoch : null);
-      if (_scroll.position.extentAfter < 600 && _scroll.position.maxScrollExtent > 0) {
-        final n = _limit;
-        App.i.engine.messages(widget.id, limit: n + 1).then((m) {
-          if (m.length > n && mounted && _limit == n) setState(() => _limit = n + 60);
+      if (up != (_away != null)) {
+        setState(() {
+          _away = up ? DateTime.now().millisecondsSinceEpoch : null;
+          // Back at the newest, there is no need to keep reading the old ones.
+          if (!up && !_finding) _limit = _some;
         });
       }
+      // Fewer than asked for means that these are all.
+      final got = _page?.$2.length ?? 0;
+      if (got >= _limit && _scroll.position.extentAfter < 1500 && _scroll.position.maxScrollExtent > 0) setState(() => _limit = got + 60);
     });
   }
 
@@ -464,7 +497,7 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
       parts: (d) => [d.$1, d.$2, d.$3, d.$4, d.$5, d.$6],
       first: _first?.$1,
       empty: const Scaffold(),
-      query: () => _look(widget.id, _limit),
+      query: _ask,
       builder: (c, d) {
         final (chat, every, twin, names, quotes, top) = d;
         if (chat == null) return const Scaffold();

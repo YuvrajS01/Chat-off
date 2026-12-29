@@ -165,14 +165,16 @@ class Entry {
 }
 
 class Msg extends Held {
-  Msg(Map<String, dynamic> r, {this.reacts = const {}, this.votes = const {}, this.given = const {}, this.changes = const []})
+  /// [was] is the same message as it was read before. Taking it apart again is
+  /// the slowest thing here, and most of the time nothing in it has changed.
+  Msg(Map<String, dynamic> r, {Msg? was, this.reacts = const {}, this.votes = const {}, this.given = const {}, this.changes = const []})
     : id = r['id'] as String,
       chat = r['chat'] as String,
       sender = r['sender'] as String,
       ts = r['ts'] as int,
       kind = r['kind'] as String,
       _raw = r['body'] as String,
-      body = _body(r['body'] as String),
+      body = was != null && was._raw == r['body'] ? was.body : _body(r['body'] as String),
       reply = r['reply'] as String?,
       status = r['status'] as int,
       ttl = r['ttl'] as int,

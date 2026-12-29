@@ -25,7 +25,7 @@ class Agenda extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Live(
     query: () async => (await _ahead(), {for (final k in await App.i.engine.chats()) k.id: k}),
-    parts: (d) => [d.$1, d.$2],
+    parts: (d) => [d.$1.soon, d.$1.lists, d.$2],
     empty: const Panel(title: 'Coming up', children: []),
     builder: (c, d) {
       final (up, chats) = d;
