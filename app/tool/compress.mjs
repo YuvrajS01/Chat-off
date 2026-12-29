@@ -6,9 +6,9 @@ import { brotliCompress, constants as c } from 'node:zlib';
 
 const root = process.argv[2], squeeze = promisify(brotliCompress);
 const files = [];
-for (const d of ['.', 'canvaskit', 'canvaskit/chromium', 'pkg', 'zxing', 'assets/assets/fonts', 'assets/assets']) {
+for (const d of ['.', 'canvaskit', 'canvaskit/chromium', 'pkg', 'zxing', 'assets/assets/fonts', 'assets/assets', 'assets/packages/lucide_icons_flutter/assets']) {
   for (const f of await fs.readdir(`${root}/${d}`).catch(() => [])) {
-    if (/\.(js|wasm|ttf|txt)$/.test(f) && !/skwasm|wimp/.test(f)) files.push(`${root}/${d}/${f}`);
+    if (/\.(js|wasm|ttf|otf|txt)$/.test(f) && !/skwasm|wimp/.test(f)) files.push(`${root}/${d}/${f}`);
   }
 }
 await Promise.all(files.map(async f => {

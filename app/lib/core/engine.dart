@@ -200,10 +200,11 @@ class Engine {
     final id = await db.getJson('device');
     if (id.isEmpty) return _setPhase(Phase.fresh);
     await _loadDevice(id);
-    uid = await db.get('uid') ?? '';
-    name = await db.get('name') ?? '';
-    server = Uri.parse(await db.get('server') ?? '$server');
-    final e = await db.get('entropy');
+    final has = await db.under(const ['uid', 'name', 'server', 'entropy', 'share_net', 'drafts']);
+    uid = has['uid'] ?? '';
+    name = has['name'] ?? '';
+    server = Uri.parse(has['server'] ?? '$server');
+    final e = has['entropy'];
     _entropy = e == null ? null : unb64(e);
     if (uid.isEmpty) {
       // Linking was interrupted: start clean.
@@ -211,8 +212,8 @@ class Engine {
       return _setPhase(Phase.fresh);
     }
     await _loadPhotos();
-    sharing = await db.get('share_net') == null;
-    _drafts.addAll((await db.getJson('drafts')).cast());
+    sharing = has['share_net'] == null;
+    _drafts.addAll((jsonDecode(has['drafts'] ?? '{}') as Json).cast());
     _setPhase(Phase.ready);
     if (connect) _connect();
   }

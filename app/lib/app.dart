@@ -558,9 +558,8 @@ class App with WidgetsBindingObserver {
   static Future<void>? _crypto;
 
   static Future<Engine> makeEngine() async {
-    await (_crypto ??= initCrypto());
-    final words = (await rootBundle.loadString('assets/words.txt')).trim().split('\n');
-    final db = await openDb();
+    // None of these needs another, and each takes a phone a while.
+    final (_, words, db) = await (_crypto ??= initCrypto(), rootBundle.loadString('assets/words.txt').then((s) => s.trim().split('\n')), openDb()).wait;
     return Engine(db: db, files: await openFiles(db), phrase: Phrase(words));
   }
 
@@ -569,7 +568,9 @@ class App with WidgetsBindingObserver {
     final a = i = App._(await makeEngine());
     WidgetsBinding.instance.addObserver(a);
     unawaited(tidy());
-    await Notices.init((chat) => Notices.ringOf(chat) is int ? a._openRing(Notices.ringOf(chat)!) : a.onOpenChat?.call(chat), answer: a._answer);
+    final (_, set) = await (Notices.init((chat) => Notices.ringOf(chat) is int ? a._openRing(Notices.ringOf(chat)!) : a.onOpenChat?.call(chat), answer: a._answer), a.engine.db.under(const [
+      'relay_only', 'theme', 'accent', 'text_size', 'backdrop', 'look:', 'shut:', 'contrast', 'solid', 'still', 'letters', 'lock', 'private_screen', 'mesh', //
+    ])).wait;
     Handover.onDecline = () => a.calls.waiting != null ? a.calls.declineWaiting() : a.calls.decline();
     a._answering = await Notices.launchedToAnswer();
     a.engine.incoming.listen((m) => a._notify(m));
@@ -578,7 +579,7 @@ class App with WidgetsBindingObserver {
       await Notices.missed(a.engine, m.chat, video: m.video);
     });
     a.calls
-      ..relayOnly = await a.engine.db.get('relay_only') != null
+      ..relayOnly = set['relay_only'] != null
       ..onRing = a._ring
       ..onStopRing = a._stopRinging
       ..onWaiting = a._waiting
@@ -634,23 +635,23 @@ class App with WidgetsBindingObserver {
         a._registerPush().catchError((Object e) => debugPrint('push: $e'));
       }
     });
-    a.themeMode.value = ThemeMode.values.asNameMap()[await a.engine.db.get('theme')] ?? ThemeMode.system;
-    a.accent.value = Accent.values.asNameMap()[await a.engine.db.get('accent')] ?? Accent.blue;
-    final size = double.tryParse(await a.engine.db.get('text_size') ?? '');
+    a.themeMode.value = ThemeMode.values.asNameMap()[set['theme']] ?? ThemeMode.system;
+    a.accent.value = Accent.values.asNameMap()[set['accent']] ?? Accent.blue;
+    final size = double.tryParse(set['text_size'] ?? '');
     if (textSizes.contains(size)) a.textSize.value = size!;
-    a.backdrop.value = Backdrop.values.asNameMap()[await a.engine.db.get('backdrop')] ?? Backdrop.doodles;
-    a.looks.value = {for (final r in await a.engine.db.all("SELECT k,v FROM kv WHERE k LIKE 'look:%'")) (r['k'] as String).substring(5): _look(r['v'] as String)};
-    a.shut.value = {for (final r in await a.engine.db.all("SELECT k FROM kv WHERE k LIKE 'shut:%'")) (r['k'] as String).substring(5)};
-    a.contrast.value = await a.engine.db.get('contrast') != null;
-    a.glass.value = await a.engine.db.get('solid') == null;
-    a.still.value = await a.engine.db.get('still') != null;
-    a.faces.value = await a.engine.db.get('letters') == null;
-    a._lock = a.locked.value = isAndroid && await a.engine.db.get('lock') != null;
-    if (await a.engine.db.get('private_screen') != null) a.setPrivateScreen(true);
+    a.backdrop.value = Backdrop.values.asNameMap()[set['backdrop']] ?? Backdrop.doodles;
+    a.looks.value = {for (final e in set.entries) if (e.key.startsWith('look:')) e.key.substring(5): _look(e.value)};
+    a.shut.value = {for (final k in set.keys) if (k.startsWith('shut:')) k.substring(5)};
+    a.contrast.value = set['contrast'] != null;
+    a.glass.value = set['solid'] == null;
+    a.still.value = set['still'] != null;
+    a.faces.value = set['letters'] == null;
+    a._lock = a.locked.value = isAndroid && set['lock'] != null;
+    if (set['private_screen'] != null) a.setPrivateScreen(true);
     await a.engine.open();
     Handover.onAct = (what, chat, text, tapped) => Notices.ringOf(chat) is int ? a._actOnReminder(what, Notices.ringOf(chat)!, tapped) : Notices.act(a.engine, what, chat, text, tapped);
     a._awaitRing().ignore();
-    if (await a.engine.db.get('mesh') != null) unawaited(a.setMesh(true));
+    if (set['mesh'] != null) unawaited(a.setMesh(true));
     return a;
   }
 

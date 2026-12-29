@@ -186,6 +186,11 @@ class Db extends GeneratedDatabase {
 
   Future<String?> get(String k) async => (await one('SELECT v FROM kv WHERE k=?', [k]))?['v'] as String?;
 
+  /// Everything written down under names that begin with one of [starts], at once.
+  Future<Map<String, String>> under(List<String> starts) async => {
+    for (final r in await all("SELECT k,v FROM kv WHERE ${[for (final _ in starts) "k>=? AND k<?||'\u{10ffff}'"].join(' OR ')}", [for (final s in starts) ...[s, s]])) r['k'] as String: r['v'] as String,
+  };
+
   Future<void> set(String k, String? v) => v == null
       ? run('DELETE FROM kv WHERE k=?', [k])
       : run('INSERT INTO kv VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v', [k, v]);
