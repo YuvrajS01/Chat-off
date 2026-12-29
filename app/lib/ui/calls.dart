@@ -74,6 +74,7 @@ class _CallsPageState extends State<CallsPage> {
     return Live(
       empty: TabFrame('Calls', wide: wide),
       query: () async => (await App.i.engine.callLog(), {for (final k in await App.i.engine.chats()) k.id: k}),
+      parts: (d) => [d.$1, d.$2],
       builder: (c, d) {
         final (log, chats) = d;
         final runs = <List<Msg>>[];
@@ -161,6 +162,7 @@ class CallDetails extends StatelessWidget {
   Widget build(BuildContext context) => Live(
     empty: const Scaffold(),
     query: () async => (await App.i.engine.chat(id), await App.i.engine.callLog(chat: id, limit: 100)),
+    parts: (d) => [d.$1, d.$2],
     builder: (c, d) {
       final (chat, log) = d;
       if (chat == null) return const Scaffold();

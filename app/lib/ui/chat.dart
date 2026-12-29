@@ -127,6 +127,11 @@ class _Chat extends StatefulWidget {
 class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
   final _scroll = ScrollController();
   int _limit = _some;
+
+  /// The chat and its messages as they were last read. For what is tapped, as
+  /// the parts of this page are only built again when they look different.
+  late Chat _now;
+  List<Msg> _all = const [];
   Msg? _reply, _editing;
 
   /// The messages chosen to do something with, or null when not choosing.
@@ -453,9 +458,10 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final t = Tone.of(context), x = Theme.of(context).textTheme, wide = isWide(context);
+    final wide = isWide(context);
     return Live(
       id: _limit,
+      parts: (d) => [d.$1, d.$2, d.$3, d.$4, d.$5, d.$6],
       first: _first?.$1,
       empty: const Scaffold(),
       query: () => _look(widget.id, _limit),
@@ -463,6 +469,8 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
         final (chat, every, twin, names, quotes, top) = d;
         if (chat == null) return const Scaffold();
         final (msgs, sets) = _albums(every);
+        _now = chat;
+        _all = msgs;
         _note(msgs);
         // Something chosen may have been deleted meanwhile.
         if (_picked != null && !every.any((m) => _picked!.contains(m.id) && m.kind != 'deleted')) _picked = null;
@@ -488,19 +496,21 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
           itemCount: msgs.length,
           // Keeps a playing voice message going when a new one arrives.
           findChildIndexCallback: (k) => places[(k as ValueKey<String>).value],
-          itemBuilder: (c, i) => _item(c, chat, msgs, sets, names, quotes, i, latest),
+          itemBuilder: (c, i) => _item(chat, msgs, sets, names, quotes, i, latest),
         );
         return PopScope(canPop: _picked == null, onPopInvokedWithResult: (done, _) => done ? null : setState(() => _picked = null), child: BackdropGroup(child: Scaffold(
           // Messages run behind the glass, and behind the keyboard, so the page
           // keeps its size while that opens.
           extendBody: true, extendBodyBehindAppBar: true, resizeToAvoidBottomInset: false,
-          appBar: _picked != null ? _choosing(c, chat, every, names) : glassBar([
+          appBar: _picked != null ? _choosing(c, chat, every, names) : PreferredSize(preferredSize: const Size.fromHeight(60), child: Kept(on: [chat.lasting, usual, names, canCall, wide, msgs.isNotEmpty, App.i.engine.closeBy.contains(chat.id)], builder: (c) {
+            final t = Tone.of(c), x = Theme.of(c).textTheme;
+            return glassBar([
             if (!widget.pane && Navigator.canPop(c)) ...[
               Glass(child: Tool('Back', LucideIcons.arrowLeft, () => Navigator.maybePop(c), size: reach, color: t.ink)),
               const SizedBox(width: s8),
             ],
             Expanded(child: Align(alignment: Alignment.centerLeft, heightFactor: 1, child: SizedBox(height: reach, child: Glass(child: Semantics(container: true, button: true, child: InkWell(
-              onTap: () => widget.pane && (HomeState.current?.toggleInfo() ?? false) ? null : go(c, Details(widget.id, first: chat)),
+              onTap: () => widget.pane && (HomeState.current?.toggleInfo() ?? false) ? null : go(c, Details(widget.id, first: _now)),
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(s4, 0, s16, 0),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -528,14 +538,15 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
                 Tool('Video call', LucideIcons.video, () => ring(c, chat.id, video: true), color: t.ink),
               ],
               if (chat.isNotes) Tool('Call me about something', LucideIcons.phoneIncoming, () => callMe(c, chat.id), color: t.ink),
-              if (wide && msgs.isNotEmpty) Tool('Search this chat', LucideIcons.search, () => openCommands(c, within: chat), color: t.ink),
-              Tool('More', LucideIcons.ellipsisVertical, () => _more(c, chat, msgs), color: t.ink),
+              if (wide && msgs.isNotEmpty) Tool('Search this chat', LucideIcons.search, () => openCommands(c, within: _now), color: t.ink),
+              Tool('More', LucideIcons.ellipsisVertical, () => _more(c, _now, _all), color: t.ink),
             ]),
-          ]),
-          bottomNavigationBar: _AboveKeys(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ]);
+          })),
+          bottomNavigationBar: _AboveKeys(child: Kept(on: [chat.lasting, names, _reply, _editing, _picked != null], builder: (c) => Column(mainAxisSize: MainAxisSize.min, children: [
             _TypingLine(chat, names, margin: _margin(c)),
-            Padding(padding: EdgeInsets.symmetric(horizontal: _margin(c) - s16), child: _resting(_bottom(c, chat, t, x))),
-          ])),
+            Padding(padding: EdgeInsets.symmetric(horizontal: _margin(c) - s16), child: _resting(_bottom(c, chat, Tone.of(c), Theme.of(c).textTheme))),
+          ]))),
           body: SafeArea(
             top: false, bottom: false,
             child: _DropArea(child: Shake(key: _shake, child: ChatBackdrop(chat: chat.id, child: Stack(key: _view, children: [
@@ -709,56 +720,61 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
   static (String, String) _quoted(Map<String, String> names, Msg? q) =>
       q == null ? ('', 'Message not available') : (q.sender == App.i.engine.uid ? 'You' : names[q.sender] ?? '', q.summary);
 
-  Widget _item(BuildContext c, Chat chat, List<Msg> all, Map<String, List<Msg>> sets, Map<String, String> names, Map<String, Msg> quotes, int i, String? latest) {
+  Widget _item(Chat chat, List<Msg> all, Map<String, List<Msg>> sets, Map<String, String> names, Map<String, Msg> quotes, int i, String? latest) {
     final m = all[i], set = sets[m.id] ?? const <Msg>[], photos = m.kind == 'deleted' ? const <Msg>[] : set;
     bool holds(String? id) => id != null && (m.id == id || set.any((p) => p.id == id));
     final answer = m.reply ?? photos.map((p) => p.reply).nonNulls.firstOrNull;
     final older = i + 1 < all.length ? all[i + 1] : null, newer = i > 0 ? all[i - 1] : null;
     final newDay = older == null || dayLabel(older.ts) != dayLabel(m.ts);
     bool joins(Msg? a, Msg b) => a != null && a.sender == b.sender && a.kind != 'info' && b.kind != 'info' && a.kind != 'call' && b.kind != 'call' && (a.ts - b.ts).abs() < 300000;
-    final mine = m.sender == App.i.engine.uid;
+    final mine = m.sender == App.i.engine.uid, firstNew = holds(_firstNew), target = holds(_target), lit = holds(_lit), slides = _fresh.contains(m.id), fresh = slides || _new == m.id;
+    final can = _writable(chat), again = i == 0 && m.kind == 'luck' && can, shows = mine && m.id == latest;
+    final first = newDay || !joins(older, m), last = !joins(newer, m) || (newer != null && dayLabel(newer.ts) != dayLabel(m.ts));
+    final quote = answer == null ? null : _quoted(names, quotes[answer]), chosen = _picked == null ? null : [for (final p in photos.isEmpty ? [m] : photos) _picked!.contains(p.id)];
+    return Kept(key: ValueKey(_keyOf(m, sets)), on: [m, set, answer, newDay, firstNew, target, lit, slides, fresh, can, again, shows, first, last, quote, chosen, names, chat.isGroup, chat.isNotes], builder: (c) {
     Widget pickable(Widget w) => _picked == null || m.kind == 'deleted' ? w : _choice(c, m, photos.isEmpty ? [m] : photos, w);
-    return _Enter(key: ValueKey(_keyOf(m, sets)), on: _fresh.contains(m.id), mine: mine, child: _Stamp(m.ts, _built, first: newDay, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+    return _Enter(on: slides, mine: mine, child: _Stamp(m.ts, _built, first: newDay, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (newDay)
         Semantics(
           container: true, button: true, label: '${dayLabel(m.ts)}, go to a day', excludeSemantics: true, onTap: () => _pickDay(m.ts), //
           child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => _pickDay(m.ts), child: _Marker(dayLabel(m.ts))),
         ),
-      if (holds(_firstNew)) _Marker('New messages', color: Tone.of(c).signal),
+      if (firstNew) _Marker('New messages', color: Tone.of(c).signal),
       if (m.kind == 'info' || m.kind == 'call')
         _Line(m)
       else
         AnimatedContainer(
-          key: holds(_target) ? _targetKey : null,
+          key: target ? _targetKey : null,
           duration: const Duration(milliseconds: 260),
-          decoration: BoxDecoration(color: Tone.of(c).signal.withValues(alpha: holds(_lit) ? .13 : 0), borderRadius: BorderRadius.circular(r12)),
+          decoration: BoxDecoration(color: Tone.of(c).signal.withValues(alpha: lit ? .13 : 0), borderRadius: BorderRadius.circular(r12)),
           child: pickable(Bubble(
           m,
           photos: photos,
-          fresh: _fresh.contains(m.id) || _new == m.id,
+          fresh: fresh,
           onEffect: () => _effect(m, asked: true),
-          onAgain: i > 0 || m.kind != 'luck' || !_writable(chat) ? null : () => tryLuck(c, chat, m.luck!, text: m.luck == Luck.ball ? '' : m.text, choices: m.choices),
+          onAgain: !again ? null : () => tryLuck(c, _now, m.luck!, text: m.luck == Luck.ball ? '' : m.text, choices: m.choices),
           gone: m.kind == 'deleted' ? max(1, set.length) : 0,
           names: names,
-          canVote: _writable(chat),
+          canVote: can,
           mine: mine,
-          first: newDay || !joins(older, m),
-          last: !joins(newer, m) || (newer != null && dayLabel(newer.ts) != dayLabel(m.ts)),
+          first: first,
+          last: last,
           group: chat.isGroup,
           notes: chat.isNotes,
           who: chat.isGroup ? names[m.sender] ?? '' : '',
-          quote: answer == null ? null : _quoted(names, quotes[answer]),
-          showStatus: mine && m.id == latest,
-          onMenu: () => _menu(c, chat, m, mine, photos: set),
-          onPhotoMenu: (p) => _menu(c, chat, p, mine),
+          quote: quote,
+          showStatus: shows,
+          onMenu: () => _menu(c, _now, m, mine, photos: set),
+          onPhotoMenu: (p) => _menu(c, _now, p, mine),
           onReply: () => setState(() {
             _reply = m;
             _editing = null;
           }),
           onQuote: () => _jump(answer!),
-          onReacts: () => go(c, MessageInfo(m.id, chat)),
+          onReacts: () => go(c, MessageInfo(m.id, _now)),
         ))),
     ])));
+    });
   }
 
   /// With [photos], for all of an album at once.
@@ -985,7 +1001,7 @@ class _DayPill extends StatelessWidget {
 
 /// Lets a new message push the others up instead of jumping in.
 class _Enter extends StatefulWidget {
-  const _Enter({super.key, required this.on, required this.mine, required this.child});
+  const _Enter({required this.on, required this.mine, required this.child});
   final bool on, mine;
   final Widget child;
   @override

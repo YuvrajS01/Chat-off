@@ -6,6 +6,32 @@ import 'games.dart';
 import 'guess.dart';
 import 'marks.dart';
 
+/// Whether two answers from the database say the same, however deep they go.
+bool same(Object? a, Object? b) {
+  if (identical(a, b)) return true;
+  if (a is List && b is List) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!same(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  if (a is Map && b is Map) return a.length == b.length && a.entries.every((e) => b.containsKey(e.key) && same(e.value, b[e.key]));
+  if (a is Set && b is Set) return a.length == b.length && a.containsAll(b);
+  return a == b;
+}
+
+/// Equal when everything it holds is, so that a page need not draw what it
+/// shows already.
+abstract class Held {
+  const Held();
+  List<Object?> get held;
+  @override
+  bool operator ==(Object other) => identical(this, other) || other.runtimeType == runtimeType && same(held, (other as Held).held);
+  @override
+  int get hashCode => held.first.hashCode;
+}
+
 /// What our own chat is called.
 const notesTitle = 'Notes to self';
 
@@ -24,7 +50,7 @@ class About {
 
 enum Phase { loading, fresh, linking, ready, signedOut }
 
-class Peer {
+class Peer extends Held {
   Peer(Map<String, dynamic> r)
     : uid = r['uid'] as String,
       name = r['name'] as String,
@@ -42,6 +68,8 @@ class Peer {
   /// What they say about themselves. Only for people we have added.
   String get about => isContact ? _about.now : '';
   bool get isContact => state == 'contact' || state == 'out';
+  @override
+  List<Object?> get held => [uid, state, name, nick, verified, _about.text, _about.until];
 
   /// Our own chat, for notes.
   bool get isSelf => state == 'self';
@@ -57,15 +85,17 @@ class Peer {
   }
 }
 
-class Member {
+class Member extends Held {
   Member(this.uid, this.name, {this.admin = false});
   factory Member.of(Map j) => Member(j['u'] as String, j['n'] as String? ?? '', admin: j['a'] == 1);
   final String uid, name;
   final bool admin;
+  @override
+  List<Object?> get held => [uid, name, admin];
   Map<String, dynamic> toJson() => {'u': uid, 'n': name, if (admin) 'a': 1};
 }
 
-class GroupState {
+class GroupState extends Held {
   GroupState(this.id, this.name, this.members, this.ver);
   factory GroupState.of(Map j) => GroupState(
     j['id'] as String,
@@ -76,6 +106,8 @@ class GroupState {
   final String id, name;
   final List<Member> members;
   final int ver;
+  @override
+  List<Object?> get held => [id, name, ver, members];
   Map<String, dynamic> toJson() => {
     'id': id, 'name': name, 'ver': ver, 'members': [for (final m in members) m.toJson()], //
   };
@@ -83,7 +115,7 @@ class GroupState {
   bool isAdmin(String uid) => members.any((m) => m.uid == uid && m.admin);
 }
 
-class Chat {
+class Chat extends Held {
   Chat(this.id, this.title, {this.group, this.peer, this.timer = 0, this.last = 0, this.unread = 0, this.muted = false, this.mutedUntil = 0, this.later = false, this.pinned = false, this.archived = false, this.preview, this.by = '', this.top, this.named = false});
   final String id, title;
   final GroupState? group;
@@ -111,6 +143,11 @@ class Chat {
   final String by;
   bool get isGroup => group != null;
   bool get isNotes => peer?.isSelf ?? false;
+
+  /// What stays as it is while messages come and go.
+  List<Object?> get lasting => [id, title, group, peer, timer, muted, mutedUntil, pinned, archived, top];
+  @override
+  List<Object?> get held => [...lasting, last, unread, later, named, by, preview];
 }
 
 /// What people can say to a plan.
@@ -127,13 +164,14 @@ class Entry {
   final bool done;
 }
 
-class Msg {
+class Msg extends Held {
   Msg(Map<String, dynamic> r, {this.reacts = const {}, this.votes = const {}, this.given = const {}, this.changes = const []})
     : id = r['id'] as String,
       chat = r['chat'] as String,
       sender = r['sender'] as String,
       ts = r['ts'] as int,
       kind = r['kind'] as String,
+      _raw = r['body'] as String,
       body = _body(r['body'] as String),
       reply = r['reply'] as String?,
       status = r['status'] as int,
@@ -158,6 +196,9 @@ class Msg {
   final int? expires;
   final bool edited;
   final Map<String, dynamic> body;
+  final String _raw;
+  @override
+  List<Object?> get held => [id, chat, sender, kind, ts, status, ttl, expires, edited, _raw, reply, nearby, passed, starred, reacts, votes, given, changes];
   final String? reply;
   final Map<String, String> reacts; // uid to emoji
   /// Came, or arrived, through phones nearby.

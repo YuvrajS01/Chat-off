@@ -3,7 +3,6 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart' hide Shortcuts;
 import 'package:tacitly/app.dart';
@@ -64,13 +63,6 @@ double light(Color c) {
 double contrast(Color a, Color b) {
   final x = light(a), y = light(b);
   return (max(x, y) + .05) / (min(x, y) + .05);
-}
-
-/// There is no phone here to ring or to notify, so every such request is
-/// answered with nothing, or with no.
-void quietPhone(WidgetTester tester) {
-  tester.binding.defaultBinaryMessenger.allMessagesHandler = (channel, handler, message) => handler?.call(message) ?? Future.value(channel.startsWith('flutter/') ? null : const StandardMethodCodec().encodeSuccessEnvelope(channel == 'tacitly/ring' ? false : null));
-  AndroidFlutterLocalNotificationsPlugin.registerWith();
 }
 
 /// The page of a call, as if one was going on.

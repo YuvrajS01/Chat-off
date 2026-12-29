@@ -1,10 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tacitly/core/crypto.dart';
 import 'package:tacitly/core/db.dart';
@@ -146,4 +147,11 @@ class NoRadio extends MeshTransport {
   Future<void> start() async {}
   @override
   Future<void> stop() async {}
+}
+
+/// There is no phone here to ring or to notify, so every such request is
+/// answered with nothing, or with no.
+void quietPhone(WidgetTester tester) {
+  tester.binding.defaultBinaryMessenger.allMessagesHandler = (channel, handler, message) => handler?.call(message) ?? Future.value(channel.startsWith('flutter/') ? null : const StandardMethodCodec().encodeSuccessEnvelope(channel == 'tacitly/ring' ? false : null));
+  AndroidFlutterLocalNotificationsPlugin.registerWith();
 }

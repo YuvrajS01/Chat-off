@@ -477,7 +477,7 @@ class TabFrame extends StatelessWidget {
         EdgeFade(height: p.bottom + 14, bottom: true, color: wide ? t.side : null),
         Positioned(
           top: p.top + s8, left: side, right: side, height: reach, //
-          child: Row(children: [
+          child: Kept(on: [title, wide, tools.length], builder: (context) => Row(children: [
             Expanded(child: _Thrice(title == 'Chats' ? () => askErase(context) : null, child: Semantics(header: true, child: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.2), style: x.headlineSmall)))),
             if (tools.isNotEmpty) ...[toolGroup(context, tools), const SizedBox(width: s8)],
             Tooltip(
@@ -491,7 +491,7 @@ class TabFrame extends StatelessWidget {
                 ),
               ),
             ),
-          ]),
+          ])),
         ),
       ]),
     );
@@ -632,6 +632,11 @@ class _ChatListState extends State<ChatList> {
   /// The name of the folder being shown, if one is.
   String? _folder;
 
+  Widget _keep(Chat k, String? draft) {
+    final on = k.id == selected, wide = this.wide;
+    return Kept(key: ValueKey(k.id), on: [k, on, wide, draft, App.i.shut.value.contains(k.id)], builder: (_) => _Row(k, selected: on, wide: wide));
+  }
+
   /// Only worth its space once there is something to sort out.
   Widget _filters(BuildContext c, List<Chat> all, List<Folder> own) {
     final n = all.where((k) => k.waiting).length;
@@ -663,7 +668,7 @@ class _ChatListState extends State<ChatList> {
     TabFrame frame({Widget? list, Widget? empty}) => TabFrame(
       'Chats', wide: wide, tools: [if (wide) Tool('New', LucideIcons.squarePen, () => _new(context), color: t.ink)], list: list, empty: empty, //
       above: [
-        Padding(
+        Kept(on: [wide], builder: (context) => Padding(
           padding: EdgeInsets.fromLTRB(margin(context), 0, margin(context), s8),
           child: Semantics(
             button: true, label: 'Search', excludeSemantics: true, onTap: () => openCommands(context), //
@@ -687,7 +692,7 @@ class _ChatListState extends State<ChatList> {
               ),
             ),
           ),
-        ),
+        )),
         const _StatusLine(),
         const _SavePhrase(),
         const _AllowNotices(),
@@ -695,10 +700,14 @@ class _ChatListState extends State<ChatList> {
       ],
     );
     return Live(
-      query: () async => (await App.i.engine.chats(), await App.i.engine.peers('in'), await folders()),
+      query: () async {
+        final all = await App.i.engine.chats();
+        return (all, await App.i.engine.peers('in'), await folders(), {for (final k in all) k.id: App.i.engine.draft(k.id)});
+      },
+      parts: (d) => [d.$1, d.$2, [for (final f in d.$3) [f.name, f.chats]], d.$4],
       empty: frame(),
       builder: (c, d) {
-        final (all, requests, own) = d;
+        final (all, requests, own, drafts) = d;
         final chats = [for (final k in all) if (k.peer?.state != 'in') k];
         if (chats.isEmpty && requests.isEmpty) return frame(empty: const _Empty());
         final here = [for (final k in chats) if (!k.archived) k];
@@ -720,7 +729,7 @@ class _ChatListState extends State<ChatList> {
             i--;
             if (i < requests.length) return _Request(requests[i]);
             i -= requests.length;
-            if (i < shown.length) return _Row(shown[i], key: ValueKey(shown[i].id), selected: shown[i].id == selected, wide: wide);
+            if (i < shown.length) return _keep(shown[i], drafts[shown[i].id]);
             if (shown.isEmpty && (by != _Show.all || folder != null)) {
               return Padding(
                 padding: const EdgeInsets.all(s24),
@@ -1039,7 +1048,7 @@ class _Swipe extends StatelessWidget {
 }
 
 class _Row extends StatelessWidget {
-  const _Row(this.c, {super.key, required this.selected, required this.wide});
+  const _Row(this.c, {required this.selected, required this.wide});
   final Chat c;
   final bool selected, wide;
 

@@ -1,0 +1,138 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
+import 'package:material_ui/material_ui.dart';
+import 'package:tacitly/app.dart';
+import 'package:tacitly/core/engine.dart';
+import 'package:tacitly/ui/chat.dart';
+import 'package:tacitly/ui/home.dart';
+import 'package:tacitly/ui/theme.dart';
+import 'package:tacitly/ui/widgets.dart';
+
+import 'harness.dart';
+
+/// Pages should only build what looks different. These fail when something makes
+/// them start over with every change, which is what made the app slow once.
+void main() {
+  late TestServer server;
+  setUpAll(() async {
+    await initCrypto();
+    server = await TestServer.start();
+  });
+  tearDownAll(() => server.stop());
+
+  testWidgets('pages leave alone what has not changed', (tester) async {
+    late Engine a, b;
+    await tester.runAsync(() async {
+      a = await join(server, 'Asha');
+      b = await join(server, 'Ben');
+      await befriend(a, b);
+      App.around(a);
+      final now = DateTime.now().millisecondsSinceEpoch;
+      await a.db.transaction(() async {
+        for (var i = 0; i < 300; i++) {
+          await a.db.run("INSERT INTO msgs(id,chat,sender,ts,kind,body,status) VALUES(?,?,?,?,'text',?,3)", ['m$i', b.uid, i.isEven ? b.uid : a.uid, now - (300 - i) * 60000, '{"text":"message $i with a few words"}']);
+        }
+        for (var i = 0; i < 40; i++) {
+          await a.db.run("INSERT INTO peers(uid,name,state) VALUES(?,?,'contact')", ['p$i', 'Person $i']);
+          await a.db.run("INSERT INTO chats(id,kind,last) VALUES(?,'dm',?)", ['p$i', now - i * 1000]);
+        }
+      });
+    });
+    addTearDown(tester.view.reset);
+    quietPhone(tester);
+    tester.view
+      ..physicalSize = const Size(360, 780)
+      ..devicePixelRatio = 1;
+
+    Future<void> settle([int n = 6]) async {
+      for (var i = 0; i < n; i++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 30)));
+        await tester.pump(const Duration(milliseconds: 60));
+      }
+    }
+
+    /// Waits for [f] while the pages go on, as they take turns with it.
+    Future<T> go<T>(Future<T> Function() f) async {
+      T? got;
+      var done = false;
+      await tester.runAsync(() async => unawaited(f().then((v) {
+        got = v;
+        done = true;
+      })));
+      for (var i = 0; i < 100 && !done; i++) {
+        await settle(1);
+      }
+      expect(done, isTrue);
+      return got as T;
+    }
+
+    /// How many widgets are built while [f] happens and settles. The time on
+    /// screen may move on to the next minute meanwhile, so the best of three.
+    Future<int> built(Future<void> Function() f) async {
+      var least = 1 << 30;
+      for (var i = 0; i < 3; i++) {
+        var n = 0;
+        debugOnRebuildDirtyWidget = (_, _) => n++;
+        await go(f);
+        await settle();
+        debugOnRebuildDirtyWidget = null;
+        if (n < least) least = n;
+      }
+      return least;
+    }
+
+    Widget app(Widget w) => MaterialApp(key: UniqueKey(), theme: buildTheme(Brightness.light, Accent.blue), home: MediaQuery.withNoTextScaling(child: w));
+    // Tells every page to ask again, though nothing they show is different.
+    Future<void> nothing() => a.setMuted('gone', true);
+
+    await tester.pumpWidget(app(const Home()));
+    await settle();
+    final list = await built(nothing);
+    final row = await built(() async => a.db.run("UPDATE peers SET name=name||'!' WHERE uid='p3'").then((_) => nothing()));
+    expect(find.text('Person 3!!!'), findsOneWidget);
+    expect(find.byType(Avatar), findsWidgets);
+
+    await tester.pumpWidget(app(ChatScreen(b.uid)));
+    await settle();
+    final chat = await built(nothing);
+    final one = await built(() => a.sendText(b.uid, 'One more'));
+    await settle(12); // The last one slides in.
+    expect(find.text('One more'), findsNWidgets(3));
+    printOnFailure('list $list, one row $row, chat $chat, one message $one');
+    expect(list, lessThan(5));
+    expect(chat, lessThan(5));
+    expect(row, lessThan(270));
+    expect(one, lessThan(250));
+
+    // What does not come from the database has to appear all the same.
+    final p = Uint8List.fromList(img.encodeJpg(img.Image(width: 64, height: 64)));
+    expect(find.descendant(of: find.byType(ChatScreen), matching: find.byType(Image)), findsNothing);
+    await go(() => b.setPhoto(b.uid, p));
+    await go(() => eventually(() async => a.photo(b.uid) != null, 'photo'));
+    await settle();
+    expect(find.descendant(of: find.byType(ChatScreen), matching: find.byType(Image)), findsWidgets);
+    await go(() => a.setNick(b.uid, 'Benny'));
+    await settle();
+    expect(find.text('Benny'), findsOneWidget);
+
+    // A reaction and an edit change a message that is there already.
+    final id = await go(() => a.sendText(b.uid, 'Before'));
+    await settle();
+    await go(() => a.edit(id, 'After'));
+    await go(() => a.react(id, '👍'));
+    await settle();
+    expect(find.text('Before'), findsNothing);
+    expect(find.text('After'), findsOneWidget);
+    expect(find.text('👍'), findsWidgets);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 6));
+    await tester.runAsync(() async {
+      await a.close();
+      await b.close();
+    });
+  });
+}

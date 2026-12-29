@@ -153,8 +153,19 @@ class Engine {
 
   Timer? _telling;
 
-  /// At most one event a frame, however many messages arrive at once.
-  void _changed([String chat = '']) {
+  /// Goes up when something changed that pages read from here and not from the
+  /// database, like photos or the connection. They all draw again then.
+  int get drawn => _drawn;
+  int _drawn = 0;
+
+  void _changed() {
+    _drawn++;
+    _wrote();
+  }
+
+  /// Only the database changed. Pages ask again, and draw what is different. At
+  /// most one event a frame, however many messages arrive at once.
+  void _wrote() {
     if (_telling != null || _changes.isClosed) return;
     _telling = Timer(const Duration(milliseconds: 16), () {
       _telling = null;
@@ -167,6 +178,7 @@ class Engine {
 
   void _setPhase(Phase p) {
     phase = p;
+    _drawn++;
     if (!_changes.isClosed) _changes.add('');
   }
 
@@ -739,7 +751,7 @@ class Engine {
         }
       }
     });
-    _changed();
+    _wrote();
     return true;
   }
 
@@ -832,7 +844,7 @@ class Engine {
     await db.run('UPDATE air SET hands=? WHERE pid=?', [n, pid]);
     if (r['msg'] == null) return;
     await db.run('UPDATE msgs SET passed=max(passed,?) WHERE id=? AND sender=?', [n, r['msg'], uid]);
-    _changed();
+    _wrote();
   }).catchError((_) {}));
 
   // ------------------------------------------------------------- who is near
@@ -1119,7 +1131,7 @@ class Engine {
     await files.write(m.id, data);
     _wanted.remove(m.id);
     if (!_arrived.isClosed) _arrived.add(m.id);
-    _changed(m.chat);
+    _changed();
     unawaited(_wantNext());
     return true;
   }
@@ -1515,7 +1527,7 @@ class Engine {
 
     if (self && m['t'] == 'sync') {
       await _applySync(m);
-      return [_changed];
+      return [_wrote];
     }
     if (self && !const {'group', 'resync', 'call'}.contains(m['t'])) return after;
 
@@ -1688,7 +1700,7 @@ class Engine {
         await _resend(from, dev);
         if (state == 'contact') await _givePhoto(from, uid);
     }
-    return after..add(_changed);
+    return after..add(_wrote);
   }
 
   String _cap(Object? s) => cut(s, maxText);
@@ -1999,6 +2011,7 @@ class Engine {
     if (data == null || await db.one('SELECT 1 AS x FROM photos WHERE id=? AND ts>=?', [id, at]) != null) return false;
     await db.run('INSERT OR REPLACE INTO photos VALUES(?,?,?)', [id, data, at]);
     data.isEmpty ? _photos.remove(id) : _photos[id] = data;
+    _drawn++;
     return true;
   }
 
@@ -2041,6 +2054,7 @@ class Engine {
   About _about = About.none;
 
   Future<void> _loadAbout() async {
+    _drawn++;
     try {
       final m = jsonDecode(await db.get('about') ?? '{}') as Map;
       _about = About(cleanLine(m['s'], maxAbout), intIn(m['u'], 0, _farOff));
@@ -2244,6 +2258,7 @@ class Engine {
 
   Future<void> rename(String n) => _act(() async {
     name = _clean(n);
+    _drawn++;
     await db.set('name', name);
     for (final p in await peers('contact')) {
       await _job(p.uid, {'t': 'profile', 'n': name});
@@ -2253,7 +2268,7 @@ class Engine {
 
   Future<void> _act(Future<void> Function() f) async {
     await _lock.run(() => db.transaction(f));
-    _changed();
+    _wrote();
     unawaited(pump());
   }
 
@@ -2272,6 +2287,7 @@ class Engine {
     switch (m['k']) {
       case 'name':
         name = _clean(m['n']);
+        _drawn++;
         await db.set('name', name);
       case 'peer':
         final u = m['u'] as String;
@@ -2587,7 +2603,6 @@ class Engine {
       if (body['up'] == null) await _dispatch(mid);
       await _startTimers([mid]);
     });
-    _changed(chat);
     return mid;
   }
 
@@ -2691,7 +2706,7 @@ class Engine {
       data = await relay!.download(blob, max: intIn(m.body['size'], 0, 100 << 20));
       final plain = FileCipher.decrypt(data, m.body['key'] as Map);
       if (!m.once && await message(m.id) != null) await files.write(m.id, data);
-      _changed(m.chat);
+      _changed();
       return plain;
     }
     return FileCipher.decrypt(data, m.body['key'] as Map);
@@ -2916,12 +2931,12 @@ class Engine {
       await _each('DELETE FROM jobs WHERE msg IN', ids);
       await _each('DELETE FROM air WHERE msg IN', ids);
       await _erase(ids);
-      _changed();
+      _wrote();
     }
     final ripe = [...await _ripe(), ...await _due()];
     if (ripe.isNotEmpty) {
       ripe.forEach(_incoming.add);
-      _changed();
+      _wrote();
     }
     if (now - _pruned > 3600000) {
       _pruned = now;
@@ -3199,7 +3214,7 @@ class Engine {
   Future<void> sawCalls() async {
     if (await missedCalls() == 0) return;
     await db.set('calls_seen', '$now');
-    _changed();
+    _wrote();
   }
 
   /// Takes calls out of the list, and out of the chats they are noted in.
@@ -3225,7 +3240,7 @@ class Engine {
     for (final r in await db.all("SELECT id FROM msgs WHERE chat=? AND kind='file' AND star=0 AND json_extract(body,'\$.up') IS NULL", [chat])) {
       if (sizes.containsKey(r['id'])) await files.delete(r['id'] as String);
     }
-    _changed(chat);
+    _changed();
   }
 
   /// A chat as plain text, to read or keep elsewhere. Messages set to disappear

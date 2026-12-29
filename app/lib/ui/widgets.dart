@@ -7,15 +7,61 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app.dart';
-import '../core/models.dart' show Msg, notesTitle;
+import '../core/models.dart' show Msg, notesTitle, same;
 import '../core/relay.dart';
 import 'play.dart';
 import 'glass.dart';
 import 'theme.dart';
 
-/// Rebuilds from local data whenever the engine reports a change.
+/// What pages show that no query tells them about: photos and settings, and the
+/// time, as in "Today" or "in 5 minutes". Whatever was drawn at another moment
+/// is drawn again with the next change.
+(int, int) _moment() => (App.i.engine.drawn, DateTime.now().millisecondsSinceEpoch ~/ 60000);
+
+/// Keeps what it built for as long as [on] says the same, whoever rebuilds
+/// around it. [on] has to name everything the builder uses that can change.
+class Kept extends StatefulWidget {
+  const Kept({super.key, required this.on, required this.builder});
+  final List<Object?> on;
+  final WidgetBuilder builder;
+  @override
+  State<Kept> createState() => _KeptState();
+}
+
+class _KeptState extends State<Kept> {
+  Widget? _made;
+  (int, int)? _at;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _made = null;
+  }
+
+  @override
+  void didUpdateWidget(Kept old) {
+    super.didUpdateWidget(old);
+    if (_at != _moment() || !same(old.on, widget.on)) _made = null;
+  }
+
+  @override
+  void reassemble() {
+    super.reassemble();
+    _made = null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_made != null) return _made!;
+    _at = _moment();
+    return _made = widget.builder(context);
+  }
+}
+
+/// Asks again whenever the engine reports a change, and rebuilds when the answer
+/// is a different one.
 class Live<T> extends StatefulWidget {
-  const Live({super.key, required this.query, required this.builder, this.id, this.first, this.empty = const SizedBox.shrink()});
+  const Live({super.key, required this.query, required this.builder, this.id, this.first, this.parts, this.empty = const SizedBox.shrink()});
   final Future<T> Function() query;
   final Widget Function(BuildContext, T) builder;
 
@@ -24,6 +70,10 @@ class Live<T> extends StatefulWidget {
 
   /// The answer as far as it is known already, so nothing flickers.
   final T? first;
+
+  /// What an answer consists of, when it is a record with lists in it, which
+  /// are never equal by themselves.
+  final List<Object?> Function(T)? parts;
 
   /// Shown for the moment before the first answer.
   final Widget empty;
@@ -35,6 +85,9 @@ class _LiveState<T> extends State<Live<T>> {
   late T? _data = widget.first;
   late bool _has = widget.first != null;
   bool _busy = false, _again = false;
+  (int, int) _at = _moment();
+
+  bool _shows(T d) => _has && _at == _moment() && (widget.parts == null ? same(_data, d) : same(widget.parts!(_data as T), widget.parts!(d)));
 
   /// Whether something changed while nobody could see this.
   bool _stale = false;
@@ -82,9 +135,11 @@ class _LiveState<T> extends State<Live<T>> {
         _again = false;
         final d = await widget.query();
         if (!mounted) return;
+        if (_shows(d)) continue;
         setState(() {
           _data = d;
           _has = true;
+          _at = _moment();
         });
       } while (_again);
     } catch (e) {
