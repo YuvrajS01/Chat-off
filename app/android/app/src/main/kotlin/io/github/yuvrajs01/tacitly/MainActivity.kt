@@ -106,6 +106,18 @@ class MainActivity : FlutterActivity() {
             tone = t
             t.write(pcm, 0, pcm.size)
             if (loop) t.setLoopPoints(0, pcm.size / 2, -1)
+            else {
+                // Android counts it as playing until told otherwise, and so
+                // believes that a call is still going on.
+                t.notificationMarkerPosition = pcm.size / 2 - 1
+                t.setPlaybackPositionUpdateListener(object : AudioTrack.OnPlaybackPositionUpdateListener {
+                    override fun onMarkerReached(done: AudioTrack) {
+                        if (done === tone) quiet()
+                    }
+
+                    override fun onPeriodicNotification(at: AudioTrack) {}
+                }, Handler(Looper.getMainLooper()))
+            }
             t.play()
         } catch (_: Exception) {
             quiet() // A call without its sounds is still a call.
@@ -257,6 +269,10 @@ class MainActivity : FlutterActivity() {
                 // The call is over, so its small window goes away.
                 "closePip" -> {
                     if (Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode) moveTaskToBack(true)
+                    result.success(null)
+                }
+                "callSoundOver" -> {
+                    com.cloudwebrtc.webrtc.audio.AudioSwitchManager.instance?.stop()
                     result.success(null)
                 }
                 "tone" -> {

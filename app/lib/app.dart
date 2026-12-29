@@ -378,6 +378,11 @@ class App with WidgetsBindingObserver {
       if (loop != null || once != null || _loop != null) playTone(loop ?? once);
       _loop = loop;
     }
+    if (p == CallPhase.idle && _was != CallPhase.idle) {
+      // Once the last sound is through. Calls that nobody answered had no
+      // connection whose end would do this.
+      Timer(const Duration(seconds: 2), () => calls.phase == CallPhase.idle ? unawaited(callSoundOver()) : null);
+    }
     _was = p;
     _there = there;
   }

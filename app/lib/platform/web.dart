@@ -130,6 +130,7 @@ Future<void> setPip({required bool on, required bool leave, required bool muted,
 /// Browsers on phones cannot.
 final canShare = (web.window.navigator as JSObject).getProperty<JSObject?>('mediaDevices'.toJS)?.hasProperty('getDisplayMedia'.toJS).toDart ?? false;
 
+Future<void> callSoundOver() async {}
 Future<void> closePip() async {}
 Future<bool> screenService(bool on) async => true;
 

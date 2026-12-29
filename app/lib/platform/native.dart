@@ -301,6 +301,11 @@ void reloadApp() {}
 /// Whether this device can show its screen to others.
 bool get canShare => Platform.isAndroid;
 
+/// Gives the loudspeaker, the volume keys and the music back to the phone.
+Future<void> callSoundOver() async {
+  if (Platform.isAndroid) await _system.invokeMethod('callSoundOver').catchError((_) {});
+}
+
 Future<void> closePip() async {
   if (Platform.isAndroid) await _system.invokeMethod('closePip').catchError((_) {});
 }

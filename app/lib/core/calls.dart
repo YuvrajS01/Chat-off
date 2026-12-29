@@ -825,7 +825,7 @@ class Calls extends ChangeNotifier {
       if (relayOnly || (stranger && canRelay)) 'iceTransportPolicy': 'relay',
     });
     if (_id != call) {
-      await pc.close(); // The call ended meanwhile.
+      await _letGo(pc); // The call ended meanwhile.
       return null;
     }
     final l = _legs[uid] = _Leg(uid, device, pc, key ?? newId());
@@ -1228,6 +1228,20 @@ class Calls extends ChangeNotifier {
       await l.renderer.dispose();
     } catch (e) {
       debugPrint('close: $e'); // It may not have been ready yet.
+    }
+    await _letGo(l.pc);
+  }
+
+  /// Closing alone keeps it in memory, and keeps the phone in the sound mode of
+  /// a call: that ends with the last connection that is given up for good.
+  static Future<void> _letGo(RTCPeerConnection pc) async {
+    try {
+      await pc.close();
+    } catch (_) {} // It was closed already.
+    try {
+      await pc.dispose();
+    } catch (e) {
+      debugPrint('drop: $e');
     }
   }
 
