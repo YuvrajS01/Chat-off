@@ -22,7 +22,7 @@ class Reveal extends StatefulWidget {
 
 class _RevealState extends State<Reveal> with SingleTickerProviderStateMixin {
   final _key = GlobalKey();
-  late final _a = AnimationController(vsync: this, duration: const Duration(milliseconds: 520));
+  late final _a = AnimationController(vsync: this, duration: const Duration(milliseconds: 480));
   late final _grow = CurvedAnimation(parent: _a, curve: Curves.easeInOutCubic);
   ui.Image? _old;
   Offset _from = Offset.zero;

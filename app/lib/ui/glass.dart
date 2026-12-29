@@ -130,7 +130,7 @@ class Glass extends StatelessWidget {
           // Kept in place when off, so that nothing inside starts over.
           child: TweenAnimationBuilder<double>(
             tween: Tween(end: GlassEase.plain.value ? 1 : 0),
-            duration: MediaQuery.disableAnimationsOf(c) ? Duration.zero : const Duration(milliseconds: 160), // To help a slow device, so soon.
+            duration: MediaQuery.disableAnimationsOf(c) ? Duration.zero : const Duration(milliseconds: 160),
             child: child,
             builder: (_, k, child) {
               final sheer = t.dark ? .66 : .7;
@@ -248,11 +248,8 @@ PreferredSizeWidget glassBar(List<Widget> pieces, {PreferredSizeWidget? below}) 
 
 /// Gives a little under the finger and springs back.
 class Squish extends StatefulWidget {
-  const Squish({super.key, this.to = .85, this.brisk = false, required this.child});
+  const Squish({super.key, this.to = .88, required this.child});
   final double to;
-
-  /// Back at once, for the tabs.
-  final bool brisk;
   final Widget child;
   @override
   State<Squish> createState() => _SquishState();
@@ -266,8 +263,8 @@ class _SquishState extends State<Squish> {
     onPointerDown: (_) => _set(true), onPointerUp: (_) => _set(false), onPointerCancel: (_) => _set(false), //
     child: AnimatedScale(
       scale: _down && !MediaQuery.disableAnimationsOf(context) ? widget.to : 1,
-      duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : Duration(milliseconds: widget.brisk ? (_down ? 90 : 280) : _down ? 200 : bouncy.inMilliseconds),
-      curve: widget.brisk ? (_down ? Curves.easeOut : Curves.easeOutBack) : _down ? glide : lively, child: widget.child, //
+      duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : Duration(milliseconds: _down ? 90 : 280),
+      curve: _down ? Curves.easeOut : Curves.easeOutBack, child: widget.child, //
     ),
   );
 }

@@ -279,8 +279,8 @@ class _RoomPageState extends State<RoomPage> {
             onPointerUp: (_) => _release(),
             onPointerCancel: (_) => _release(),
             child: AnimatedContainer(
-              duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : bouncy,
-              curve: lively,
+              duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 160),
+              curve: Curves.easeOutBack,
               width: talking ? 96 : 84, height: talking ? 96 : 84,
               decoration: BoxDecoration(shape: BoxShape.circle, color: talking ? t.stop : t.ink),
               child: Icon(LucideIcons.mic, size: i32, color: talking ? Colors.white : Theme.of(context).colorScheme.surface),

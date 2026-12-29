@@ -382,23 +382,13 @@ Future<T?> popover<T>(BuildContext c, WidgetBuilder content, {double? width, Edg
   if (!isWide(c)) {
     return showModalBottomSheet<T>(
       context: c, isScrollControlled: true, useSafeArea: true, showDragHandle: false, backgroundColor: Colors.transparent, elevation: 0, //
-      sheetAnimationStyle: AnimationStyle(duration: easy, reverseDuration: const Duration(milliseconds: 340), curve: springy, reverseCurve: glide.flipped),
       builder: (c) => _Sheet(child: content(c)),
     );
   }
   final at = lastPointer - Offset(0, lift);
   return showGeneralDialog<T>(
-    context: c, barrierDismissible: true, barrierLabel: 'Close menu', barrierColor: Colors.transparent, transitionDuration: easy, //
-    // Grows out of the place that was pressed.
-    transitionBuilder: (c, a, _, child) {
-      final room = MediaQuery.sizeOf(c), k = a.drive(CurveTween(curve: glide));
-      return FadeTransition(
-        opacity: k,
-        child: MediaQuery.disableAnimationsOf(c)
-            ? child
-            : ScaleTransition(scale: a.drive(Tween(begin: .88, end: 1.0).chain(CurveTween(curve: springy))), alignment: FractionalOffset(at.dx / max(1, room.width), at.dy / max(1, room.height)), child: child),
-      );
-    },
+    context: c, barrierDismissible: true, barrierLabel: 'Close menu', barrierColor: Colors.transparent, transitionDuration: const Duration(milliseconds: 110), //
+    transitionBuilder: (_, a, _, child) => FadeTransition(opacity: a, child: child),
     pageBuilder: (c, _, _) => CustomSingleChildLayout(
       delegate: _Beside(at),
       child: Material(
@@ -535,12 +525,12 @@ class Pill extends StatelessWidget {
 
 /// Moves to a new size, or takes it at once for those who asked for less motion.
 class Resize extends StatelessWidget {
-  const Resize({super.key, required this.child, this.time = const Duration(milliseconds: 380), this.from = Alignment.topCenter});
+  const Resize({super.key, required this.child, this.time = const Duration(milliseconds: 140), this.from = Alignment.topCenter});
   final Widget child;
   final Duration time;
   final Alignment from;
   @override
-  Widget build(BuildContext context) => MediaQuery.disableAnimationsOf(context) ? child : AnimatedSize(duration: time, curve: glide, alignment: from, child: child);
+  Widget build(BuildContext context) => MediaQuery.disableAnimationsOf(context) ? child : AnimatedSize(duration: time, curve: Curves.easeOutCubic, alignment: from, child: child);
 }
 
 /// A large button with its name under it, for the few main things on a page.
@@ -779,9 +769,7 @@ class _Toast extends StatefulWidget {
 }
 
 class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
-  late final _a = AnimationController(vsync: this, duration: bouncy, reverseDuration: const Duration(milliseconds: 300))..forward();
-  late final _move = _a.drive(CurveTween(curve: lively));
-  late final _shown = _a.drive(CurveTween(curve: glide));
+  late final _a = AnimationController(vsync: this, duration: const Duration(milliseconds: 160))..forward();
   late final Timer _t;
 
   @override
@@ -800,7 +788,7 @@ class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    final t = Tone.of(context), q = MediaQuery.of(context);
+    final t = Tone.of(context), q = MediaQuery.of(context), move = CurvedAnimation(parent: _a, curve: Curves.easeOutCubic);
     final style = Theme.of(context).textTheme.bodyMedium!.copyWith(color: t.paper, fontWeight: FontWeight.w500, decoration: TextDecoration.none);
     return Positioned(
       left: 16, right: 16, bottom: q.viewInsets.bottom + q.padding.bottom + 84, //
@@ -808,9 +796,9 @@ class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
         ignoring: widget.undo == null,
         child: Center(
           child: FadeTransition(
-            opacity: _shown,
+            opacity: _a,
             child: SlideTransition(
-              position: Tween(begin: q.disableAnimations ? Offset.zero : const Offset(0, .35), end: Offset.zero).animate(_move),
+              position: Tween(begin: q.disableAnimations ? Offset.zero : const Offset(0, .35), end: Offset.zero).animate(move),
               child: Semantics(
                 liveRegion: true,
                 child: Container(
@@ -921,7 +909,7 @@ class _WindowRoute<T> extends PopupRoute<T> {
   @override
   String get barrierLabel => 'Close';
   @override
-  Duration get transitionDuration => const Duration(milliseconds: 380);
+  Duration get transitionDuration => const Duration(milliseconds: 150);
 
   static void closeAll(BuildContext c) => Navigator.of(c).popUntil((r) => r is! _WindowRoute);
 
@@ -942,10 +930,10 @@ class _WindowRoute<T> extends PopupRoute<T> {
 
   @override
   Widget buildTransitions(BuildContext c, Animation<double> a, Animation<double> b, Widget child) => FadeTransition(
-    opacity: a.drive(CurveTween(curve: glide)),
+    opacity: a,
     child: inner || MediaQuery.disableAnimationsOf(c)
         ? child
-        : ScaleTransition(scale: a.drive(Tween(begin: .96, end: 1.0).chain(CurveTween(curve: glide))), child: child),
+        : ScaleTransition(scale: Tween(begin: .975, end: 1.0).animate(CurvedAnimation(parent: a, curve: Curves.easeOutCubic)), child: child),
   );
 }
 

@@ -2,10 +2,8 @@ import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'motion.dart';
 import 'tokens.dart';
 
-export 'motion.dart';
 export 'tokens.dart';
 
 /// The colour people pick for their own messages and for buttons. White is
@@ -119,9 +117,9 @@ class Tone extends ThemeExtension<Tone> {
 class _Fade extends PageTransitionsBuilder {
   const _Fade();
   @override
-  Duration get transitionDuration => swift;
+  Duration get transitionDuration => const Duration(milliseconds: 140);
   @override
-  Widget buildTransitions<T>(PageRoute<T> route, BuildContext c, Animation<double> a, Animation<double> b, Widget child) => FadeTransition(opacity: a.drive(CurveTween(curve: glide)), child: child);
+  Widget buildTransitions<T>(PageRoute<T> route, BuildContext c, Animation<double> a, Animation<double> b, Widget child) => FadeTransition(opacity: a, child: child);
 }
 
 /// A field's outline, with a soft ring around it while it has focus.

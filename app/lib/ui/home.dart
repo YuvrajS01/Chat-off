@@ -61,8 +61,8 @@ class HomeState extends State<Home> with SingleTickerProviderStateMixin {
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_key);
-    _come.dispose();
     if (current == this) current = null;
+    _come.dispose();
     super.dispose();
   }
 
@@ -263,8 +263,8 @@ Future<void> openCommands(BuildContext c, {Chat? within}) async {
     _Command('How Tacitly works', () => go(c, const Help()), icon: LucideIcons.circleQuestionMark),
   ];
   final pick = await showGeneralDialog<_Command>(
-    context: c, barrierDismissible: true, barrierLabel: 'Close search', barrierColor: Color(dark ? 0x99000000 : 0x3318191B), transitionDuration: swift, //
-    transitionBuilder: (_, a, _, child) => FadeTransition(opacity: a.drive(CurveTween(curve: glide)), child: child),
+    context: c, barrierDismissible: true, barrierLabel: 'Close search', barrierColor: Color(dark ? 0x99000000 : 0x3318191B), transitionDuration: const Duration(milliseconds: 120), //
+    transitionBuilder: (_, a, _, child) => FadeTransition(opacity: a, child: child),
     pageBuilder: (_, _, _) => _Commands(all, within: within),
   );
   if (c.mounted) pick?.run();
@@ -569,7 +569,7 @@ class _Tabs extends StatelessWidget {
                     first: const (0, 0),
                     query: () async => ((await App.i.engine.chats()).where((k) => k.waiting && !k.muted && !k.archived && k.peer?.state != 'in').length, await App.i.engine.missedCalls()),
                     builder: (c, d) => Row(children: [
-                      for (final k in Place.values) Expanded(child: Squish(to: .93, brisk: true, child: _tab(c, k, switch (k) { Place.chats => d.$1, Place.calls => now == k ? 0 : d.$2, _ => 0 }, t, x))),
+                      for (final k in Place.values) Expanded(child: Squish(to: .93, child: _tab(c, k, switch (k) { Place.chats => d.$1, Place.calls => now == k ? 0 : d.$2, _ => 0 }, t, x))),
                     ]),
                   ),
                 ]),
@@ -594,7 +594,7 @@ class _Tabs extends StatelessWidget {
           padding: const EdgeInsets.symmetric(vertical: s4),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             Stack(clipBehavior: Clip.none, children: [
-              SizedBox(width: s32, height: s24, child: _Pop(on: on, child: Icon(k.icon, size: i20, color: on ? t.signal : color))),
+              SizedBox(width: s32, height: s24, child: Spring(on: on, from: .55, child: Icon(k.icon, size: i20, color: on ? t.signal : color))),
               if (n > 0)
                 Positioned(
                   right: -s8, top: -s8, //
@@ -1029,13 +1029,18 @@ class _Swipe extends StatelessWidget {
       decoration: BoxDecoration(color: Color.alphaBlend(t.ink.withValues(alpha: .1), t.paper), borderRadius: BorderRadius.circular(r8)),
       child: Column(mainAxisSize: MainAxisSize.min, children: [Icon(i, size: i20, color: t.ink), const SizedBox(height: s4), Text(s, style: x.labelSmall!.copyWith(color: t.ink))]),
     );
-    return Pull(
-      key: ValueKey('w${c.id}'), reach: s64, //
-      onRight: c.archived ? null : () => attempt(context, () => read ? e.markRead(c.id) : e.setPinned(c.id, !c.pinned)),
-      onLeft: () => _archive(context, c),
-      under: (_, right, _) => right
-          ? (read ? under(LucideIcons.checkCheck, 'Read', left: true) : under(c.pinned ? LucideIcons.pinOff : LucideIcons.pin, c.pinned ? 'Unpin' : 'Pin', left: true))
-          : under(c.archived ? LucideIcons.archiveRestore : LucideIcons.archive, c.archived ? 'Move back' : 'Archive', left: false),
+    return Dismissible(
+      key: ValueKey('w${c.id}'),
+      direction: c.archived ? DismissDirection.endToStart : DismissDirection.horizontal,
+      dismissThresholds: const {DismissDirection.startToEnd: .22, DismissDirection.endToStart: .22},
+      background: read ? under(LucideIcons.checkCheck, 'Read', left: true) : under(c.pinned ? LucideIcons.pinOff : LucideIcons.pin, c.pinned ? 'Unpin' : 'Pin', left: true),
+      secondaryBackground: under(c.archived ? LucideIcons.archiveRestore : LucideIcons.archive, c.archived ? 'Move back' : 'Archive', left: false),
+      // The list itself says what happened, so the row always slides back.
+      confirmDismiss: (d) async {
+        unawaited(HapticFeedback.selectionClick());
+        await (d == DismissDirection.endToStart ? _archive(context, c) : attempt(context, () => read ? e.markRead(c.id) : e.setPinned(c.id, !c.pinned)));
+        return false;
+      },
       // Solid, or what lies under it would show through.
       child: ColoredBox(color: t.paper, child: child),
     );
@@ -1171,33 +1176,4 @@ class _Row extends StatelessWidget {
       ),
     )));
   }
-}
-
-/// The icon of a tab as it is opened.
-class _Pop extends StatefulWidget {
-  const _Pop({required this.on, required this.child});
-  final bool on;
-  final Widget child;
-  @override
-  State<_Pop> createState() => _PopState();
-}
-
-class _PopState extends State<_Pop> with SingleTickerProviderStateMixin {
-  late final _a = AnimationController(vsync: this, duration: const Duration(milliseconds: 620), value: 1);
-  late final _size = _a.drive(Tween(begin: .55, end: 1.0).chain(CurveTween(curve: Curves.elasticOut)));
-
-  @override
-  void didUpdateWidget(_Pop old) {
-    super.didUpdateWidget(old);
-    if (widget.on && !old.on && !MediaQuery.disableAnimationsOf(context)) unawaited(_a.forward(from: 0));
-  }
-
-  @override
-  void dispose() {
-    _a.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => ScaleTransition(scale: _size, child: widget.child);
 }

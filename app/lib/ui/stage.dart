@@ -330,7 +330,7 @@ class _StageState extends State<Stage> {
       final at = places(room, ids.length);
       _at = {for (final (i, u) in ids.indexed) u: at[i]};
     }
-    final still = MediaQuery.disableAnimationsOf(context), time = still ? Duration.zero : steady;
+    final still = MediaQuery.disableAnimationsOf(context), time = still ? Duration.zero : const Duration(milliseconds: 280);
 
     // In a browser a view stays with the video it began with, so each needs its
     // own key: connections are replaced, and people leave.
@@ -345,7 +345,7 @@ class _StageState extends State<Stage> {
     Widget placed(String u) {
       final held = _held == u, onto = _over == u, box = _at[u]!;
       return AnimatedPositioned.fromRect(
-        key: key(u), rect: held ? box.shift(_by) : box, duration: held ? Duration.zero : time, curve: glide, //
+        key: key(u), rect: held ? box.shift(_by) : box, duration: held ? Duration.zero : time, curve: Curves.easeOutCubic, //
         child: Listener(
           // The wheel of a mouse, for a screen that is hard to read.
           onPointerSignal: (e) {
@@ -356,7 +356,7 @@ class _StageState extends State<Stage> {
             onScaleUpdate: (d) => _move(u, d),
             onScaleEnd: (_) => _drop(big),
             child: AnimatedScale(
-              scale: held ? .94 : 1, duration: time, curve: lively, //
+              scale: held ? .94 : 1, duration: time, curve: Curves.easeOutBack, //
               child: Stack(fit: StackFit.expand, children: [
                 picture(u),
                 if (onto) DecoratedBox(decoration: BoxDecoration(borderRadius: BorderRadius.circular(r20), border: Border.all(color: Colors.white, width: 3))),
@@ -472,7 +472,7 @@ class _CornerState extends State<Corner> {
     return Stack(clipBehavior: Clip.none, children: [
       AnimatedPositioned(
         left: at.dx, top: at.dy, width: size.width, height: size.height, //
-        duration: _held != null || MediaQuery.disableAnimationsOf(context) ? Duration.zero : bouncy, curve: springy,
+        duration: _held != null || MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 220), curve: Curves.easeOutCubic,
         child: Semantics(container: true, button: widget.onTap != null, label: widget.onTap == null ? null : widget.label, onTap: widget.onTap, child: GestureDetector(
           excludeFromSemantics: true, onTap: widget.onTap, //
           onPanStart: (_) => setState(() => _held = at),

@@ -71,20 +71,6 @@ not cover the page.
 - Icons: 12, 16, 20, 24, 32.
 - Avatars: multiples of 4.
 
-## Motion
-
-- The smaller it is, the more it may bounce. Buttons, icons, reactions and new
-  messages are `lively`, menus and notes `springy`, and pages only `glide`. The
-  curves and their times are in `lib/ui/motion.dart`.
-- Smooth comes before quick: most movements take about half a second. None has
-  to be waited for, everything can be tapped while it moves.
-- Nothing jumps, not even at the start: what is already there is pushed, never
-  set to another size at once.
-- What can be interrupted goes on from where it is.
-- What is pulled follows the finger, and springs back when let go.
-- Changing between Chats, Calls and People is the exception: short and quick, as
-  it happens so often. Sliding and slow fades were tried there and felt bad.
-
 ## Windows
 
 | Width | What changes |
