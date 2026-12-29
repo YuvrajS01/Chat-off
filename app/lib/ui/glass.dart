@@ -1,9 +1,94 @@
+import 'dart:async';
 import 'dart:ui' as ui;
 
+import 'package:flutter/scheduler.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../app.dart';
 import 'theme.dart';
+
+/// Watches how well this device keeps up while a page scrolls. Where it falls
+/// behind, glass turns plain during scrolling and clear again at rest. Devices
+/// that keep up never see a difference.
+class GlassEase extends StatefulWidget {
+  const GlassEase({super.key, required this.child});
+  final Widget child;
+
+  /// Whether glass is plain right now.
+  static final plain = ValueNotifier(false);
+
+  /// Whether this device was too slow for glass over a moving page.
+  static bool slow = false;
+
+  static const _judged = 40;
+  static int _seen = 0, _late = 0;
+
+  /// Takes in how long one frame took to paint. One slow frame says nothing,
+  /// but half of [_judged] do.
+  static void judge(Duration took, double perSecond) {
+    if (slow) return;
+    _seen++;
+    if (took.inMicroseconds > 1250000 / (perSecond > 0 ? perSecond : 60)) _late++;
+    if (_seen < _judged) return;
+    slow = _late * 2 >= _seen;
+    _seen = _late = 0;
+  }
+
+  @visibleForTesting
+  static void forget() {
+    slow = plain.value = false;
+    _seen = _late = 0;
+  }
+
+  @override
+  State<GlassEase> createState() => _GlassEaseState();
+}
+
+class _GlassEaseState extends State<GlassEase> {
+  Timer? _rest;
+  bool _watching = false;
+
+  void _timed(List<ui.FrameTiming> all) {
+    // Solid bars say nothing about what glass costs.
+    if (!mounted || !Glass.clear(context)) return;
+    final rate = View.of(context).display.refreshRate;
+    for (final f in all) {
+      GlassEase.judge(f.rasterDuration, rate);
+    }
+    if (GlassEase.slow) {
+      _watch(false);
+      if (_rest != null) GlassEase.plain.value = true;
+    }
+  }
+
+  void _watch(bool on) {
+    if (on == _watching) return;
+    _watching = on;
+    on ? SchedulerBinding.instance.addTimingsCallback(_timed) : SchedulerBinding.instance.removeTimingsCallback(_timed);
+  }
+
+  bool _moved(ScrollUpdateNotification n) {
+    _rest?.cancel();
+    _rest = Timer(const Duration(milliseconds: 160), () {
+      _rest = null;
+      _watch(false);
+      GlassEase.plain.value = false;
+    });
+    GlassEase.slow ? GlassEase.plain.value = true : _watch(true);
+    return false;
+  }
+
+  @override
+  void dispose() {
+    _rest?.cancel();
+    _watch(false);
+    GlassEase.plain.value = false;
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => NotificationListener<ScrollUpdateNotification>(onNotification: _moved, child: widget.child);
+}
 
 /// A clear, frosted shape that floats over the page. Several under one
 /// [BackdropGroup] are blurred together, which costs about as much as one.
@@ -23,17 +108,17 @@ class Glass extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: Listenable.merge([App.i.glass, App.i.contrast]),
+    listenable: Listenable.merge([App.i.glass, App.i.contrast, GlassEase.plain]),
     child: Material(type: MaterialType.transparency, child: child),
     builder: (c, child) {
-      final t = Tone.of(c), on = clear(c);
+      final t = Tone.of(c), on = clear(c), blur = on && !GlassEase.plain.value;
       return CustomPaint(
         painter: _Under(radius, t.dark),
         foregroundPainter: _Rim(radius, on: on, dark: t.dark, line: focused ? t.quiet.withValues(alpha: .7) : t.line),
         child: ClipRRect(
           borderRadius: BorderRadius.circular(radius),
           // Kept in place when off, so that nothing inside starts over.
-          child: BackdropFilter.grouped(filter: _blur, enabled: on, child: ColoredBox(color: t.raised.withValues(alpha: on ? (t.dark ? .66 : .7) : 1), child: child)),
+          child: BackdropFilter.grouped(filter: _blur, enabled: blur, child: ColoredBox(color: t.raised.withValues(alpha: blur ? (t.dark ? .66 : .7) : (on ? .96 : 1)), child: child)),
         ),
       );
     },
