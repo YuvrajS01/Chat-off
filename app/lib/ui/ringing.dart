@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/scheduler.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -100,6 +102,48 @@ class CallGlow extends StatelessWidget {
   }
 }
 
+/// Goes from 0 to 1 again and again, no more than about 60 times a second. A
+/// phone rings for a while, and drawing it at the full pace of a fast screen
+/// keeps the processor busy for a difference nobody sees.
+class Unhurried extends ValueNotifier<double> {
+  Unhurried() : super(0);
+
+  /// Longer than one step of a fast screen and shorter than two, so that every
+  /// other step is used and the pace stays even.
+  static const _pause = Duration(milliseconds: 10);
+  Duration? _round, _from;
+  Timer? _next;
+  int? _asked;
+  bool get isRunning => _round != null;
+
+  void repeat(Duration round) {
+    stop();
+    _round = round;
+    _ask();
+  }
+
+  void stop() {
+    _next?.cancel();
+    if (_asked case final id?) SchedulerBinding.instance.cancelFrameCallbackWithId(id);
+    _next = _asked = _round = _from = null;
+  }
+
+  void _ask() => _asked = SchedulerBinding.instance.scheduleFrameCallback(_step);
+
+  void _step(Duration at) {
+    _asked = null;
+    final all = _round!.inMicroseconds, gone = at - (_from ??= at);
+    _next = Timer(_pause, _ask);
+    value = gone.inMicroseconds % all / all;
+  }
+
+  @override
+  void dispose() {
+    stop();
+    super.dispose();
+  }
+}
+
 /// Whoever the call is with, large and alive. It sleeps until their phone rings,
 /// jumps in time with the tune, and is glad when somebody answers.
 class CallFace extends StatefulWidget {
@@ -112,16 +156,15 @@ class CallFace extends StatefulWidget {
   State<CallFace> createState() => _CallFaceState();
 }
 
-class _CallFaceState extends State<CallFace> with SingleTickerProviderStateMixin {
-  late final _a = AnimationController(vsync: this);
+class _CallFaceState extends State<CallFace> {
+  final _a = Unhurried();
   Timer? _startled;
   int _n = 0;
 
   void _run() {
     final b = widget.being;
-    _a.duration = Duration(milliseconds: (b.seconds * 1000).round());
-    if (b.moves && !MediaQuery.disableAnimationsOf(context)) {
-      _a.repeat();
+    if (b.moves && !MediaQuery.disableAnimationsOf(context) && TickerMode.valuesOf(context).enabled) {
+      _a.repeat(Duration(milliseconds: (b.seconds * 1000).round()));
     } else {
       _a
         ..stop()
@@ -132,7 +175,7 @@ class _CallFaceState extends State<CallFace> with SingleTickerProviderStateMixin
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (!_a.isAnimating) _run();
+    if (!_a.isRunning || MediaQuery.disableAnimationsOf(context) || !TickerMode.valuesOf(context).enabled) _run();
   }
 
   @override
@@ -218,7 +261,7 @@ class _CallFaceState extends State<CallFace> with SingleTickerProviderStateMixin
 /// Rings that spread from the face, as sound does.
 class _Waves extends CustomPainter {
   _Waves(this.a, this.being, this.group, this.color) : super(repaint: a);
-  final Animation<double> a;
+  final ValueListenable<double> a;
   final Being being;
   final bool group;
   final Color color;
@@ -271,18 +314,18 @@ class AnswerKeys extends StatefulWidget {
   State<AnswerKeys> createState() => _AnswerKeysState();
 }
 
-class _AnswerKeysState extends State<AnswerKeys> with SingleTickerProviderStateMixin {
-  late final _a = AnimationController(vsync: this, duration: const Duration(milliseconds: 2100));
+class _AnswerKeysState extends State<AnswerKeys> {
+  final _a = Unhurried();
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (MediaQuery.disableAnimationsOf(context)) {
+    if (MediaQuery.disableAnimationsOf(context) || !TickerMode.valuesOf(context).enabled) {
       _a
         ..stop()
         ..value = 0;
-    } else if (!_a.isAnimating) {
-      _a.repeat();
+    } else if (!_a.isRunning) {
+      _a.repeat(const Duration(milliseconds: 2100));
     }
   }
 

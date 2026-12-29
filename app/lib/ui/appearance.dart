@@ -275,7 +275,7 @@ class Appearance extends StatelessWidget {
           ),
         ]),
         Group(title: 'Easier to see', children: [
-          SwitchListTile(secondary: const Icon(LucideIcons.contrast, size: i20), title: const Text('High contrast'), subtitle: const Text('Darker text and clearer lines'), value: a.contrast.value, onChanged: (v) => Reveal.change(() => a.setContrast(v))),
+          SwitchListTile(secondary: const Icon(LucideIcons.contrast, size: i20), title: const Text('High contrast'), subtitle: const Text('Stronger text and clearer lines'), value: a.contrast.value, onChanged: (v) => Reveal.change(() => a.setContrast(v))),
           SwitchListTile(secondary: const Icon(LucideIcons.wind, size: i20), title: const Text('Less motion'), subtitle: const Text('Leaves out animations'), value: a.still.value, onChanged: a.setStill),
         ]),
         Group(title: 'People without a photo', children: [
