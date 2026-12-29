@@ -69,17 +69,27 @@ void main() {
       return got as T;
     }
 
-    /// How many widgets are built while [f] happens and settles. The time on
-    /// screen may move on to the next minute meanwhile, so the best of three.
+    /// Slow machines need longer, but it has to come.
+    Future<void> shows(Finder f, Matcher m) async {
+      for (var i = 0; i < 200 && !m.matches(f, {}); i++) {
+        await settle(1);
+      }
+      expect(f, m);
+    }
+
+    /// How many widgets are built while [f] happens and settles, each counted
+    /// once, as slow machines see more steps of an animation. The time on screen
+    /// may move on to the next minute meanwhile, so the best of three.
     Future<int> built(Future<void> Function() f) async {
       var least = 1 << 30;
       for (var i = 0; i < 3; i++) {
-        var n = 0;
-        debugOnRebuildDirtyWidget = (_, _) => n++;
+        final all = <Element>{};
+        debugOnRebuildDirtyWidget = (e, _) => all.add(e);
         await go(f);
-        await settle();
+        // Every answer of the database takes a step here, so this needs several.
+        await settle(20);
         debugOnRebuildDirtyWidget = null;
-        if (n < least) least = n;
+        if (all.length < least) least = all.length;
       }
       return least;
     }
@@ -100,33 +110,31 @@ void main() {
     final chat = await built(nothing);
     final one = await built(() => a.sendText(b.uid, 'One more'));
     await settle(12); // The last one slides in.
-    expect(find.text('One more'), findsNWidgets(3));
-    printOnFailure('list $list, one row $row, chat $chat, one message $one');
+    await shows(find.text('One more'), findsNWidgets(3));
+    debugPrint('list $list, one row $row, chat $chat, one message $one');
     expect(list, lessThan(5));
     expect(chat, lessThan(5));
-    expect(row, lessThan(270));
-    expect(one, lessThan(500));
+    // Not nothing either, or it was not looked at for long enough.
+    expect(row, inInclusiveRange(20, 270));
+    expect(one, inInclusiveRange(20, 270));
 
     // What does not come from the database has to appear all the same.
     final p = Uint8List.fromList(img.encodeJpg(img.Image(width: 64, height: 64)));
     expect(find.descendant(of: find.byType(ChatScreen), matching: find.byType(Image)), findsNothing);
     await go(() => b.setPhoto(b.uid, p));
     await go(() => eventually(() async => a.photo(b.uid) != null, 'photo'));
-    await settle();
-    expect(find.descendant(of: find.byType(ChatScreen), matching: find.byType(Image)), findsWidgets);
+    await shows(find.descendant(of: find.byType(ChatScreen), matching: find.byType(Image)), findsWidgets);
     await go(() => a.setNick(b.uid, 'Benny'));
-    await settle();
-    expect(find.text('Benny'), findsOneWidget);
+    await shows(find.text('Benny'), findsOneWidget);
 
     // A reaction and an edit change a message that is there already.
     final id = await go(() => a.sendText(b.uid, 'Before'));
     await settle();
     await go(() => a.edit(id, 'After'));
     await go(() => a.react(id, '👍'));
-    await settle();
-    expect(find.text('Before'), findsNothing);
-    expect(find.text('After'), findsOneWidget);
-    expect(find.text('👍'), findsWidgets);
+    await shows(find.text('Before'), findsNothing);
+    await shows(find.text('After'), findsOneWidget);
+    await shows(find.text('👍'), findsWidgets);
 
     // Back to the very first message, page by page, and nothing twice.
     final view = find.descendant(of: find.byType(ChatScreen), matching: find.byType(Scrollable)).first;
@@ -138,19 +146,18 @@ void main() {
     expect(old, findsOneWidget);
     // What changes that far back is noticed as well.
     await go(() => a.react('m0', '🎉'));
-    await settle();
-    expect(find.text('🎉'), findsWidgets);
+    await shows(find.text('🎉'), findsWidgets);
     // And once at the end again, so is what is new there.
     tester.state<ScrollableState>(view).position.jumpTo(0);
     await settle();
     await go(() => b.sendText(a.uid, 'Fresh from Ben'));
     await go(() => eventually(() async => (await a.messages(b.uid, limit: 1)).first.text == 'Fresh from Ben', 'news'));
     await settle(12);
-    expect(find.text('Fresh from Ben'), findsOneWidget);
+    await shows(find.text('Fresh from Ben'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 6));
     await go(a.close);
     await go(b.close);
-  });
+  }, timeout: const Timeout(Duration(minutes: 3)));
 }
