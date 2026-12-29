@@ -3,31 +3,33 @@ import 'dart:math';
 import 'package:flutter/widgets.dart';
 
 /// How things move here. All of it is worked out as springs: they set off
-/// gently, are quick in the middle and come to rest without a visible stop.
+/// gently and come to rest without a visible stop. They take their time, about
+/// half a second: smooth comes before quick. Nothing has to be waited for, as
+/// everything can be tapped while it moves.
 
 /// Something that only shows up or goes away.
-const swift = Duration(milliseconds: 180);
+const swift = Duration(milliseconds: 240);
 
 /// Something that changes its place or its size.
-const steady = Duration(milliseconds: 340);
+const steady = Duration(milliseconds: 480);
 
 /// Menus and sheets, which are `springy`.
-const easy = Duration(milliseconds: 440);
+const easy = Duration(milliseconds: 560);
 
 /// Something that bounces, and needs the time to.
-const bouncy = Duration(milliseconds: 520);
+const bouncy = Duration(milliseconds: 680);
 
 /// Comes to rest exactly where it should. For pages and all that is large.
 const Curve glide = _Glide();
 
 /// Goes a few pixels too far and settles. For menus, notes and messages.
-const Curve springy = _Bounce(.7, 12);
+const Curve springy = _Bounce(.8, 8.5);
 
-/// Bounces like a ball of rubber. For buttons, icons and other small things.
-const Curve lively = _Bounce(.45, 13);
+/// Swings past its place once, softly. For buttons, icons and other small things.
+const Curve lively = _Bounce(.6, 9.5);
 
 /// For what is let go of, and may be caught again on its way.
-final release = SpringDescription.withDampingRatio(mass: 1, stiffness: 340, ratio: .55);
+final release = SpringDescription.withDampingRatio(mass: 1, stiffness: 200, ratio: .7);
 
 Duration timeOf(BuildContext c, Duration d) => MediaQuery.disableAnimationsOf(c) ? Duration.zero : d;
 

@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:tacitly/ui/play.dart';
 import 'package:tacitly/ui/theme.dart';
+import 'package:tacitly/ui/widgets.dart';
 
 const _frame = Duration(microseconds: 8333); // 120 a second
 
@@ -51,6 +52,30 @@ void main() {
     await t.pumpAndSettle();
     expect(size(), 100);
   });
+
+  for (final (name, size) in [('sheet', const Size(400, 800)), ('menu', const Size(1200, 800))]) {
+    testWidgets('a $name can be used before it has come to rest', (t) async {
+      t.view.physicalSize = size;
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      String? got;
+      await t.pumpWidget(MaterialApp(
+        theme: buildTheme(Brightness.light, Accent.values.first),
+        home: Scaffold(body: Builder(builder: (c) => TextButton(
+          onPressed: () => popover<String>(c, (c) => TextButton(onPressed: () => Navigator.pop(c, 'yes'), child: const Text('Choose'))).then((v) => got = v),
+          child: const Text('Open'),
+        ))),
+      ));
+      await t.tap(find.text('Open'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 200));
+      await t.tap(find.text('Choose'));
+      await t.pump();
+      expect(got, 'yes');
+      await t.pumpAndSettle();
+      expect(find.text('Choose'), findsNothing);
+    });
+  }
 
   group('pulling aside', () {
     Future<List<String>> pull(WidgetTester t, double by, {bool left = true, bool still = false, void Function(double)? far}) async {

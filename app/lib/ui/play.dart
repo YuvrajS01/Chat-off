@@ -445,7 +445,7 @@ class Spring extends StatefulWidget {
 }
 
 class _SpringState extends State<Spring> with SingleTickerProviderStateMixin {
-  static final _spring = SpringDescription.withDampingRatio(mass: 1, stiffness: 300, ratio: .36);
+  static final _spring = SpringDescription.withDampingRatio(mass: 1, stiffness: 190, ratio: .5);
   late final _a = AnimationController.unbounded(vsync: this, value: 1);
   bool _begun = false;
 
@@ -454,7 +454,7 @@ class _SpringState extends State<Spring> with SingleTickerProviderStateMixin {
   void _go({bool appears = false}) {
     if (MediaQuery.disableAnimationsOf(context)) return;
     if (appears) _a.value = widget.from;
-    final push = appears ? 0.0 : min(_a.isAnimating ? _a.velocity : 0.0, (widget.from - 1) * 22);
+    final push = appears ? 0.0 : min(_a.isAnimating ? _a.velocity : 0.0, (widget.from - 1) * 15);
     unawaited(_a.animateWith(SpringSimulation(_spring, _a.value, 1, push, snapToEnd: true)));
   }
 

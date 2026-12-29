@@ -382,7 +382,7 @@ Future<T?> popover<T>(BuildContext c, WidgetBuilder content, {double? width, Edg
   if (!isWide(c)) {
     return showModalBottomSheet<T>(
       context: c, isScrollControlled: true, useSafeArea: true, showDragHandle: false, backgroundColor: Colors.transparent, elevation: 0, //
-      sheetAnimationStyle: AnimationStyle(duration: easy, reverseDuration: const Duration(milliseconds: 240), curve: springy, reverseCurve: Curves.easeInOut),
+      sheetAnimationStyle: AnimationStyle(duration: easy, reverseDuration: const Duration(milliseconds: 340), curve: springy, reverseCurve: glide.flipped),
       builder: (c) => _Sheet(child: content(c)),
     );
   }
@@ -535,7 +535,7 @@ class Pill extends StatelessWidget {
 
 /// Moves to a new size, or takes it at once for those who asked for less motion.
 class Resize extends StatelessWidget {
-  const Resize({super.key, required this.child, this.time = const Duration(milliseconds: 260), this.from = Alignment.topCenter});
+  const Resize({super.key, required this.child, this.time = const Duration(milliseconds: 380), this.from = Alignment.topCenter});
   final Widget child;
   final Duration time;
   final Alignment from;
@@ -779,7 +779,7 @@ class _Toast extends StatefulWidget {
 }
 
 class _ToastState extends State<_Toast> with SingleTickerProviderStateMixin {
-  late final _a = AnimationController(vsync: this, duration: bouncy, reverseDuration: const Duration(milliseconds: 220))..forward();
+  late final _a = AnimationController(vsync: this, duration: bouncy, reverseDuration: const Duration(milliseconds: 300))..forward();
   late final _move = _a.drive(CurveTween(curve: lively));
   late final _shown = _a.drive(CurveTween(curve: glide));
   late final Timer _t;
@@ -921,7 +921,7 @@ class _WindowRoute<T> extends PopupRoute<T> {
   @override
   String get barrierLabel => 'Close';
   @override
-  Duration get transitionDuration => const Duration(milliseconds: 240);
+  Duration get transitionDuration => const Duration(milliseconds: 380);
 
   static void closeAll(BuildContext c) => Navigator.of(c).popUntil((r) => r is! _WindowRoute);
 

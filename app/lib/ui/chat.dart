@@ -380,7 +380,7 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
       if (!mounted) return;
       final at = _targetKey.currentContext;
       if (at != null && at.mounted) {
-        await Scrollable.ensureVisible(at, alignment: .5, duration: Duration(milliseconds: i < 2 && !MediaQuery.disableAnimationsOf(context) ? 340 : 0), curve: glide);
+        await Scrollable.ensureVisible(at, alignment: .5, duration: Duration(milliseconds: i < 2 && !MediaQuery.disableAnimationsOf(context) ? 480 : 0), curve: glide);
         break;
       }
       // Rows have different heights, so step through until it is built.
@@ -656,7 +656,7 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
                     child: ValueListenableBuilder(valueListenable: _away, builder: (c, away, _) => _ToLatest(
                       shown: away != null,
                       count: away == null ? 0 : _all.where((m) => m.ts > away && m.sender != App.i.engine.uid && m.kind != 'info').length,
-                      onTap: () => _scroll.offset > 3000 || MediaQuery.disableAnimationsOf(c) ? _scroll.jumpTo(0) : _scroll.animateTo(0, duration: const Duration(milliseconds: 420), curve: glide),
+                      onTap: () => _scroll.offset > 3000 || MediaQuery.disableAnimationsOf(c) ? _scroll.jumpTo(0) : _scroll.animateTo(0, duration: const Duration(milliseconds: 560), curve: glide),
                     )),
                   ),
                 ]);

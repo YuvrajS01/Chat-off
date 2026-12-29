@@ -130,7 +130,7 @@ class Glass extends StatelessWidget {
           // Kept in place when off, so that nothing inside starts over.
           child: TweenAnimationBuilder<double>(
             tween: Tween(end: GlassEase.plain.value ? 1 : 0),
-            duration: MediaQuery.disableAnimationsOf(c) ? Duration.zero : swift,
+            duration: MediaQuery.disableAnimationsOf(c) ? Duration.zero : const Duration(milliseconds: 160), // To help a slow device, so soon.
             child: child,
             builder: (_, k, child) {
               final sheer = t.dark ? .66 : .7;
@@ -263,7 +263,7 @@ class _SquishState extends State<Squish> {
     onPointerDown: (_) => _set(true), onPointerUp: (_) => _set(false), onPointerCancel: (_) => _set(false), //
     child: AnimatedScale(
       scale: _down && !MediaQuery.disableAnimationsOf(context) ? widget.to : 1,
-      duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : _down ? const Duration(milliseconds: 140) : bouncy,
+      duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : _down ? const Duration(milliseconds: 200) : bouncy,
       curve: _down ? glide : lively, child: widget.child, //
     ),
   );
