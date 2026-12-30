@@ -1,7 +1,7 @@
 import 'dart:convert';
 
 /// This version. A test holds it to pubspec.yaml.
-const appVersion = '0.10.1';
+const appVersion = '0.11.0';
 
 /// Where new versions of the Android app come from, for whichever server.
 final releases = Uri.parse('https://github.com/YuvrajS01/tacitly/releases');
