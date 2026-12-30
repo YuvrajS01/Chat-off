@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -46,10 +47,32 @@ void main() {
     }
   }
 
+  /// Waits for [f] with the page still going. What the page began runs on the
+  /// test's own clock, so waiting with that stopped could take forever.
+  Future<T> during<T>(WidgetTester t, Future<T> Function() f) async {
+    T? v;
+    Object? wrong;
+    var done = false;
+    unawaited(() async {
+      try {
+        v = await f();
+      } catch (e) {
+        wrong = e;
+      }
+      done = true;
+    }());
+    for (var i = 0; i < 400 && !done; i++) {
+      await live(t, 1);
+    }
+    if (!done) fail('never finished');
+    if (wrong != null) fail('$wrong');
+    return v as T;
+  }
+
   /// Keeps the page going until [e] has [n] messages.
   Future<void> arrive(WidgetTester t, Engine e, String chat, int n) async {
     for (var i = 0; i < 80; i++) {
-      if ((await t.runAsync(() => e.messages(chat)))!.length == n) return;
+      if ((await during(t, () => e.messages(chat))).length == n) return;
       await live(t, 4);
     }
     fail('never got $n messages');
@@ -58,11 +81,11 @@ void main() {
   Future<void> leave(WidgetTester t, List<Engine> all) async {
     await t.pumpWidget(const SizedBox());
     await t.pump(const Duration(seconds: 20)); // Connections that are kept for a while.
-    await t.runAsync(() async {
-      for (final e in all) {
-        await e.close();
-      }
-    });
+    for (final e in all) {
+      await during(t, e.close);
+      closed.add(e);
+    }
+    await t.pump(const Duration(seconds: 20));
   }
 
   testWidgets('GIFs and stickers from the keyboard go out at once, other pictures are shown first', (t) async {
@@ -86,10 +109,10 @@ void main() {
     insert('image/webp.wasticker', png(cut: true)); // Named wrongly, as keyboards do.
     await live(t);
     await arrive(t, b, a.uid, 2);
-    final got = (await t.runAsync(() => b.messages(a.uid)))!;
+    final got = await during(t, () => b.messages(a.uid));
     expect([for (final m in got) m.summary], ['Sticker', 'GIF']);
     expect(got[0].body['mime'], 'image/png');
-    expect(await t.runAsync(() => b.fetchFile(got[1])), moving, reason: 'still moves');
+    expect(await during(t, () => b.fetchFile(got[1])), moving, reason: 'still moves');
     expect(find.byType(PictureSticker), findsOneWidget);
     expect(find.byType(SendPreview), findsNothing);
 
@@ -100,7 +123,7 @@ void main() {
     insert('image/png', png(cut: false));
     await live(t);
     expect(find.byType(SendPreview), findsOneWidget);
-    expect(await t.runAsync(() async => (await a.messages(b.uid)).length), 2);
+    expect(await during(t, () async => (await a.messages(b.uid)).length), 2);
     await leave(t, [a, b]);
   });
 
@@ -121,7 +144,7 @@ void main() {
     await live(t, 6);
     expect(find.text('Waiting for Ben'), findsOneWidget);
     expect(b.touchedIn(a.uid), isTrue);
-    await t.runAsync(() => b.touch(a.uid, true));
+    await during(t, () => b.touch(a.uid, true));
     await live(t, 6);
     expect(find.text('You are both here'), findsOneWidget);
     await finger.moveBy(const Offset(0, 60)); // A thumb that slips is still there.
@@ -180,15 +203,15 @@ void main() {
     await t.tap(find.byTooltip('Discard recording'));
     await live(t, 4);
     expect(find.byTooltip('Record voice message'), findsOneWidget);
-    expect(await t.runAsync(() async => (await a.messages(b.uid)).length), 0);
+    expect(await during(t, () async => (await a.messages(b.uid)).length), 0);
 
     await record();
     await t.tap(find.byTooltip('Send voice message'));
     await live(t, 6);
     await arrive(t, b, a.uid, 1);
-    final m = (await t.runAsync(() => b.messages(a.uid)))!.single;
+    final m = (await during(t, () => b.messages(a.uid))).single;
     expect(m.body['wave'], hasLength(30));
-    expect(await t.runAsync(() => b.fetchFile(m)), List.filled(500, 7));
+    expect(await during(t, () => b.fetchFile(m)), List.filled(500, 7));
     await leave(t, [a, b]);
   });
 }

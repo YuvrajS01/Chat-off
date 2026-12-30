@@ -103,10 +103,14 @@ class User {
 
 Duration skew = Duration.zero;
 
+/// Engines a test has closed by itself. One that worked on the clock of a widget
+/// test can only be closed while that clock runs, so not again afterwards.
+final closed = <Engine>{};
+
 User newUser() {
   final f = MemFiles();
   final e = Engine(db: Db(NativeDatabase.memory()), files: f, phrase: phrase, clock: () => DateTime.now().add(skew));
-  addTearDown(e.close);
+  addTearDown(() async => closed.contains(e) ? null : await e.close());
   return User(e, f);
 }
 
