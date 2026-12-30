@@ -329,6 +329,8 @@ class Msg extends Held {
   /// Somebody asks for help.
   bool get isHelp => kind == 'safe' && body['s'] == 'help';
   bool get isImage => kind == 'file' && !once && (body['mime'] as String? ?? '').startsWith('image/');
+  /// A picture from the stickers of a keyboard, shown small and without a frame.
+  bool get isSticker => isImage && body['stk'] == 1;
   bool get isVoice => kind == 'file' && body['voice'] == 1;
   bool get forwarded => body['fwd'] == 1;
 
@@ -359,7 +361,8 @@ class Msg extends Held {
     'deleted' => 'Message deleted',
     'call' => body['missed'] == 1 ? 'Missed call' : 'Call',
     _ when isVoice => 'Voice message',
-    _ when isImage => text.isEmpty ? 'Photo' : plainOf(text),
+    _ when isSticker => 'Sticker',
+    _ when isImage => text.isNotEmpty ? plainOf(text) : body['mime'] == 'image/gif' ? 'GIF' : 'Photo',
     _ => fileName,
   };
 }

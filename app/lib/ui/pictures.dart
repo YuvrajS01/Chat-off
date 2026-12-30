@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../app.dart';
 import '../core/models.dart';
 import '../core/photo.dart';
+import 'play.dart' show Spring;
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -42,6 +43,9 @@ enum PhotoShape {
   /// A square in the list of all photos.
   tile,
 
+  /// Whole, on nothing but the page.
+  sticker,
+
   /// As large as the space it is given, inside an album.
   fill,
 }
@@ -73,7 +77,7 @@ class _PhotoState extends State<Photo> {
 
   @override
   Widget build(BuildContext context) {
-    final b = widget.m.body, t = Tone.of(context), alone = widget.shape == PhotoShape.alone;
+    final b = widget.m.body, t = Tone.of(context), alone = widget.shape == PhotoShape.alone, sticker = widget.shape == PhotoShape.sticker;
     final picture = FutureBuilder(
       future: _f,
       builder: (c, s) {
@@ -83,14 +87,15 @@ class _PhotoState extends State<Photo> {
             child: ColoredBox(color: t.line, child: Center(child: Padding(padding: const EdgeInsets.all(s12), child: Text(alone ? explain(s.error!) : 'Not available', textAlign: TextAlign.center, style: Theme.of(c).textTheme.bodySmall)))),
           );
         }
-        if (!s.hasData) return ColoredBox(color: t.line);
+        if (!s.hasData) return sticker ? const SizedBox.shrink() : ColoredBox(color: t.line);
+        if (sticker) return Image.memory(s.data!, fit: BoxFit.contain, cacheWidth: 500, gaplessPlayback: true, semanticLabel: 'Sticker', errorBuilder: (_, _, _) => const SizedBox.shrink());
         return GestureDetector(
           onTap: () => _show(c, widget.m),
           child: Image.memory(s.data!, fit: BoxFit.cover, width: double.infinity, height: double.infinity, cacheWidth: alone ? 1000 : 500, gaplessPlayback: true, semanticLabel: 'Photo', errorBuilder: (_, _, _) => ColoredBox(color: t.line, child: const Icon(LucideIcons.imageOff))),
         );
       },
     );
-    if (widget.shape == PhotoShape.fill) return picture;
+    if (widget.shape == PhotoShape.fill || sticker) return picture;
     final w = (b['w'] as int? ?? 4).toDouble(), h = (b['h'] as int? ?? 3).toDouble(), round = BorderRadius.circular(alone ? r20 : r4);
     return Container(
       clipBehavior: Clip.antiAlias,
@@ -102,6 +107,28 @@ class _PhotoState extends State<Photo> {
       ),
     );
   }
+}
+
+/// A sticker from someone's keyboard. It wobbles when poked, like our own.
+class PictureSticker extends StatefulWidget {
+  const PictureSticker(this.m, {super.key, required this.fresh});
+  final Msg m;
+  final bool fresh;
+  @override
+  State<PictureSticker> createState() => _PictureStickerState();
+}
+
+class _PictureStickerState extends State<PictureSticker> {
+  int _n = 0;
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    excludeFromSemantics: true,
+    onTap: () {
+      feel();
+      setState(() => _n++);
+    },
+    child: Spring(on: _n, first: widget.fresh, from: .8, child: SizedBox.square(dimension: 144, child: Photo(widget.m, shape: PhotoShape.sticker))),
+  );
 }
 
 /// Photos sent together, as one block. The oldest comes first.
@@ -160,7 +187,7 @@ class Album extends StatelessWidget {
 
 Future<void> _show(BuildContext c, Msg m) async {
   // Oldest first, as they stand in the chat.
-  final all = [for (final p in (await App.i.engine.media(m.chat)).reversed) if (p.isImage) p];
+  final all = [for (final p in (await App.i.engine.media(m.chat)).reversed) if (p.isImage && !p.isSticker) p];
   if (!c.mounted) return;
   final at = all.indexWhere((p) => p.id == m.id);
   await go(c, _Viewer(at < 0 ? [m] : all, at < 0 ? 0 : at), full: true);

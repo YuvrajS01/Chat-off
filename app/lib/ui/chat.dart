@@ -50,6 +50,7 @@ import 'shortcuts.dart' show hasKeyboard;
 import 'starred.dart';
 import 'retouch.dart';
 import 'theme.dart';
+import 'touch.dart';
 import 'typing.dart';
 import 'widgets.dart';
 import 'words.dart';
@@ -629,6 +630,7 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
           })),
           bottomNavigationBar: _AboveKeys(child: Kept(on: [chat.lasting, names, _reply, _editing, _picked != null], builder: (c) => Column(mainAxisSize: MainAxisSize.min, children: [
             _TypingLine(chat, names, margin: _margin(c)),
+            Resize(child: TouchHint(chat)),
             Padding(padding: EdgeInsets.symmetric(horizontal: _margin(c) - s16), child: _resting(_bottom(c, chat, Tone.of(c), Theme.of(c).textTheme))),
           ]))),
           body: SafeArea(
@@ -676,6 +678,7 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
       [
         if (can) const Pick(LucideIcons.gamepad2, 'Play something', 'play'),
         if (can && !chat.isNotes) const Pick(LucideIcons.vibrate, 'Nudge', 'nudge'),
+        if (chat.peer?.state == 'contact') const Pick(LucideIcons.fingerprintPattern, 'Touch', 'touch'),
         const Pick(LucideIcons.palette, 'Look of this chat', 'look'),
         if (some) const Pick(LucideIcons.chartColumn, 'In numbers', 'numbers'),
         if (!chat.isNotes) chat.muted ? const Pick(LucideIcons.bell, 'Turn notifications on', 'mute') : const Pick(LucideIcons.bellOff, 'Mute', 'mute'),
@@ -709,6 +712,8 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
         if (await openPlay(c, chat)) _toEnd();
       case 'nudge':
         await _nudge(chat);
+      case 'touch':
+        await go(c, TouchPage(chat));
       case 'look':
         await go(c, ChatLookPage(chat.id));
       case 'numbers':
@@ -820,10 +825,14 @@ class _ChatScreenState extends State<_Chat> with WidgetsBindingObserver {
     return _Enter(on: slides, mine: mine, child: _Stamp(m.ts, _built, first: newDay, child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (newDay)
         Semantics(
-          container: true, button: true, label: '${dayLabel(m.ts)}, go to a day', excludeSemantics: true, onTap: () => _pickDay(m.ts), //
-          child: GestureDetector(behavior: HitTestBehavior.opaque, onTap: () => _pickDay(m.ts), child: _Marker(dayLabel(m.ts))),
+          container: true, button: true, label: '${dayLabel(m.ts)}${firstNew ? ', new messages' : ''}, go to a day', excludeSemantics: true, onTap: () => _pickDay(m.ts), //
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque, onTap: () => _pickDay(m.ts), //
+            // One line when both fall in the same place.
+            child: firstNew ? _Marker('${dayLabel(m.ts)} · New messages', color: Tone.of(c).signal) : _Marker(dayLabel(m.ts)),
+          ),
         ),
-      if (firstNew) _Marker('New messages', color: Tone.of(c).signal),
+      if (firstNew && !newDay) _Marker('New messages', color: Tone.of(c).signal),
       if (m.kind == 'info' || m.kind == 'call')
         _Line(m)
       else
@@ -1193,10 +1202,10 @@ class _Line extends StatelessWidget {
     final x = Theme.of(context).textTheme, t = Tone.of(context), missed = m.body['missed'] == 1;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: s8, horizontal: s24),
-      child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+      child: Center(child: _Backed(child: Row(mainAxisSize: MainAxisSize.min, children: [
         if (m.kind == 'call') Padding(padding: const EdgeInsets.only(right: s8), child: Icon(missed ? LucideIcons.phoneMissed : (m.body['video'] == 1 ? LucideIcons.video : LucideIcons.phone), size: i12, color: missed && m.sender != App.i.engine.uid ? t.danger : t.quiet)),
         Flexible(child: Text(s, textAlign: TextAlign.center, style: x.labelSmall)),
-      ]),
+      ]))),
     );
   }
 }
@@ -1316,7 +1325,7 @@ class Bubble extends StatelessWidget {
           else if (photos.isNotEmpty)
             Album(photos, width: most.clamp(0, 340), onMenu: onPhotoMenu)
           else if (card)
-            m.isImage ? Photo(m) : FileCard(m),
+            m.isSticker ? PictureSticker(m, fresh: fresh) : m.isImage ? Photo(m) : FileCard(m),
           if (card && (said.isNotEmpty || quote != null)) const SizedBox(height: s4),
           if (!card || said.isNotEmpty || quote != null) surface(),
         ]),
@@ -1426,6 +1435,18 @@ class _Reaction extends StatelessWidget {
 }
 
 /// A line of its own between messages, such as a date.
+/// Keeps small print clear of the pattern or photo behind the chat.
+class _Backed extends StatelessWidget {
+  const _Backed({required this.child});
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: s12, vertical: s2), //
+    decoration: BoxDecoration(color: Tone.of(context).paper.withValues(alpha: .9), borderRadius: BorderRadius.circular(full)),
+    child: child,
+  );
+}
+
 class _Marker extends StatelessWidget {
   const _Marker(this.text, {this.color});
   final String text;
@@ -1439,7 +1460,7 @@ class _Marker extends StatelessWidget {
         padding: const EdgeInsets.only(top: s24, bottom: s8),
         child: Row(children: [
           line,
-          Padding(padding: const EdgeInsets.symmetric(horizontal: s12), child: Text(text, style: Theme.of(context).textTheme.labelSmall!.copyWith(color: color, fontWeight: FontWeight.w500))),
+          _Backed(child: Text(text, style: Theme.of(context).textTheme.labelSmall!.copyWith(color: color, fontWeight: FontWeight.w500))),
           line,
         ]),
       ),
@@ -1928,6 +1949,13 @@ class _ComposerState extends State<Composer> {
   final _wave = <int>[];
   String _mime = 'audio/mp4';
 
+  /// A finished recording that waits to be heard and sent. Kept in memory only.
+  ({Uint8List data, int secs, List<int> wave})? _heard;
+  AudioPlayer? _ear;
+  Future<void> Function()? _earDone;
+  Duration _spot = Duration.zero;
+  bool _plays = false;
+
   @override
   void initState() {
     super.initState();
@@ -1963,7 +1991,8 @@ class _ComposerState extends State<Composer> {
 
   @override
   void dispose() {
-    if (_recStart != null) recording = false;
+    if (_recStart != null || _heard != null) recording = false;
+    _forget();
     _tick?.cancel();
     _files.cancel();
     _rec.dispose();
@@ -2184,9 +2213,27 @@ class _ComposerState extends State<Composer> {
     }
   }
 
-  Future<void> _sendBytes(Uint8List raw, String name, String mime, {String caption = '', String? album, bool once = false}) async {
+  /// What keyboards may hand over. The odd one is what Gboard calls a sticker.
+  static const _fromKeys = ['image/gif', 'image/png', 'image/jpeg', 'image/webp', 'image/webp.wasticker'];
+
+  /// GIFs and stickers go straight out, as they were picked to be sent. Anything
+  /// else may be a screenshot the keyboard offered, so it is shown first.
+  Future<void> _inserted(KeyboardInsertedContent c) async {
+    if (widget.editing != null) return toast(context, 'Finish editing first');
+    await attempt(context, () async {
+      final d = c.data, kind = d == null ? null : pictureKind(d);
+      if (d == null || kind == null) throw const FormatException('Your keyboard did not pass on that picture.');
+      final ext = kind.split('/').last, gif = kind == 'image/gif', sticker = !gif && await cutOut(d);
+      if (!mounted) return;
+      if (!gif && !sticker) return _offer([(name: 'Picture.$ext', mime: kind, data: d)]);
+      feel();
+      await _sendBytes(d, '${gif ? 'GIF' : 'Sticker'}.$ext', kind, sticker: sticker);
+    });
+  }
+
+  Future<void> _sendBytes(Uint8List raw, String name, String mime, {String caption = '', String? album, bool once = false, bool sticker = false}) async {
     var data = raw;
-    final extra = <String, dynamic>{};
+    final extra = <String, dynamic>{if (sticker) 'stk': 1};
     if (mime.startsWith('image/')) {
       try {
         final clean = stripPhotoMetadata(raw);
@@ -2335,7 +2382,64 @@ class _ComposerState extends State<Composer> {
     });
   }
 
-  Future<void> _stopRecording({required bool send}) async {
+  /// Lets go of what was recorded, and of the player for it.
+  void _forget() {
+    _heard = null;
+    _ear?.dispose();
+    _ear = null;
+    _earDone?.call();
+    _earDone = null;
+    _spot = Duration.zero;
+    _plays = false;
+  }
+
+  Future<void> _listen() async {
+    final h = _heard;
+    if (h == null) return;
+    if (_plays) return _ear?.pause();
+    if (_ear == null) {
+      final p = _ear = AudioPlayer(), f = await playable(h.data, _mime);
+      // Thrown away while it was being made ready.
+      if (_ear != p) return f.done();
+      _earDone = f.done;
+      p.positionStream.listen((d) => mounted && _ear == p ? setState(() => _spot = d) : null);
+      p.playerStateStream.listen((s) {
+        if (!mounted || _ear != p) return;
+        final over = s.processingState == ProcessingState.completed;
+        if (over) {
+          p.pause();
+          p.seek(Duration.zero);
+        }
+        setState(() => _plays = s.playing && !over);
+      });
+      await p.setAudioSource(AudioSource.uri(f.uri));
+      if (_ear != p) return;
+    }
+    unawaited(_ear!.play());
+  }
+
+  void _discardHeard() {
+    recording = false;
+    setState(_forget);
+  }
+
+  Future<void> _sendHeard() async {
+    final h = _heard;
+    if (h == null) return;
+    feel();
+    _discardHeard();
+    final sent = await attempt(context, () async {
+      await App.i.engine.sendFile(widget.chat.id, h.data, fileName: 'Voice message', mime: _mime, extra: {'voice': 1, 'secs': h.secs, 'wave': h.wave}, reply: widget.reply?.id);
+      widget.onClear();
+      widget.onSent();
+    });
+    if (sent || !mounted) return;
+    recording = true;
+    setState(() => _heard = h); // Not lost when it could not be sent.
+  }
+
+  /// With [hear], it waits to be listened to instead of being sent.
+  Future<void> _stopRecording({required bool send, bool hear = false}) async {
     _tick?.cancel();
     final secs = DateTime.now().difference(_recStart!).inMilliseconds / 1000;
     recording = false;
@@ -2344,6 +2448,13 @@ class _ComposerState extends State<Composer> {
     await attempt(context, () async {
       final path = await _rec.stop();
       if (path == null) return;
+      if (hear) {
+        final data = await takeRecording(path);
+        if (!mounted) return;
+        recording = true;
+        setState(() => _heard = (data: data, secs: secs.ceil(), wave: [for (var i = 0; i < 30; i++) _wave.isEmpty ? 0 : _wave[i * _wave.length ~/ 30]]));
+        return;
+      }
       final wave = [for (var i = 0; i < 30; i++) _wave.isEmpty ? 0 : _wave[i * _wave.length ~/ 30]];
       await App.i.engine.sendFile(widget.chat.id, await takeRecording(path), fileName: 'Voice message', mime: _mime, extra: {'voice': 1, 'secs': secs.ceil(), 'wave': wave}, reply: widget.reply?.id);
       widget.onClear();
@@ -2421,8 +2532,21 @@ class _ComposerState extends State<Composer> {
                 Text(span(DateTime.now().difference(_recStart!).inSeconds), semanticsLabel: 'Recording', style: x.labelLarge!.copyWith(fontFeatures: const [ui.FontFeature.tabularFigures()])),
                 const SizedBox(width: s12),
                 Expanded(child: SizedBox(height: 24, child: CustomPaint(painter: _Wave(_wave.length < 30 ? [...List.filled(30 - _wave.length, 0), ..._wave] : _wave.sublist(_wave.length - 30), 1, t.ink)))),
-                const SizedBox(width: s12),
+                const SizedBox(width: s4),
+                Tool('Stop and listen first', LucideIcons.headphones, () => _stopRecording(send: true, hear: true)),
+                const SizedBox(width: s4),
                 Tool('Send voice message', LucideIcons.arrowUp, () => _stopRecording(send: true), solid: true),
+              ])
+            else if (_heard case final h?)
+              Row(children: [
+                Tool('Discard recording', LucideIcons.trash2, _discardHeard),
+                Tool(_plays ? 'Pause' : 'Listen', _plays ? LucideIcons.pause : LucideIcons.play, () => attempt(context, _listen)),
+                const SizedBox(width: s8),
+                Expanded(child: SizedBox(height: 24, child: CustomPaint(painter: _Wave(h.wave, h.secs == 0 ? 0 : _spot.inMilliseconds / (h.secs * 1000), t.ink)))),
+                const SizedBox(width: s12),
+                Text(span(_plays || _spot > Duration.zero ? _spot.inSeconds : h.secs), style: x.labelLarge!.copyWith(fontFeatures: const [ui.FontFeature.tabularFigures()])),
+                const SizedBox(width: s8),
+                Tool('Send voice message', LucideIcons.arrowUp, _sendHeard, solid: true),
               ])
             else
               Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
@@ -2435,6 +2559,7 @@ class _ComposerState extends State<Composer> {
                     maxLines: 6,
                     maxLength: 16000,
                     contextMenuBuilder: _textMenu,
+                    contentInsertionConfiguration: ContentInsertionConfiguration(allowedMimeTypes: _fromKeys, onContentInserted: _inserted),
                     textCapitalization: TextCapitalization.sentences, textAlignVertical: TextAlignVertical.center,
                     // The whole box is the field, so it carries no outline of its own.
                     decoration: InputDecoration(

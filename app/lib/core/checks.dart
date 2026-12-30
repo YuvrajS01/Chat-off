@@ -151,6 +151,7 @@ Map<String, dynamic>? cleanBody(Object? kind, Object? body, int maxText) {
     },
     if (text.isNotEmpty) 'text': text,
     if (once) 'once': 1,
+    if (body['stk'] == 1 && !once && cut(body['mime'], 100).startsWith('image/')) 'stk': 1,
     if (body['fwd'] == 1 && !once) 'fwd': 1,
     if (isId(body['alb']) && !once) 'alb': body['alb'],
   };

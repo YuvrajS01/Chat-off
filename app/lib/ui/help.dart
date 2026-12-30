@@ -84,6 +84,8 @@ class _HelpState extends State<Help> {
       (LucideIcons.partyPopper, 'How do I send confetti?', 'Write something, then hold the send button, or right-click it. Pick confetti, hearts, balloons, faces or a nudge. It is under the plus too. Nothing flies about for people who asked for less motion.'),
       (LucideIcons.smile, 'Can I make my own face?', 'Yes. Open Settings, tap your picture and choose “Make a face”. It becomes your photo.'),
       (LucideIcons.smilePlus, 'Are there stickers?', 'Yes, and they are you. Tap the plus, then “Sticker”, to send your face in one of twelve moods. “Change my face” there leaves your photo as it is. Tacitly draws them itself, so nothing is fetched from anywhere.'),
+      (LucideIcons.keyboard, 'Can I use GIFs and stickers from my keyboard?', 'On Android, yes. Open them in your keyboard and tap one, and it is sent at once. Other pictures it offers, such as a screenshot, are shown to you first. The keyboard finds the GIFs itself, so whoever makes it can see what you search for, but not who gets it.'),
+      (LucideIcons.fingerprintPattern, 'What is Touch?', 'It is under the three dots of a chat with one person. When you both hold the circle at the same time, both phones beat like a heart. They need to have your chat open. Nothing is saved.'),
       (LucideIcons.palette, 'Can one chat look different?', 'Yes. Open it, tap ⋮, then “Look of this chat”. Give it a colour, a pattern or a photo of your own as its background. The photo stays on this device, and only you see it.'),
       (LucideIcons.chartColumn, 'Who counts our messages?', 'Only your own device. “In numbers”, under ⋮, adds up what is stored on it and sends nothing anywhere.'),
     ]),

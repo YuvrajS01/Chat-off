@@ -186,6 +186,27 @@ void main() {
     expect(a.typingIn(b.uid), isEmpty);
   });
 
+  test('a touch is felt until it is let go, whatever the typing switch says', () async {
+    final a = await join(s, 'A'), b = await join(s, 'B');
+    await befriend(a, b);
+    await b.db.set('no_typing', '1');
+    await a.touch(b.uid, true);
+    await until(() => b.touchedIn(a.uid), 'felt');
+    expect(b.typingIn(a.uid), isEmpty);
+    await a.touch(b.uid, false);
+    await until(() => !b.touchedIn(a.uid), 'let go');
+    // Quicker than it can be sent, they still arrive in turn.
+    a.touch(b.uid, true).ignore();
+    await a.touch(b.uid, false);
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(b.touchedIn(a.uid), isFalse);
+    expect(await b.messages(a.uid), isEmpty);
+    await b.block(a.uid);
+    await a.touch(b.uid, true);
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(b.touchedIn(a.uid), isFalse);
+  });
+
   test('strangers and blocked people cannot show as typing', () async {
     final a = await join(s, 'A'), b = await join(s, 'B');
     await befriend(a, b);

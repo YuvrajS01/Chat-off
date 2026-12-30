@@ -39,6 +39,7 @@ import 'package:tacitly/ui/shortcuts.dart';
 import 'package:tacitly/ui/starred.dart';
 import 'package:tacitly/ui/storage.dart';
 import 'package:tacitly/ui/theme.dart';
+import 'package:tacitly/ui/touch.dart';
 import 'package:tacitly/ui/update.dart';
 
 import 'harness.dart';
@@ -224,7 +225,7 @@ void main() {
           'Help': () => const Help(), 'Shortcuts': () => const Shortcuts(), 'Nearby': () => const Nearby(), 'Add': () => const AddPerson(), 'New group': () => const NewGroup(),
           'Folder': () => const FolderPage(), 'Archived': () => const Archived(), 'New call': () => const NewCall(), 'Calls': () => CallDetails(to), 'Poll': () => NewPoll(to),
           'New list': () => NewList(to), 'List': () => ListPage(list, canChange: true), 'New costs': () => NewCosts(to), 'Costs': () => CostsPage(costs, canChange: true), 'Add cost': () => AddCost(spent, names),
-          'New plan': () => NewPlan(to), 'Question': () => NewAsk(to), 'Face': () => FaceMaker(a.uid), 'Draw': () => const DrawPad(), 'Welcome': () => const Welcome(), 'Create': () => const Create(),
+          'New plan': () => NewPlan(to), 'Question': () => NewAsk(to), 'Touch': () => TouchPage(chat), 'Face': () => FaceMaker(a.uid), 'Draw': () => const DrawPad(), 'Welcome': () => const Welcome(), 'Create': () => const Create(),
           'Update': () => UpdatePage(look: (_) async => (newer: true, offer: const Offer(version: '99.0', abi: 'arm64-v8a', size: 35000000, sha256: '', notes: ['Answer right from a notification', 'Calls ring with a face and larger buttons']))),
           'No update': () => UpdatePage(look: (_) async => (newer: false, offer: null)),
           'Ringing': () => during(CallPhase.ringing, to), 'Calling': () => during(CallPhase.calling, to), 'Group call': () => during(CallPhase.calling, group),

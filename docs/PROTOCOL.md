@@ -75,6 +75,11 @@ not cryptography: the text is already on the device. A disappearing timer starts
 `tacitly-live-v1|<json>`, padded, sealed as in step 3 and sent with `live`. Recipients check the signature, that `r` and `to` are
 themselves, that `at` is within five minutes, and that the sender is a contact or in the group. It shows for six seconds.
 
+**Touch** is the same frame with `h`: 1 while someone holds their screen, repeated every three seconds, and 0 when they let go. It counts
+only between two contacts and runs out after seven seconds. Older versions show it as typing.
+
+**Stickers from a keyboard** are files with `stk: 1`, which only changes how large and with what frame the picture is shown.
+
 **Calls** are set up with messages of type `call`, `{c: call id, a: action}`: `ring`, `accept`, `offer`, `answer`, `ice`, `restart`,
 `now`, `decline`, `busy`, `taken`, `end`, `rung`, `wait`, `cheer`, `missed`. They expire after 45 seconds, except `missed`. Everyone connects to everyone, four people at most, and WebRTC
 encrypts sound and picture with keys whose fingerprints travel in these messages.

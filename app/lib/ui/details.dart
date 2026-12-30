@@ -301,7 +301,7 @@ class Media extends StatelessWidget {
         body: Live(
           query: () => App.i.engine.media(chat.id),
           builder: (c, all) {
-            final photos = [for (final m in all) if (m.isImage) m], files = [for (final m in all) if (!m.isImage && !m.isVoice) m];
+            final photos = [for (final m in all) if (m.isImage && !m.isSticker) m], files = [for (final m in all) if (!m.isImage && !m.isVoice) m];
             Widget none(IconData i, String s) => Center(child: Column(mainAxisSize: MainAxisSize.min, children: [Icon(i, size: i24, color: t.quiet), const SizedBox(height: s12), Text(s, style: x.bodyMedium!.copyWith(color: t.quiet))]));
             return TabBarView(children: [
               photos.isEmpty

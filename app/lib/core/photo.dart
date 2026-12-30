@@ -14,6 +14,17 @@ Uint8List? stripPhotoMetadata(Uint8List d) {
   return null;
 }
 
+/// What kind of picture this is, by its first bytes and not by what it is said
+/// to be. Null when it is none we know.
+String? pictureKind(Uint8List d) {
+  bool at(int i, String s) => i + s.length <= d.length && String.fromCharCodes(d, i, i + s.length) == s;
+  if (d.length < 12) return null;
+  if (d[0] == 0xff && d[1] == 0xd8) return 'image/jpeg';
+  if (d[0] == 0x89 && at(1, 'PNG')) return 'image/png';
+  if (at(0, 'GIF8')) return 'image/gif';
+  return at(0, 'RIFF') && at(8, 'WEBP') ? 'image/webp' : null;
+}
+
 /// How many pixels a picture says it has, read from its header without opening
 /// it. Zero when that is not clear.
 int photoPixels(Uint8List d) {

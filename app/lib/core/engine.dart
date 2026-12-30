@@ -236,6 +236,10 @@ class Engine {
     await _calls.close();
     await _missed.close();
     await _incoming.close();
+    for (final t in _touched.values) {
+      t.cancel();
+    }
+    _touched.clear();
     await _typing.close();
     await _arrived.close();
     _hosting?.cancel();
@@ -2159,6 +2163,10 @@ class Engine {
     if (!online || _noLive || now - (_toldTyping[chat] ?? 0) < 4000) return;
     _toldTyping[chat] = now;
     if (!await typingShown) return;
+    await _sayLive(chat);
+  }
+
+  Future<void> _sayLive(String chat, [Json more = const {}]) async {
     final g = await group(chat);
     if (g == null ? (await peer(chat))?.state != 'contact' : !g.has(uid) || g.members.length > 20) return;
     final to = <Json>[];
@@ -2166,7 +2174,7 @@ class Engine {
       final p = await db.one('SELECT list,state FROM peers WHERE uid=?', [u]);
       if (p == null || p['list'] == '' || p['state'] == 'blocked') continue;
       for (final d in _devices(jsonDecode(p['list'] as String)['l'] as String)) {
-        final say = jsonEncode({'r': u, 'to': d['id'], 'at': now, if (g != null) 'g': chat});
+        final say = jsonEncode({'r': u, 'to': d['id'], 'at': now, if (g != null) 'g': chat, ...more});
         final outer = jsonEncode({'u': uid, 'd': device, 'c': _curve, 'y': _live, 'b': say, 's': b64(_account.sign('tacitly-live-v1|$say').toBytes())});
         to.add({'d': d['id'], 'b': b64(await Seal.seal(d['s'] as String, utf8.encode(outer.padRight(640))))});
       }
@@ -2179,8 +2187,30 @@ class Engine {
     }
   }
 
+  // Two people holding their screens at the same time. Travels like typing, and
+  // only ever because somebody presses, so it has no switch of its own.
+  final _touched = <String, Timer>{};
+  Future<void> _touches = Future.value();
+
+  /// Whether the other person in [chat] is holding their screen right now.
+  bool touchedIn(String chat) => _touched.containsKey(chat);
+
+  /// Tells [chat], one other person, that we hold our screen, or let go of it.
+  /// Say it again every few seconds: it runs out by itself after seven.
+  Future<void> touch(String chat, bool on) {
+    if (!online || _noLive) return Future.value();
+    // In turn, so that letting go never overtakes the touch.
+    return _touches = _touches.then((_) => _sayLive(chat, {'h': on ? 1 : 0})).catchError((_) {});
+  }
+
+  void _feltTouch(String chat, bool on) {
+    final before = _touched.remove(chat)?..cancel();
+    if (on) _touched[chat] = Timer(const Duration(seconds: 7), () => _feltTouch(chat, false));
+    if ((before != null) != on && !_typing.isClosed) _typing.add(chat);
+  }
+
   Future<void> _openLive(String from, String dev, String curve, Json o) async {
-    if (from == uid || !await typingShown) return;
+    if (from == uid) return;
     final state = (await peer(from))?.state;
     if (state == 'blocked' || state != 'contact' && !await _sharesGroup(from)) return;
     if (!(await _devicesOf(from)).any((d) => d['id'] == dev && d['c'] == curve)) return;
@@ -2191,8 +2221,11 @@ class Engine {
     if (at <= (_lastLive[dev] ?? 0)) return; // Seen before.
     final g = m['g'];
     if (g == null ? state != 'contact' : !((await group('$g'))?.has(from) ?? false)) return;
-    final chat = g == null ? from : g as String;
+    final chat = g == null ? from : g as String, held = m['h'];
+    if (held == null && !await typingShown) return;
+    if (at <= (_lastLive[dev] ?? 0)) return; // A later one was quicker.
     _lastLive[dev] = at;
+    if (held != null) return g == null ? _feltTouch(chat, held == 1) : null;
     (_writing[chat] ??= {})[from] = now + 6000;
     if (!_typing.isClosed) _typing.add(chat);
     _liveTimers['$chat|$from']?.cancel();
@@ -2630,7 +2663,7 @@ class Engine {
     } else if (m.kind == 'file') {
       final b = m.body;
       await sendFile(chat, await fetchFile(m), fileName: b['name'] as String? ?? '', mime: b['mime'] as String? ?? '', caption: m.text, extra: {
-        for (final k in const ['w', 'h', 'voice', 'secs', 'wave']) k: ?b[k], 'fwd': 1, 'alb': ?album, //
+        for (final k in const ['w', 'h', 'voice', 'secs', 'wave', 'stk']) k: ?b[k], 'fwd': 1, 'alb': ?album, //
       });
     }
   }

@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 import '../app.dart';
 import '../core/aside.dart';
 import '../core/checks.dart';
+import '../core/photo.dart' show photoPixels;
 import '../platform/platform.dart';
 import 'face.dart';
 import 'theme.dart';
@@ -204,6 +205,24 @@ class _CropState extends State<_Crop> {
 }
 
 /// Darkens what will be cut off.
+/// Whether this is a small picture with nothing around its subject, as stickers
+/// are. Photos and screenshots never are.
+Future<bool> cutOut(Uint8List d) async {
+  final n = photoPixels(d);
+  if (n == 0 || n > 1024 * 1024) return false;
+  final p = await decodeWithin(d, 256);
+  try {
+    final px = (await p.toByteData())!;
+    var clear = 0;
+    for (var i = 3; i < px.lengthInBytes; i += 4) {
+      if (px.getUint8(i) < 16) clear++;
+    }
+    return clear * 20 > p.width * p.height;
+  } finally {
+    p.dispose();
+  }
+}
+
 class _Frame extends CustomPainter {
   _Frame(this.group);
   final bool group;

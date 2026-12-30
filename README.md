@@ -113,6 +113,9 @@ The app explains all of this too, under **Settings → How Tacitly works**.
 - **Reply from the notification** on Android, with your own words or one of up to three quick replies you choose.
 - **Quick phrases:** type / and pick something you write often.
 - **Stickers** of your own drawn face in twelve moods. The app draws them, so nothing is fetched from anywhere.
+- **GIFs and stickers from your keyboard** on Android, such as Gboard. They go out as soon as you tap them. Other pictures the
+  keyboard offers, such as a screenshot, are shown to you first.
+- **Hear a voice message** before you send it, or throw it away.
 - **Polls**, with one answer or several. Everyone in the chat sees who voted for what.
 - **Answer first:** ask a question where nobody sees an answer before giving their own.
 - **Disappearing messages**, from one minute to four weeks after being read.
@@ -167,6 +170,7 @@ The app explains all of this too, under **Settings → How Tacitly works**.
   rock, paper, scissors that nobody can cheat at.
 - **Luck:** a coin, dice, a ball that answers questions, or a pick from your own list.
 - **Effects:** hold the send button for confetti, hearts, balloons or faces, or nudge someone so their chat shakes.
+- **Touch:** hold your screen while a friend holds theirs, and both phones beat like a heart.
 - **Quick hearts:** tap a message twice on a phone.
 - **A chat in numbers**, counted on your device only.
 
@@ -265,6 +269,9 @@ A few more things worth knowing:
 
 - **Typing indicators** pass through the server as they happen and are never stored. It cannot read them, but someone
   watching it could notice when you are writing. Turn them off in Settings and nothing is sent.
+- **Touch** travels the same way, but only while you hold the circle, so it has no switch.
+- **GIFs from your keyboard** are searched for by the keyboard, not by Tacitly. Google sees what you look for in Gboard, but not
+  who you send it to.
 - **Calls** usually connect directly, which shows your internet address to the other person. You can turn that
   off in Settings. With people you have not added yourself, calls go through the server when it offers that.
 - **Notifications** on Android go through Google, which learns that one happened but not what it says. If you
